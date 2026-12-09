@@ -6,8 +6,9 @@ const { seed } = require("../src/seed.js");
 const { createApp } = require("../src/app.js");
 const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
+const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v3", off: "stakeDemo.offset.v3", sid: "stakeDemo.sid.v3" };
+const K = { db: "stakeDemo.db.v4", off: "stakeDemo.offset.v4", sid: "stakeDemo.sid.v4" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -70,6 +71,13 @@ async function seedMarket() {
       seedClock += 600;
       const a = await custody.account(ctx, ayse);
       await custody.stake(ctx, ayse, { planIndex: 0, amount: String(Math.floor(+a.balances.MST.available * 0.8)) });
+    }
+    // Ayşe'nin davet ettiği üye ilk alımını yapar: Ayşe'ye %2 kilitli referans stake'i açılır.
+    if (k === 60) {
+      const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user" });
+      referrals.attach(ctx, mehmet, ayse);
+      await custody.faucet(ctx, mehmet);
+      await custody.buy(ctx, mehmet, { usdt: "1000" });
     }
   }
   seedClock = null;

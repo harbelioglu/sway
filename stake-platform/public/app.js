@@ -1,5 +1,5 @@
 "use strict";
-// Tek sayfa uygulama: #/giris, #/piyasa, #/stake, #/cuzdan, #/yonetim
+// Tek sayfa uygulama: #/giris, #/piyasa, #/stake, #/cuzdan, #/davet, #/yonetim
 
 const S = { me: null, config: null, balances: null, timers: [], gen: 0 };
 /** Sayfa değiştiyse geç gelen yanıtların eski ekrana yazmasını engeller. */
@@ -151,6 +151,7 @@ function renderTopbar(route) {
     ["piyasa", L("Piyasa", "Market")],
     ["stake", "Stake"],
     ["cuzdan", L("Cüzdan", "Wallet")],
+    ...(S.me.role === "admin" ? [] : [["davet", L("Davet et", "Invite")]]),
     ...(S.me.role === "admin" ? [["yonetim", L("Yönetim", "Admin")]] : []),
   ];
   bar.innerHTML = `<div class="topbar-in">
@@ -172,7 +173,10 @@ function renderTopbar(route) {
 // ---------------------------------------------------------------- Giriş / kayıt
 
 async function viewAuth(app, params) {
-  const mode = params.get("mod") === "kayit" ? "kayit" : "giris";
+  if (params.get("ref")) { try { sessionStorage.setItem("refCode", params.get("ref")); } catch { /* yok */ } }
+  let refCode = params.get("ref") || "";
+  if (!refCode) { try { refCode = sessionStorage.getItem("refCode") || ""; } catch { /* yok */ } }
+  const mode = params.get("mod") === "kayit" || params.get("ref") ? "kayit" : "giris";
   const ps = S.config.presale;
   const psOpen = ps && Date.now() < Date.parse(ps.end);
   app.innerHTML = `<section class="auth">
@@ -197,7 +201,8 @@ async function viewAuth(app, params) {
           ${mode === "kayit" ? `<label class="field"><span>${L("Ad soyad", "Full name")}</span><div class="input"><input class="text" name="name" autocomplete="name" required></div></label>` : ""}
           <label class="field"><span>${L("E-posta", "Email")}</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>
           <label class="field"><span>${L("Şifre", "Password")}</span><div class="input"><input class="text" name="password" type="password" autocomplete="${mode === "kayit" ? "new-password" : "current-password"}" required></div></label>
-          ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>` : ""}
+          ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>
+          <label class="field"><span>${L("Davet kodu (isteğe bağlı)", "Invite code (optional)")}</span><div class="input"><input class="text" name="refCode" autocomplete="off" maxlength="8" value="${esc(refCode)}" style="text-transform:uppercase"></div></label>` : ""}
           <p class="error-text" id="authErr" hidden></p>
           <button class="btn block" type="submit">${mode === "kayit" ? L("Hesap oluştur", "Create account") : L("Giriş yap", "Log in")}</button>
         </form>
@@ -219,8 +224,10 @@ async function viewAuth(app, params) {
     await busy(btn, async () => {
       try {
         const body = Object.fromEntries(f);
+        if (!body.refCode) delete body.refCode;
         const { user } = await api("POST", mode === "kayit" ? "/api/auth/register" : "/api/auth/login", body);
         S.me = user;
+        try { sessionStorage.removeItem("refCode"); } catch { /* yok */ }
         location.hash = params.get("geri") || "#/piyasa";
       } catch (err) {
         $("#authErr").textContent = err.message;
@@ -278,6 +285,7 @@ async function copyText(t) {
 const KIND = {
   buy: () => L("Alım", "Buy"), sell: () => L("Satım", "Sell"), stake: () => "Stake", claim: () => L("Ödül", "Reward"), compound: () => L("Ödül stake'e eklendi", "Reward restaked"),
   claim_usdt: () => L("Ödül USDT olarak", "Reward as USDT"), unstake: () => L("Stake bitti", "Stake ended"), payout: () => L("Çekim gönderildi", "Withdrawal sent"), faucet: () => "Test USDT",
+  referral: () => L("Referans ödülü (stake)", "Referral reward (staked)"),
 };
 
 // ---------------------------------------------------------------- Piyasa
@@ -571,7 +579,7 @@ async function viewStake(app, params) {
       return `<div class="stake-card">
         <div class="stake-top"><div><div class="amt">${fmtAmt(p.amount)} ${esc(sym())}</div>
           <span class="note">${L("Günlük", "Daily")} ${pct(p.dailyPct, 2)} = ${fmtAmt(p.dailyReward)} ${esc(sym())}. ${L(`${fmtDay(p.startedAt)} tarihinde başladı`, `Started ${fmtDay(p.startedAt)}`)}</span></div>
-          ${p.matured ? `<span class="tag ok">${L("Vade doldu", "Matured")}</span>` : `<span class="tag warn">${L(`${left} gün kaldı`, `${left} days left`)}</span>`}</div>
+          <span class="tags">${p.referral ? `<span class="tag">${L("Referans ödülü", "Referral reward")}</span>` : ""}${p.matured ? `<span class="tag ok">${L("Vade doldu", "Matured")}</span>` : `<span class="tag warn">${L(`${left} gün kaldı`, `${left} days left`)}</span>`}</span></div>
         <div class="stake-meta">
           <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="live" data-live="${i}">${fmt(liveReward(p), 6, 6)}</b></div>
           <div><span>${L("Çekilen ödül", "Claimed reward")}</span><b>${fmtAmt(p.claimed)}</b></div>
@@ -581,7 +589,7 @@ async function viewStake(app, params) {
           <button class="btn sm" data-claim="token" data-i="${i}">${L("Ödülü çek", "Claim reward")}</button>
           <button class="btn ghost sm" data-claim="usdt" data-i="${i}">${L("USDT olarak çek", "Claim as USDT")}</button>
           <button class="btn ghost sm" data-claim="compound" data-i="${i}">${L("Stake'e ekle", "Add to stake")}</button>
-          <button class="btn ghost sm" data-unstake="${i}">${L("Stake'i bitir", "End stake")}</button>
+          ${p.canUnstake ? `<button class="btn ghost sm" data-unstake="${i}">${L("Stake'i bitir", "End stake")}</button>` : `<span class="note">${L("Referans ödülü vade dolmadan bozdurulamaz.", "A referral reward can't be ended before it matures.")}</span>`}
         </div></div>`;
     }).join("");
 
@@ -856,6 +864,7 @@ async function viewAdmin(app) {
         ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, L(`${st.stakers} üye stake ediyor`, `${st.stakers} members staking`))}
         ${big(L("Her gün basılan ödül", "Minted per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, program basar", "With today's stakes, minted by the program"))}
         ${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, L("Çekildiğinde basılacak", "Minted when claimed"))}
+        ${D.ov.referrals ? big(L("Referans ödülleri", "Referral rewards"), `${fmtAmt(D.ov.referrals.bonus)} <small>${esc(T)}</small>`, L(`${D.ov.referrals.invited} davetli, ${D.ov.referrals.rewarded} tanesi alım yaptı`, `${D.ov.referrals.invited} invited, ${D.ov.referrals.rewarded} bought`)) : ""}
       </div>
       <div class="adm-tools"><label class="field"><div class="input"><input id="admQ" placeholder="${L("Ad, e-posta veya adres ara", "Search name, email or address")}" value="${esc(D.q)}" aria-label="${L("Üye ara", "Search members")}"></div></label>
         <span class="note">${L(`${D.users.length} üye`, `${D.users.length} members`)}</span></div>
@@ -863,7 +872,7 @@ async function viewAdmin(app) {
           <th>${L("Üye", "Member")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th><th class="r">${L("Birikmiş ödül", "Unclaimed")}</th><th class="r">${L("Çektiği ödül", "Claimed")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th></tr></thead><tbody>
         ${list.map((u) => { const s = u.staking; const open = D.open.has(u.id); return `
           <tr class="adm-user${s ? " has" : ""}" ${s ? `data-user="${u.id}" tabindex="0" aria-expanded="${open}"` : ""}>
-            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small></td>
+            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small>${u.referredBy || u.invited ? `<small>${u.referredBy ? L(`Davet eden: ${esc(u.referredBy)}`, `Invited by ${esc(u.referredBy)}`) : ""}${u.referredBy && u.invited ? ". " : ""}${u.invited ? L(`${u.invited} kişiyi davet etti`, `Invited ${u.invited}`) : ""}</small>` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.staked) : `<span class="dim">—</span>`}</td>
             <td class="r num up">${s ? `+${fmtAmt(s.dailyReward)}` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.pendingReward) : ""}</td>
@@ -935,7 +944,37 @@ async function viewAdmin(app) {
   });
 }
 
-const ROUTES = { giris: viewAuth, piyasa: viewMarket, stake: viewStake, cuzdan: viewWallet, yonetim: viewAdmin };
+// ---------------------------------------------------------------- Davet
+
+async function viewInvite(app) {
+  const r = await api("GET", "/api/me/referrals");
+  const link = `${location.origin}${location.pathname}#/giris?mod=kayit&ref=${encodeURIComponent(r.code)}`;
+  const pc = pct(r.bonusPct, 0);
+  app.innerHTML = `<div class="page-head"><h1>${L("Davet et", "Invite")}</h1></div>
+  <div class="invite">
+    <section class="panel"><div class="panel-b">
+      <p class="lead">${L(`Davet ettiğiniz kişi ilk alımını yaptığında, aldığı ${esc(sym())} miktarının ${pc}'si kadar ${esc(sym())} sizin adınıza otomatik stake edilir.`, `When someone you invite makes their first purchase, ${pc} of the ${esc(sym())} they buy is staked in your name automatically.`)}</p>
+      <label class="field"><span>${L("Davet bağlantınız", "Your invite link")}</span><div class="input"><input class="text" id="refLink" readonly value="${esc(link)}"></div></label>
+      <div class="row-btns"><button class="btn" id="copyLink">${L("Bağlantıyı kopyala", "Copy link")}</button>
+        <span class="note">${L("Davet kodunuz", "Your invite code")}: <b class="num">${esc(r.code)}</b> <button class="linkbtn" id="copyCode">${L("Kopyala", "Copy")}</button></span></div>
+      <ul class="rules">
+        <li>${L("Ödül her davetli için bir kez, yalnızca ilk alımında verilir.", "The reward is given once per person, on their first purchase only.")}</li>
+        <li>${L("Ödülü Solana programı basar ve 90 günlük plana kilitler: günlük %1 kazandırır, kazancını istediğiniz an çekebilirsiniz.", "The Solana program mints it and locks it in the 90-day plan: it earns 1% a day and you can claim those earnings any time.")}</li>
+        <li>${L("Ödülün kendisi 90 gün dolmadan bozdurulamaz ve satılamaz. Vade dolunca serbest kalır.", "The reward itself can't be ended or sold before the 90 days are up. After that it's yours to keep or sell.")}</li>
+      </ul>
+    </div></section>
+    <section class="panel"><div class="panel-h"><h2>${L("Davet ettikleriniz", "People you invited")}</h2>
+      <span class="note">${L("Toplam ödül", "Total reward")}: <b class="num up">${fmtAmt(r.totalBonus)} ${esc(sym())}</b></span></div>
+      ${r.invited.length ? `<div class="table-wrap"><table><thead><tr><th>${L("Üye", "Member")}</th><th>${L("Katıldı", "Joined")}</th><th class="r">${L("Ödülünüz", "Your reward")}</th></tr></thead><tbody>
+        ${r.invited.map((x) => `<tr><td>${esc(x.name)}</td><td>${fmtDay(x.joinedAt)}</td><td class="r num">${x.bonus == null ? `<span class="dim">${L("Alım bekleniyor", "Waiting for first buy")}</span>` : `<span class="up">+${fmtAmt(x.bonus)} ${esc(sym())}</span>`}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty">${L("Henüz kimse bağlantınızla kayıt olmadı. Bağlantıyı paylaşarak başlayın.", "Nobody has signed up with your link yet. Share it to get started.")}</div>`}
+    </section>
+  </div>`;
+  $("#copyLink").onclick = () => copyText(link);
+  $("#copyCode").onclick = () => copyText(r.code);
+}
+
+const ROUTES = { giris: viewAuth, piyasa: viewMarket, stake: viewStake, cuzdan: viewWallet, davet: viewInvite, yonetim: viewAdmin };
 
 async function router() {
   clearTimers();
@@ -950,6 +989,7 @@ async function router() {
   if (S.me && route === "giris") route = "piyasa";
   renderTopbar(route);
   const app = $("#app");
+  if (app.dataset.route !== route) window.scrollTo(0, 0);
   app.dataset.route = route;
   try {
     await ROUTES[route](app, params);

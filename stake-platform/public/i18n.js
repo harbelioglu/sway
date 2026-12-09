@@ -84,6 +84,11 @@
     "Bakiye yetersiz": "Insufficient balance",
     "Cüzdanda işlem ücreti için SOL yok": "The wallet has no SOL for the network fee",
     "İşlem başarısız oldu": "The transaction failed",
+    "Kendinizi davet edemezsiniz": "You can't invite yourself",
+    "Bu üyenin referans ödülü zaten verildi": "This member's referral reward was already given",
+    "Bu stake vade dolmadan bozdurulamaz": "This stake can't be ended before it matures",
+    "Bu stake vade dolmadan bozdurulamaz.": "This stake can't be ended before it matures.",
+    "Davet kodu bulunamadı. Kodu kontrol edin ya da boş bırakın.": "Invite code not found. Check the code or leave it empty.",
   };
   const FIELD = { Miktar: "Amount", Tutar: "Amount", Fiyat: "Price", "En az miktar": "Minimum amount", "Başlangıç fiyatı": "Start price", "Kademe miktarı": "Level size" };
   const PATTERNS = [

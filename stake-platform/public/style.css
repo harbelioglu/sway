@@ -449,3 +449,18 @@ code.wrap { overflow-wrap: anywhere; font-size: 12.5px; text-align: right; }
   .mk-grid .col.form-col > .panel:first-child { order: -2; }
   .ticker .t-last { font-size: 36px; }
 }
+
+/* Davet */
+.invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.invite .lead { font-size: 1.05rem; line-height: 1.55; margin: 0 0 18px; max-width: 60ch; }
+.invite .row-btns { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin: 12px 0 18px; }
+.invite .rules { margin: 0; padding-left: 1.1em; display: grid; gap: 8px; color: var(--ink-2); line-height: 1.5; }
+.stake-top .tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 860px) { .invite { grid-template-columns: 1fr; } }
+
+/* Telefon: menü bağlantıları üst çubuğun altında kendi satırında */
+@media (max-width: 560px) {
+  .topbar-in { height: auto; flex-wrap: wrap; row-gap: 0; }
+  .topbar-in > .brand, .topbar-in > .top-right { height: 52px; }
+  .nav { order: 3; flex-basis: 100%; height: 42px; justify-content: space-between; gap: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+}
