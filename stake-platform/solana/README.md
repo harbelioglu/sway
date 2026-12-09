@@ -43,6 +43,8 @@ cargo test --lib  # formül birim testleri
    ANCHOR_PROVIDER_URL=https://api.devnet.solana.com ANCHOR_WALLET=~/.config/solana/id.json \
    RESERVE_MINT=<test USDT adresi> SEED_USDT=5000 SEED_MST=100000 npx ts-node scripts/init.ts
    ```
+   Devnet için 2. ve 3. adımları tek komutla yapan betik: `WALLET=~/.config/solana/id.json bash scripts/devnet-deploy.sh`
+   (test USDT'yi de kendisi oluşturur; cüzdanda yaklaşık 4 devnet SOL olmalı, https://faucet.solana.com).
 4. Ana ağda aynı adımlar; `RESERVE_MINT=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB` (USDT).
 5. **Programı kilitleyin:** her şey doğruysa
    `solana program set-upgrade-authority <PROGRAM_ID> --final`. Bundan sonra programın kodu kimse
