@@ -96,7 +96,7 @@ function createRpcChain({ rpcUrl, programId, feePayer }) {
       return out;
     },
     async allPositions() {
-      const all = await client.program.account.position.all();
+      const all = await client.program.account.position.all([{ dataSize: client.program.account.position.size }]);
       const big = (bn) => BigInt(bn.toString());
       return all
         .map(({ publicKey, account: a }) => ({

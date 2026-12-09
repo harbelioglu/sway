@@ -91,6 +91,8 @@ export function createClient({ rpcUrl, programId }) {
   }
 
   const reserveAta = (owner) => getAssociatedTokenAddressSync(cfg.reserveMint, owner, false, TOKEN_PROGRAM_ID);
+  // MST hesabı yoksa aynı işlemde açar (ör. hiç alım yapmamış, yalnızca referans stake'i olan üye)
+  const mstAtaIx = (owner) => createAssociatedTokenAccountIdempotentInstruction(owner, mstAta(owner), owner, mint, TOKEN_2022_PROGRAM_ID);
   async function balanceOf(addr) {
     try {
       return BigInt((await connection.getTokenAccountBalance(addr)).value.amount);
@@ -106,7 +108,7 @@ export function createClient({ rpcUrl, programId }) {
       balanceOf(reserveAta(owner)),
       balanceOf(mstAta(owner)),
       connection.getBalance(owner),
-      program.account.position.all([{ memcmp: { offset: 8, bytes: owner.toBase58() } }]),
+      program.account.position.all([{ dataSize: program.account.position.size }, { memcmp: { offset: 8, bytes: owner.toBase58() } }]),
     ]);
     const positions = raw
       .map(({ publicKey, account: a }) => ({
@@ -239,11 +241,11 @@ export function createClient({ rpcUrl, programId }) {
         .instruction();
     },
     async claim(wallet, pos, compound) {
-      return send(wallet, [await this.claimIx(wallet, pos, compound)]);
+      return send(wallet, [mstAtaIx(pk(wallet)), await this.claimIx(wallet, pos, compound)]);
     },
     /** Ödülü bas ve aynı işlemde USDT'ye çevir. `tokens` işlem anında birikmiş ödülden azdır. */
     async claimToUsdt(wallet, pos, tokens, minUsdt) {
-      return this.sell(wallet, tokens, minUsdt, [await this.claimIx(wallet, pos, false)]);
+      return this.sell(wallet, tokens, minUsdt, [mstAtaIx(pk(wallet)), await this.claimIx(wallet, pos, false)]);
     },
     /** Herhangi bir token hesabının bakiyesi (hesap yoksa 0) */
     tokenBalance: (addr) => balanceOf(new PublicKey(addr)),
@@ -256,7 +258,7 @@ export function createClient({ rpcUrl, programId }) {
         .unstake()
         .accountsPartial({ owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: new PublicKey(pos.address) })
         .instruction();
-      return send(wallet, [ix]);
+      return send(wallet, [mstAtaIx(pk(wallet)), ix]);
     },
   };
 }

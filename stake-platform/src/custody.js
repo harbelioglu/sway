@@ -363,6 +363,7 @@ function claim(ctx, userId, address, mode = "token") {
 function unstake(ctx, userId, address) {
   return serial(userId, async () => {
     const p = await ownPosition(ctx, userId, String(address));
+    if (p.locked && ctx.now() < p.unlockTs) throw bad("Bu stake vade dolmadan bozdurulamaz.");
     const m = await measured(ctx, userId, () => ctx.chain.unstake(signerFor(ctx, userId), p.address));
     log(ctx, userId, "unstake", { mst: m.dMst, signature: m.signature });
     await settlePositions(ctx, userId, (ps) => !ps.some((x) => x.address === p.address));

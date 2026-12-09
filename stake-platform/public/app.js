@@ -249,7 +249,8 @@ async function viewAuth(app, params) {
     $("#authTerms").innerHTML = p
       ? `<div><dt>${L("Kilit süresi", "Lock period")}</dt><dd>${p.lockDays} ${L("gün", "days")}</dd></div>
          <div><dt>${L("Günlük ödül", "Daily reward")}</dt><dd class="up">${pct(p.dailyPct, 2)}</dd></div>
-         <div><dt>${L("Erken çıkış", "Early exit")}</dt><dd>${pct(p.earlyPenaltyPct, 2)} ${L("bedel", "fee")}</dd></div>`
+         <div><dt>${L("Erken çıkış", "Early exit")}</dt><dd>${pct(p.earlyPenaltyPct, 2)} ${L("bedel", "fee")}</dd></div>
+         <div><dt>${L("Davet ödülü", "Invite reward")}</dt><dd class="up">${pct(2, 0)}</dd></div>`
       : plans.length
         ? `<div><dt>${L("Plan sayısı", "Plans")}</dt><dd>${plans.length}</dd></div>
            <div><dt>${L("En yüksek günlük ödül", "Highest daily reward")}</dt><dd class="up">${pct(maxDaily, 2)}</dd></div>`
@@ -498,11 +499,17 @@ async function viewMarket(app, params) {
 
 // ---------------------------------------------------------------- Stake
 
+function inviteStrip() {
+  if (S.me.role === "admin") return "";
+  return `<a class="invite-strip" href="#/davet"><b>${L("Davet edin, %2 kazanın", "Invite friends, earn 2%")}</b><span>${L(`Davet ettiğiniz kişinin ilk alımının %2'si kadar ${esc(sym())} sizin adınıza stake edilir.`, `2% of the ${esc(sym())} your friend buys first is staked in your name.`)}</span><span class="go">${L("Davet bağlantınızı alın", "Get your invite link")}</span></a>`;
+}
+
 async function viewStake(app, params) {
   const st = { plan: 0, m: null, acct: null, at: 0 };
   const live = viewGuard();
   app.innerHTML = `
     <div class="page-head"><div><h1>Stake</h1><p>${L(`${esc(sym())} stake edin; ödülünüz her saniye birikir ve Solana programı tarafından basılır.`, `Stake ${esc(sym())}; your reward grows every second and is minted by the Solana program.`)}</p></div></div>
+    ${inviteStrip()}
     <div class="panel stake-sum" id="sum"></div>
     <div class="stake-grid">
       <div class="panel"><div class="panel-h"><h2>${L("Yeni stake", "New stake")}</h2></div><div class="panel-b" id="newStake"></div></div>
@@ -654,6 +661,7 @@ async function viewWallet(app) {
   const live = viewGuard();
   app.innerHTML = `
     <div class="page-head"><div><h1>${L("Cüzdan", "Wallet")}</h1><p>${L("Size özel Solana adresiniz, bakiyeleriniz ve çekimleriniz.", "Your own Solana address, balances and withdrawals.")}</p></div><div id="faucetBox"></div></div>
+    ${inviteStrip()}
     <div class="wallet-grid">
       <div class="stack">
         <div class="panel"><div class="panel-h"><h2>${L("Para yatır", "Deposit")}</h2></div><div class="panel-b" id="depositBox"></div></div>
@@ -774,6 +782,7 @@ async function viewAdmin(app) {
   const TABS = [
     ["todo", L("Çekim talepleri", "Withdrawals")],
     ["users", L("Üyeler ve stake", "Members and stakes")],
+    ["refs", L("Referanslar", "Referrals")],
     ["money", L("Kasa ve gelir", "Vault and income")],
     ["settings", L("Planlar", "Plans")],
   ];
@@ -797,9 +806,9 @@ async function viewAdmin(app) {
   const big = (label, value, sub = "", cls = "") => `<div class="adm-big ${cls}"><span>${label}</span><b class="num">${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
 
   async function load() {
-    const [ov, pay, users] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users")]);
+    const [ov, pay, users, refs] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals")]);
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users });
+    Object.assign(D, { ov, pay, users, refs });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
       ? `<span class="tag warn">${L("Demo zinciri", "Demo chain")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
@@ -809,7 +818,24 @@ async function viewAdmin(app) {
   const typing = () => app.contains(document.activeElement) && document.activeElement.matches("input");
   function render() {
     if (!D.ov) return;
-    ({ todo: renderTodo, users: renderUsers, money: renderMoney, settings: renderSettings })[tab]();
+    ({ todo: renderTodo, users: renderUsers, refs: renderRefs, money: renderMoney, settings: renderSettings })[tab]();
+  }
+
+  function renderRefs() {
+    const r = D.ov.referrals ?? { invited: 0, rewarded: 0, bonus: "0" };
+    const pc = pct((S.config.referral?.bonusPct ?? 2), 0);
+    body().innerHTML = `
+      <div class="adm-bigs">
+        ${big(L("Davetle gelen üye", "Invited members"), `${r.invited}`, L(`${r.rewarded} tanesi ilk alımını yaptı`, `${r.rewarded} made their first buy`))}
+        ${big(L("Verilen referans ödülü", "Referral rewards given"), `${fmtAmt(r.bonus)} <small>${esc(T)}</small>`, L("Program bastı, 90 gün kilitli stake", "Minted by the program, locked 90-day stake"))}
+      </div>
+      <p class="note pad">${L(`Davetle gelen üye ilk alımını yapınca, aldığı ${esc(T)} miktarının ${pc}'si davet edenin adına 90 günlük kilitli stake olarak açılır. Her davetli için bir kez verilir.`, `When an invited member makes their first buy, ${pc} of the ${esc(T)} they get is staked for the inviter, locked for 90 days. Once per invited member.`)}</p>
+      ${D.refs.length ? `<div class="table-wrap"><table><thead><tr><th>${L("Davet eden", "Inviter")}</th><th>${L("Davetli", "Invited")}</th><th>${L("Kayıt", "Joined")}</th><th class="r">${L("Ödül", "Reward")}</th></tr></thead><tbody>
+        ${D.refs.map((x) => `<tr><td><b>${esc(I18N.tx(x.referrer.name))}</b><small class="block">${esc(x.referrer.email)}</small></td>
+          <td><b>${esc(I18N.tx(x.invited.name))}</b><small class="block">${esc(x.invited.email)}</small></td>
+          <td>${fmtDate(x.joinedAt)}</td>
+          <td class="r num">${x.bonus == null ? `<span class="dim">${L("İlk alım bekleniyor", "Waiting for first buy")}</span>` : `<span class="up">+${fmtAmt(x.bonus)} ${esc(T)}</span>${x.signature ? `<small class="block">${txLink(x.signature)}</small>` : ""}`}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty"><b>${L("Henüz davetle gelen üye yok.", "No invited members yet.")}</b>${L("Üyeler menüdeki “Davet et” sayfasından bağlantılarını paylaşınca burada görünür.", "They'll show up here once members share their link from the “Invite” page.")}</div>`}`;
   }
 
   function renderTodo() {

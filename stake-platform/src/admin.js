@@ -99,4 +99,24 @@ async function userStakes(ctx, userId) {
   return a.positions.map((p) => custody.fmtPosition(p, now));
 }
 
-module.exports = { overview, payouts, users, userStakes };
+/** Bütün davetler: kim kimi davet etti, ilk alım yapıldı mı, ödül ne kadar. */
+function referralList(ctx) {
+  return ctx.db
+    .prepare(
+      `SELECT r.created_at, r.rewarded_at, r.bonus, r.signature,
+              a.name AS ref_name, a.email AS ref_email, b.name AS inv_name, b.email AS inv_email
+       FROM referrals r JOIN users a ON a.id = r.referrer_id JOIN users b ON b.id = r.user_id
+       ORDER BY r.created_at DESC LIMIT 1000`,
+    )
+    .all()
+    .map((r) => ({
+      referrer: { name: r.ref_name, email: r.ref_email },
+      invited: { name: r.inv_name, email: r.inv_email },
+      joinedAt: r.created_at,
+      rewardedAt: r.rewarded_at,
+      bonus: r.rewarded_at == null ? null : F(BigInt(r.bonus ?? 0)),
+      signature: r.signature,
+    }));
+}
+
+module.exports = { overview, payouts, users, userStakes, referralList };

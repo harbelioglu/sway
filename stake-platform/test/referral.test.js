@@ -77,4 +77,10 @@ test("ilk alımda davet edene %2 kilitli stake; ikinci alımda yok; vade dolmada
   const users = (await admin.get("/api/admin/users")).data;
   assert.equal(users.find((x) => x.email === "veli@test.dev").referredBy, "ali@test.dev");
   assert.equal(users.find((x) => x.email === "ali@test.dev").invited, 1);
+  const refs = (await admin.get("/api/admin/referrals")).data;
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0].referrer.email, "ali@test.dev");
+  assert.equal(refs[0].invited.email, "veli@test.dev");
+  assert.equal(refs[0].bonus, bonus);
+  assert.equal((await ali.get("/api/admin/referrals")).status, 403);
 });
