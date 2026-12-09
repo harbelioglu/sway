@@ -1,0 +1,17 @@
+{
+  "name": "stake-platform",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Üyelikli token alım-satım tahtası ve stake platformu",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "DEMO_MODE=true node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\""
+  },
+  "engines": { "node": ">=22.13" },
+  "license": "MIT",
+  "dependencies": {
+    "express": "4.21.2"
+  }
+}

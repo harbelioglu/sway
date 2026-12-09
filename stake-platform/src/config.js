@@ -1,0 +1,27 @@
+const env = (k, d) => (process.env[k] !== undefined && process.env[k] !== "" ? process.env[k] : d);
+const bool = (k, d) => ["1", "true", "yes"].includes(String(env(k, d)).toLowerCase());
+
+module.exports = {
+  port: Number(env("PORT", 3000)),
+  dbPath: env("DB_PATH", "data/stake.db"),
+  demoMode: bool("DEMO_MODE", false),
+  secureCookies: bool("SECURE_COOKIES", false),
+  sessionDays: Number(env("SESSION_DAYS", 7)),
+
+  token: {
+    symbol: env("TOKEN_SYMBOL", "MST"),
+    name: env("TOKEN_NAME", "My Stake Token"),
+    supply: env("TOKEN_SUPPLY", "100000000"),
+  },
+  admin: { email: env("ADMIN_EMAIL", ""), password: env("ADMIN_PASSWORD", "") },
+  rewardPoolInitial: env("REWARD_POOL_INITIAL", "10000000"),
+
+  fees: {
+    makerBps: Number(env("MAKER_FEE_BPS", 10)), // %0,10
+    takerBps: Number(env("TAKER_FEE_BPS", 20)), // %0,20
+    withdraw: { USDT: env("WITHDRAW_FEE_USDT", "1"), TOKEN: env("WITHDRAW_FEE_TOKEN", "10") },
+  },
+  minOrderQty: env("MIN_ORDER_QTY", "0.01"),
+  depositAddress: env("DEPOSIT_ADDRESS", ""),
+  depositNetwork: env("DEPOSIT_NETWORK", "BNB Smart Chain (BEP20)"),
+};
