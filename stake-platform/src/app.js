@@ -20,13 +20,23 @@ function createApp(ctx) {
   const loginLimit = auth.rateLimiter({ limit: 10, windowSec: 15 * 60 });
   const registerLimit = auth.rateLimiter({ limit: 20, windowSec: 60 * 60 });
 
+  // Zincir ekranı tarayıcıdan doğrudan Solana RPC sunucusuna bağlanır; CSP buna izin vermeli.
+  let rpcOrigins = "";
+  if (ctx.config.chain?.programId) {
+    const u = new URL(ctx.config.chain.rpcUrl);
+    const ws = new URL(u);
+    ws.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+    if (u.port) ws.port = String(Number(u.port) + 1); // web3.js abonelikleri bir üst portu kullanır
+    rpcOrigins = ` ${u.origin} ${ws.origin}`;
+  }
+  const csp = `default-src 'self'; connect-src 'self'${rpcOrigins}; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'`;
+
   app.use((req, res, next) => {
     res.set({
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "same-origin",
-      "Content-Security-Policy":
-        "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'",
+      "Content-Security-Policy": csp,
     });
     next();
   });
@@ -59,7 +69,9 @@ function createApp(ctx) {
   const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
 
   // --- Genel ---
-  app.get("/api/config", h(() => ({ token: ctx.config.token, demoMode: ctx.config.demoMode, fees: ctx.config.fees, minOrderQty: ctx.config.minOrderQty })));
+  app.get("/api/config", h(() => ({ token: ctx.config.token, demoMode: ctx.config.demoMode, fees: ctx.config.fees, minOrderQty: ctx.config.minOrderQty,
+    chain: ctx.config.chain?.programId ? { rpcUrl: ctx.config.chain.rpcUrl, programId: ctx.config.chain.programId, cluster: ctx.config.chain.cluster } : null,
+  })));
   app.get("/api/market", h(() => ({ ticker: exchange.ticker(ctx), book: exchange.orderBook(ctx), trades: exchange.recentTrades(ctx) })));
   app.get("/api/market/candles", h(() => exchange.candles(ctx)));
   app.get("/api/staking/plans", h(() => staking.listPlans(ctx)));

@@ -280,7 +280,11 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.5); }
 }
 @media (max-width: 640px) {
   .topbar-in { gap: 14px; }
-  .nav { gap: 14px; }
+  .nav { gap: 14px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: none; }
+  .top-right { flex: none; }
+  .stake-sum b { font-size: 22px; }
   .nav a { font-size: 13.5px; }
   .topbar .brand span { display: none; }
   .user-menu .name { display: none; }
@@ -302,3 +306,11 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.5); }
 .flash-down { animation: flashDown 0.9s ease-out; border-radius: 3px; }
 .flash-row { animation: flashRow 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .flash-up, .flash-down, .flash-row { animation: none; } .btn { transition: none; } }
+
+/* Zincir */
+.chain-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pcts.slip { display: inline-flex; gap: 4px; }
+.pcts.slip button { padding: 2px 8px; }
+.pcts.slip button[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+#cInfo a, #cAddr a, #cBal a { color: var(--brand); }
+@media (max-width: 900px) { .chain-grid { grid-template-columns: minmax(0, 1fr); } }

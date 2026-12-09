@@ -96,6 +96,30 @@ yanında kademeli alış ve satış emirleriyle sürekli dolu tutar:
 
 İsterseniz piyasa yapıcıyı kapatıp yönetici hesabıyla **Piyasa → Sat → Limit** üzerinden emirleri elle de girebilirsiniz.
 
+### Zincir ekranı (Solana programına bağlanma)
+
+`solana/` klasöründeki program yüklenip başlatıldıktan sonra `.env` içine program adresini yazın:
+
+```bash
+SOLANA_PROGRAM_ID=<program adresi>
+SOLANA_RPC_URL=https://api.devnet.solana.com   # ana ağda kendi RPC sağlayıcınızın adresi
+SOLANA_CLUSTER=devnet                          # devnet | mainnet-beta | localnet
+```
+
+Menüde **Zincir** ekranı açılır. Kullanıcı Phantom veya Solflare cüzdanını bağlar ve işlemleri
+doğrudan programla yapar; site kullanıcının parasına dokunmaz:
+
+- **Al:** USDT programın kasasına girer, program fiyat eğrisine göre yeni MST basar. **Sat:** MST yakılır,
+  USDT kasadan ödenir. Teklif ekranındaki miktar programın formülüyle birebir aynı hesaplanır; fiyat
+  kayması sınırı (%0,5 / %1 / %3) aşılırsa işlem zincirde reddedilir.
+- **Stake:** plan seçilir, MST programa kilitlenir. **Ödülü çek** (cüzdana basılır), **Stake'e ekle**,
+  **USDT olarak çek** (ödül basılıp aynı işlemde satılır) ve **Stake'i bitir** (vadeden önce cayma bedeli yakılır).
+- İşlem ücreti için kullanıcının cüzdanında biraz SOL bulunmalıdır.
+
+Ekranın kullandığı tarayıcı kütüphanesi `public/chain.js` dosyasıdır. Program değişirse
+`cd solana && npm run build:web` ile yeniden üretin. Sitenin kendi bakiyeleri (Piyasa, Stake, Cüzdan
+ekranları) ile Zincir ekranındaki cüzdan bakiyeleri birbirinden ayrıdır.
+
 ## Testler
 
 ```bash

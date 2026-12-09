@@ -35,6 +35,12 @@ module.exports = {
     sizeGrowth: Number(env("MM_SIZE_GROWTH", 0.35)), // uzak kademelerde miktar artışı
     intervalSec: Number(env("MM_INTERVAL_SEC", 5)),
   },
+  // Solana programı (zincir üstü alım/satım ve stake). Program adresi boşsa "Zincir" ekranı gizlenir.
+  chain: {
+    rpcUrl: env("SOLANA_RPC_URL", "https://api.devnet.solana.com"),
+    programId: env("SOLANA_PROGRAM_ID", ""),
+    cluster: env("SOLANA_CLUSTER", "devnet"), // devnet | mainnet-beta | localnet (yalnızca bilgi ve gezgin bağlantıları için)
+  },
   depositAddress: env("DEPOSIT_ADDRESS", ""),
   depositNetwork: env("DEPOSIT_NETWORK", "BNB Smart Chain (BEP20)"),
 };

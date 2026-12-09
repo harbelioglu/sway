@@ -48,5 +48,8 @@ cargo test --lib  # formül birim testleri
    `solana program set-upgrade-authority <PROGRAM_ID> --final`. Bundan sonra programın kodu kimse
    tarafından değiştirilemez; kuralların gerçekten kalıcı olması için bu adım gereklidir.
 
+6. Sitenin `.env` dosyasına `SOLANA_PROGRAM_ID`, `SOLANA_RPC_URL` ve `SOLANA_CLUSTER` değerlerini yazın;
+   menüde **Zincir** ekranı açılır. Program değiştiyse `npm run build:web` ile `public/chain.js` dosyasını yenileyin.
+
 Program kodu kilitlenmeden önce mutlaka bağımsız bir güvenlik denetiminden (audit) geçmelidir.
 Hatalı bir program kilitlendikten sonra düzeltilemez.
