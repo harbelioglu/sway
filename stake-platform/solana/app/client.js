@@ -68,6 +68,13 @@ export function quoteSell(st, tokens) {
   const fee = (gross * BigInt(st.feeBps)) / BPS;
   return { fee, out: gross - fee };
 }
+/** Kurucu payı: kilit boyunca biriken ödül ve kilit açılınca basılacak toplam (programdaki formül) */
+function founderInfo(f) {
+  const amount = BigInt(f.amount.toString());
+  const startTs = f.startTs.toNumber(), unlockTs = f.unlockTs.toNumber();
+  const reward = (amount * BigInt(f.dailyBps) * BigInt(Math.max(0, unlockTs - startTs))) / (BPS * DAY);
+  return { beneficiary: f.beneficiary.toBase58(), amount, dailyBps: f.dailyBps, startTs, unlockTs, released: f.released, reward, total: amount + reward };
+}
 export function pendingReward(p, nowSec) {
   const end = p.unlockTs > p.startTs ? (nowSec < p.unlockTs ? nowSec : p.unlockTs) : nowSec;
   if (end <= p.lastTs) return 0n;
@@ -92,6 +99,7 @@ export function createClient({ rpcUrl, programId }) {
   const configPda = pda(Buffer.from("config"));
   const mint = pda(Buffer.from("mint"));
   const reserveVault = pda(Buffer.from("reserve"));
+  const founderPda = pda(Buffer.from("founder"));
   const mstAta = (owner) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID);
   const positionPda = (owner, nonce) => pda(Buffer.from("position"), owner.toBuffer(), new BN(nonce.toString()).toArrayLike(Buffer, "le", 8));
   const errors = new Map((IDL.errors ?? []).map((e) => [e.code, e.msg]));
@@ -100,7 +108,11 @@ export function createClient({ rpcUrl, programId }) {
   async function state() {
     const c = await program.account.config.fetch(configPda);
     cfg = c;
-    const [vault, sup] = await Promise.all([connection.getTokenAccountBalance(reserveVault), connection.getTokenSupply(mint)]);
+    const [vault, sup, f] = await Promise.all([
+      connection.getTokenAccountBalance(reserveVault),
+      connection.getTokenSupply(mint),
+      program.account.founderStake.fetchNullable(founderPda),
+    ]);
     const reserve = BigInt(vault.value.amount);
     const supply = BigInt(sup.value.amount);
     const virtualSupply = big(c.virtualSupply);
@@ -117,6 +129,7 @@ export function createClient({ rpcUrl, programId }) {
       seeded: c.liquiditySeeded,
       totalStaked: big(c.totalStaked),
       adminRenounced: c.admin.equals(PublicKey.default),
+      founder: f && founderInfo(f),
       plans: c.plans.map((p, index) => ({
         index,
         lockDays: p.lockDays,
@@ -240,6 +253,10 @@ export function createClient({ rpcUrl, programId }) {
     /** Ödülü bas ve aynı işlemde USDT'ye çevir. `tokens` işlem anında birikmiş ödülden azdır. */
     async claimToUsdt(wallet, pos, tokens, minUsdt) {
       return this.sell(wallet, tokens, minUsdt, [await this.claimIx(wallet, pos, false)]);
+    },
+    async releaseFounder(wallet) {
+      const ix = await program.methods.releaseFounder().accountsPartial({ beneficiary: pk(wallet), founder: founderPda }).instruction();
+      return send(wallet, [ix]);
     },
     async unstake(wallet, pos) {
       const ix = await program.methods

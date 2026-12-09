@@ -45,6 +45,17 @@ async function main() {
     .accountsPartial({ payer: admin, reserveMint, feeRecipient: adminReserve, reserveTokenProgram: TOKEN_PROGRAM_ID })
     .rpc();
 
+  // Kurucu payı ilk likiditeden önce açılmalı; sonradan eklenemez. FOUNDER_MST=0 ise açılmaz.
+  const founderMst = env("FOUNDER_MST", "1000000");
+  if (Number(founderMst) > 0) {
+    const beneficiary = new PublicKey(env("FOUNDER_WALLET", admin.toBase58()));
+    console.log(`Kurucu payı açılıyor: ${founderMst} MST, ${env("FOUNDER_LOCK_DAYS", "365")} gün kilitli...`);
+    await program.methods
+      .createFounderStake(beneficiary, units(founderMst), Number(env("FOUNDER_LOCK_DAYS", "365")), Number(env("FOUNDER_DAILY_BPS", "100")))
+      .accountsPartial({ admin })
+      .rpc();
+  }
+
   console.log("İlk likidite ekleniyor...");
   await program.methods
     .seedLiquidity(units(env("SEED_USDT")), units(env("SEED_MST")), units(env("SEED_VIRTUAL", "0")))

@@ -1007,7 +1007,7 @@ async function viewChain(app) {
   const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
   app.innerHTML = `
     <div class="page-head"><div><h1>${L("Zincir", "On-chain")}</h1>
-      <p>${L(`Solana cüzdanınızla doğrudan MST programıyla işlem yapın. ${esc(sym())} alımda program tarafından basılır, satımda yakılır; kimse elle token basamaz.`, `Trade directly with the MST program from your Solana wallet. The program mints ${esc(sym())} when you buy and burns it when you sell; nobody can mint tokens by hand.`)}</p></div>
+      <p>${L(`Solana cüzdanınızla doğrudan MST programıyla işlem yapın. ${esc(sym())} alımda program tarafından basılır, satımda yakılır; kimse elle token basamaz. Tek istisna aşağıda gösterilen kilitli kurucu payıdır.`, `Trade directly with the MST program from your Solana wallet. The program mints ${esc(sym())} when you buy and burns it when you sell; nobody can mint tokens by hand. The only exception is the locked founder allocation shown below.`)}</p></div>
       <div id="cWallet"></div></div>
     <div class="panel stake-sum" id="cSum"><div><span>${L("Yükleniyor…", "Loading\u2026")}</span></div></div>
     <div class="chain-grid">
@@ -1018,6 +1018,7 @@ async function viewChain(app) {
       <div class="stack">
         <div class="panel"><div class="panel-h"><h2>${L("Cüzdanım", "My wallet")}</h2><span class="note" id="cAddr"></span></div><div class="panel-b" id="cBal"></div></div>
         <div class="panel"><div class="panel-h"><h2>${L("Stake'lerim", "My stakes")}</h2><span class="note" id="cCount"></span></div><div id="cPos"></div></div>
+        <div class="panel" id="cFounder" hidden></div>
         <p class="note" id="cInfo"></p>
       </div>
     </div>`;
@@ -1276,6 +1277,34 @@ async function viewChain(app) {
     }));
   }
 
+  // Kurucu payı: zincirdeki kilitli kayıt herkese gösterilir; kilit açılınca yalnızca kurucu alabilir.
+  function renderFounder() {
+    const f = st.state.founder, box = $("#cFounder");
+    box.hidden = !f;
+    if (!f) return;
+    const unlocked = nowSec() >= f.unlockTs;
+    const mine = wallet()?.publicKey.toBase58() === f.beneficiary;
+    const status = f.released ? L("Serbest bırakıldı", "Released") : unlocked ? L("Kilit açıldı", "Unlocked") : L("Kilitli", "Locked");
+    box.innerHTML = `<div class="panel-h"><h2>${L("Kurucu payı", "Founder allocation")}</h2><span class="note">${status}</span></div>
+      <div class="panel-b"><div class="rows">
+        <div><span>${L("Kilitli pay", "Locked amount")}</span><span class="num">${fmtAmt(U(f.amount))} ${esc(sym())}</span></div>
+        <div><span>${L("Günlük ödül", "Daily reward")}</span><span>${pct(f.dailyBps / 100, 2)}</span></div>
+        <div><span>${L("Kilit bitişi", "Lock ends")}</span><span>${fmtDay(f.unlockTs)}</span></div>
+        <div><span>${L("Kilit açılınca basılacak", "Minted at unlock")}</span><span class="num">${fmtAmt(U(f.total))} ${esc(sym())}</span></div>
+        <div><span>${L("Kurucu cüzdanı", "Founder wallet")}</span><a href="${explorerUrl("address", f.beneficiary)}" target="_blank" rel="noopener">${short(f.beneficiary)}</a></div></div>
+        <p class="note">${L(`Kilit bitene kadar bu tokenler basılmaz, arzı ve fiyatı etkilemez. Kilit açılınca pay ve ödül birlikte basılır; o anda arz artar ve fiyat düşer.`, `Until the lock ends these tokens are not minted and don't affect supply or price. At unlock the amount and reward are minted together; supply rises and the price falls at that moment.`)}</p>
+        ${mine && unlocked && !f.released ? `<button class="btn block" id="cFounderGo">${L("Kurucu payını cüzdana al", "Claim founder allocation")}</button>` : ""}</div>`;
+    $("#cFounderGo")?.addEventListener("click", (e) => busy(e.currentTarget, async () => {
+      try {
+        st.lastSig = await client.releaseFounder(wallet());
+      } catch (err) {
+        return toast(client.explain(err), true);
+      }
+      toast(`${fmtAmt(U(f.total))} ${sym()} ${L("cüzdanınıza geçti.", "sent to your wallet.")}`);
+      await reload();
+    }));
+  }
+
   async function reload() {
     const w = wallet();
     const [state, user, slot] = await Promise.all([
@@ -1296,6 +1325,7 @@ async function viewChain(app) {
     if (keep.amt) { $("#cAmt").value = keep.amt; quote(); }
     renderStake();
     renderPositions();
+    renderFounder();
   }
 
   if (!S.wallet) {

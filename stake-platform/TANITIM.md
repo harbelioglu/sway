@@ -19,6 +19,7 @@ Satışta MST yakılır, USDT kasadan geri ödenir. Fiyat = kasadaki USDT × 2 /
 **3/5**
 Paranız kimsenin cüzdanına gitmez.
 Kasa programın içindedir; site sahibi dahil kimse oradan para çekemez. Token'ı da kimse elle basamaz.
+Kurucu payı (1.000.000 MST) 12 ay kilitli; kilit açılınca ödülüyle birlikte 4.650.000 MST basılır ve fiyat o anda düşer. Bunu duyuruda saklamayın.
 Program ve token adresleri sayfada, kasayı herkes zincirde görebilir.
 
 **4/5**

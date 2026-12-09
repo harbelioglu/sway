@@ -11,6 +11,9 @@
 //!   arzın tamamı satılsa bile ödenen toplam kasadaki USDT'yi aşamaz.
 //! - Stake: kullanıcı MST'yi programa kilitler, ödül günlük orana göre program tarafından basılır.
 //!   Basılan ödül arzı artırır, kasa değişmez; bu yüzden ödül basıldıkça fiyat düşer.
+//! - Kurucu payı: ilk likiditeden önce, yalnızca bir kez, en az 180 gün kilitli bir kurucu stake'i
+//!   açılabilir. Kilit bitene kadar hiçbir token basılmaz (arz ve fiyat etkilenmez); kilit bitince
+//!   pay ve kilit boyunca biriken ödül birlikte basılır. Miktar, oran ve tarih zincirde herkese açıktır.
 //! - Yönetici yalnızca planları, ücreti ve duraklatmayı değiştirebilir; token basamaz,
 //!   kasadan para çekemez. Yönetici yetkisi kalıcı olarak bırakılabilir.
 
@@ -22,7 +25,7 @@ use anchor_spl::token_interface::{
     self, Burn, Mint, MintTo, TokenAccount, TokenInterface, TokenMetadataInitialize, TransferChecked,
 };
 
-declare_id!("DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8");
+declare_id!("4CJmhwVj423Nhwz1p8FVBAZZt8bd1gm31PmdNXvi546v");
 
 pub const DECIMALS: u8 = 6;
 pub const DAY: i64 = 86_400;
@@ -31,6 +34,10 @@ pub const MAX_PLANS: usize = 4;
 pub const MAX_FEE_BPS: u16 = 500; // %5
 pub const MAX_DAILY_BPS: u16 = 1_000; // günlük %10
 pub const MAX_PENALTY_BPS: u16 = 5_000; // %50
+/// Kurucu payı en az bu kadar gün kilitli kalır
+pub const MIN_FOUNDER_LOCK_DAYS: u16 = 180;
+/// Kurucu payı üst sınırı (1 milyar MST)
+pub const MAX_FOUNDER_AMOUNT: u64 = 1_000_000_000 * 1_000_000;
 /// Sanal arz üst sınırı (10 milyar MST): (S + V)² hesabı taşmasın diye
 pub const MAX_VIRTUAL_SUPPLY: u64 = 10_000_000_000 * 1_000_000;
 
@@ -95,6 +102,54 @@ pub mod mst_protocol {
             args.symbol,
             args.uri,
         )?;
+        Ok(())
+    }
+
+    /// Kurucu payını kilitli stake olarak açar. Yalnızca yönetici, yalnızca bir kez ve yalnızca ilk
+    /// likiditeden önce çağırabilir; böylece alıcılar payı ilk günden görür ve sonradan eklenemez.
+    /// Hiçbir token şimdi basılmaz.
+    pub fn create_founder_stake(
+        ctx: Context<CreateFounderStake>,
+        beneficiary: Pubkey,
+        amount: u64,
+        lock_days: u16,
+        daily_bps: u16,
+    ) -> Result<()> {
+        require!(!ctx.accounts.config.liquidity_seeded, MstError::FounderAfterSeed);
+        require!(amount > 0 && amount <= MAX_FOUNDER_AMOUNT, MstError::InvalidFounderStake);
+        require!((MIN_FOUNDER_LOCK_DAYS..=1825).contains(&lock_days), MstError::InvalidFounderStake);
+        require!(daily_bps <= MAX_DAILY_BPS, MstError::InvalidFounderStake);
+        require!(beneficiary != Pubkey::default(), MstError::InvalidFounderStake);
+        let now = Clock::get()?.unix_timestamp;
+        let f = &mut ctx.accounts.founder;
+        f.beneficiary = beneficiary;
+        f.amount = amount;
+        f.daily_bps = daily_bps;
+        f.start_ts = now;
+        f.unlock_ts = now + lock_days as i64 * DAY;
+        f.released = false;
+        f.bump = ctx.bumps.founder;
+        founder_total(f)?; // toplam u64'e sığmalı
+        Ok(())
+    }
+
+    /// Kilit bitince kurucu payını ve kilit boyunca biriken ödülü kurucunun cüzdanına basar. Bir kez çalışır.
+    pub fn release_founder(ctx: Context<ReleaseFounder>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let f = &ctx.accounts.founder;
+        require!(!f.released, MstError::FounderReleased);
+        require!(now >= f.unlock_ts, MstError::FounderLocked);
+        let reward = founder_reward(f);
+        let total = founder_total(f)?;
+        mint_tokens(
+            &ctx.accounts.token_program,
+            &ctx.accounts.mint,
+            &ctx.accounts.beneficiary_token.to_account_info(),
+            &ctx.accounts.config,
+            total,
+        )?;
+        ctx.accounts.founder.released = true;
+        emit!(FounderReleaseEvent { beneficiary: ctx.accounts.beneficiary.key(), amount: total - reward, reward });
         Ok(())
     }
 
@@ -429,6 +484,19 @@ pub struct Position {
     pub bump: u8,
 }
 
+/// Kilitli kurucu payı. Token kilit bitene kadar basılmaz.
+#[account]
+#[derive(InitSpace)]
+pub struct FounderStake {
+    pub beneficiary: Pubkey,
+    pub amount: u64,
+    pub daily_bps: u16,
+    pub start_ts: i64,
+    pub unlock_ts: i64,
+    pub released: bool,
+    pub bump: u8,
+}
+
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
 pub struct InitArgs {
     pub name: String,
@@ -653,6 +721,40 @@ pub struct Unstake<'info> {
 }
 
 #[derive(Accounts)]
+pub struct CreateFounderStake<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(init, payer = admin, space = 8 + FounderStake::INIT_SPACE, seeds = [b"founder"], bump)]
+    pub founder: Box<Account<'info, FounderStake>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ReleaseFounder<'info> {
+    #[account(mut)]
+    pub beneficiary: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = mint)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut)]
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(mut, seeds = [b"founder"], bump = founder.bump, has_one = beneficiary @ MstError::Unauthorized)]
+    pub founder: Box<Account<'info, FounderStake>>,
+    #[account(
+        init_if_needed,
+        payer = beneficiary,
+        associated_token::mint = mint,
+        associated_token::authority = beneficiary,
+        associated_token::token_program = token_program,
+    )]
+    pub beneficiary_token: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token2022>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
 pub struct Admin<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
@@ -690,6 +792,13 @@ pub struct UnstakeEvent {
     pub reward: u64,
 }
 
+#[event]
+pub struct FounderReleaseEvent {
+    pub beneficiary: Pubkey,
+    pub amount: u64,
+    pub reward: u64,
+}
+
 #[error_code]
 pub enum MstError {
     #[msg("Bu işlem için yetkiniz yok")]
@@ -722,6 +831,14 @@ pub enum MstError {
     MathOverflow,
     #[msg("Sanal arz çok büyük")]
     InvalidCurve,
+    #[msg("Kurucu payı yalnızca ilk likiditeden önce açılabilir")]
+    FounderAfterSeed,
+    #[msg("Kurucu payı ayarları geçersiz")]
+    InvalidFounderStake,
+    #[msg("Kurucu payının kilidi henüz açılmadı")]
+    FounderLocked,
+    #[msg("Kurucu payı zaten serbest bırakıldı")]
+    FounderReleased,
 }
 
 // ---------------------------------------------------------------------- yardımcılar
@@ -820,6 +937,17 @@ pub fn reserve_for_tokens(r: u64, s: u64, v: u64, tokens: u64) -> Result<u64> {
         .min(r as u128);
     require!(new_r > 0, MstError::SupplyExhausted);
     Ok((r as u128 - new_r) as u64)
+}
+
+/// Kurucu payının kilit boyunca biriktirdiği ödül
+pub fn founder_reward(f: &FounderStake) -> u64 {
+    let dt = (f.unlock_ts - f.start_ts).max(0) as u128;
+    (f.amount as u128 * f.daily_bps as u128 * dt / (BPS * DAY as u128)) as u64
+}
+
+/// Kilit açılınca basılacak toplam: pay + ödül
+pub fn founder_total(f: &FounderStake) -> Result<u64> {
+    f.amount.checked_add(founder_reward(f)).ok_or(error!(MstError::MathOverflow))
 }
 
 fn accrual_end(p: &Position) -> i64 {
@@ -966,6 +1094,21 @@ mod tests {
         assert!(all < r);
         // Çok büyük değerlerde taşma yerine hata
         assert!(tokens_for_reserve(u64::MAX, u64::MAX / 2, MAX_VIRTUAL_SUPPLY, u64::MAX / 2).is_ok());
+    }
+
+    #[test]
+    fn kurucu_payi_odulu() {
+        let f = FounderStake {
+            beneficiary: Pubkey::default(),
+            amount: 1_000_000 * 1_000_000, // 1 milyon MST
+            daily_bps: 100,
+            start_ts: 0,
+            unlock_ts: 365 * DAY,
+            released: false,
+            bump: 0,
+        };
+        assert_eq!(founder_reward(&f), 3_650_000 * 1_000_000);
+        assert_eq!(founder_total(&f).unwrap(), 4_650_000 * 1_000_000);
     }
 
     #[test]

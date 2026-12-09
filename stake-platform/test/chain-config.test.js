@@ -14,7 +14,7 @@ test("program adresi yoksa zincir ekranı kapalı, CSP yalnızca kendi sunucusun
 });
 
 test("program adresi verilince ayarlar açılır ve CSP RPC sunucusuna izin verir", async () => {
-  const chain = { rpcUrl: "http://127.0.0.1:8899", programId: "DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8", cluster: "localnet" };
+  const chain = { rpcUrl: "http://127.0.0.1:8899", programId: "4CJmhwVj423Nhwz1p8FVBAZZt8bd1gm31PmdNXvi546v", cluster: "localnet" };
   const app = await startApp({ chain });
   try {
     const res = await fetch(app.base + "/api/config");

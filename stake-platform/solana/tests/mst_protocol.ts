@@ -148,6 +148,31 @@ describe("MST protokolü", () => {
     expect((await program.account.config.fetch(config)).admin.toBase58()).to.equal(admin.publicKey.toBase58());
   });
 
+  const createFounder = (signer: Keypair, lockDays: number, amount = 1_000_000) =>
+    program.methods
+      .createFounderStake(other.publicKey, units(amount), lockDays, 100)
+      .accountsPartial({ admin: signer.publicKey })
+      .signers([signer])
+      .rpc();
+
+  it("kurucu payı: yalnızca yönetici, en az 180 gün kilitle, bir kez açar; şimdi token basılmaz", async () => {
+    await expectError(createFounder(user, 365), "Unauthorized");
+    await expectError(createFounder(admin, 100), "InvalidFounderStake");
+    await createFounder(admin, 365);
+    const f = await program.account.founderStake.fetch(pda("founder"));
+    expect(f.beneficiary.toBase58()).to.equal(other.publicKey.toBase58());
+    expect(Number(f.amount) / 1e6).to.equal(1_000_000);
+    expect(Number(f.unlockTs) - Number(f.startTs)).to.equal(365 * DAY);
+    expect(await supply()).to.equal(0); // kilit bitene kadar arz değişmez
+    let failed = false;
+    try {
+      await createFounder(admin, 365);
+    } catch {
+      failed = true;
+    }
+    expect(failed, "ikinci kurucu payı açılamamalı").to.equal(true);
+  });
+
   it("ilk likidite: 9.900 USDT, 100.000 MST ve 4,9 milyon sanal arzla fiyat 0,1; ikinci kez eklenemez", async () => {
     await expectError(
       program.methods
@@ -302,5 +327,22 @@ describe("MST protokolü", () => {
     expect((await program.account.config.fetch(config)).plans[0].dailyBps).to.equal(120);
     await program.methods.transferAdmin(PublicKey.default).accountsPartial({ admin: admin.publicKey }).rpc();
     await expectError(program.methods.setPaused(true).accountsPartial({ admin: admin.publicKey }).rpc(), "Unauthorized");
+  });
+
+  const release = (who: Keypair) =>
+    program.methods.releaseFounder().accountsPartial({ beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
+
+  it("kurucu payı: kilit bitmeden basılmaz; kilit bitince pay + 365 günlük ödül bir kez basılır", async () => {
+    await expectError(release(other), "FounderLocked");
+    await expectError(release(user), "Unauthorized");
+    const f = await program.account.founderStake.fetch(pda("founder"));
+    await warp(Number(f.unlockTs) - (await now()));
+    const supplyBefore = await supply();
+    const before = await tokenBalance(mstAta(other.publicKey));
+    await release(other);
+    // 1.000.000 pay + 1.000.000 × %1 × 365 gün ödül
+    expect((await tokenBalance(mstAta(other.publicKey))) - before).to.be.closeTo(4_650_000, 1e-6);
+    expect((await supply()) - supplyBefore).to.be.closeTo(4_650_000, 1e-6);
+    await expectError(release(other), "FounderReleased");
   });
 });

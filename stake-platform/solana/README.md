@@ -20,6 +20,12 @@ Zincir üstünde çalışan token ve stake programı (Anchor 0.31, Solana).
 - **Varsayılan plan:** 90 gün kilit, günlük %1, cayma bedeli %45, en az 100 MST.
   Program en fazla 4 plan tutar.
 - **Ücret:** Alım ve satımda %1 (en fazla %5), belirlenen USDT hesabına gider.
+- **Kurucu payı:** İlk likiditeden önce, yalnızca bir kez ve en az 180 gün kilitli bir kurucu stake'i
+  açılabilir (`create_founder_stake`). Kilit bitene kadar hiçbir token basılmaz; arz ve fiyat etkilenmez.
+  Kilit bitince kurucu `release_founder` ile payı ve kilit boyunca biriken ödülü bir kerede alır.
+  Varsayılan: 1.000.000 MST, 365 gün, günlük %1; kilit açılınca 4.650.000 MST basılır.
+  **Bu basım arzı artırır ama kasaya USDT eklemez; o anda fiyat düşer ve satılırsa ödeme kullanıcıların
+  kasaya yatırdığı USDT'den yapılır.** Alıcılara açıkça duyurulmalıdır.
 - **Yönetici** yalnızca planları, ücreti ve alım/yeni stake duraklatmayı değiştirebilir. Token basamaz,
   kasadan para çekemez. Satış, ödül çekme ve stake bitirme duraklatılamaz.
   `transfer_admin` ile yönetici yetkisi `11111111111111111111111111111111` adresine devredilirse
@@ -42,19 +48,21 @@ Program test ağında çalışıyor. Siteyi buna bağlamak için `.env` dosyası
 
 ```
 SOLANA_RPC_URL=https://api.devnet.solana.com
-SOLANA_PROGRAM_ID=DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8
+SOLANA_PROGRAM_ID=4CJmhwVj423Nhwz1p8FVBAZZt8bd1gm31PmdNXvi546v
 SOLANA_CLUSTER=devnet
 ```
 
 | | Adres |
 |---|---|
-| Program | `DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8` |
-| MST token | `D5ajqaeyHdSd6AjAn469Yzu1PLhCdv1B5ti8wdrUfxMx` |
+| Program | `4CJmhwVj423Nhwz1p8FVBAZZt8bd1gm31PmdNXvi546v` |
+| MST token | `DcNgTh6zy1c6RMkBHyKbZjYSLhpUmm2G1hvQpKR4Xk11` |
 | Test USDT (6 ondalık) | `3n2MPygb3rjLcfd4d9ug9H3SCYav5sA1y2paW1xF7XWs` |
 | Yönetici / yükleyici cüzdan | `6Hiy3zC1bwYtpWHkrDvVtxLiPonfLXHgzMfZT5urwMz5` |
 
 Başlangıç: kasada 9.900 test USDT, 100.000 MST, sanal arz 4.900.000, fiyat 0,1.
 Plan: 90 gün, günlük %1, %45 cayma bedeli.
+Kurucu payı: 1.000.000 MST, 365 gün kilitli, günlük %1 (yönetici cüzdanı adına; kilit 9 Aralık 2027'de açılır,
+o gün 4.650.000 MST basılır).
 
 Devnet'te ölçülen (gerçek işlemle):
 
@@ -77,6 +85,9 @@ Eski araçlarla (2.x) derlenen dosya yüklemede "sbpf_version ... not enabled" h
    ANCHOR_PROVIDER_URL=https://api.devnet.solana.com ANCHOR_WALLET=~/.config/solana/id.json \
    RESERVE_MINT=<test USDT adresi> SEED_USDT=9900 SEED_MST=100000 SEED_VIRTUAL=4900000 npx ts-node scripts/init.ts
    ```
+   Aynı betik ilk likiditeden önce kurucu payını da açar: `FOUNDER_MST=1000000 FOUNDER_LOCK_DAYS=365
+   FOUNDER_DAILY_BPS=100 FOUNDER_WALLET=<kurucu cüzdanı>` (varsayılanlar bunlar; cüzdan verilmezse
+   yönetici cüzdanı kullanılır, `FOUNDER_MST=0` kurucu payı açmaz).
    Başlangıç fiyatı = 2 × SEED_USDT × (SEED_MST + V) / (SEED_MST × (SEED_MST + 2V)); bu değerlerle 0,1.
    Fiyatın bir alımda ne kadar oynayacağı yaklaşık `alınan MST / (S + V)` kadardır: bu değerlerle
    500 USDT'lik alım fiyatı ~%0,1, 50.000 USDT'lik toplam alım ~%10 yükseltir. Daha hızlı hareket eden
