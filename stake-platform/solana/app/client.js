@@ -120,6 +120,8 @@ export function createClient({ rpcUrl, programId }) {
       programId: pid.toBase58(),
       mint: mint.toBase58(),
       reserveMint: c.reserveMint.toBase58(),
+      reserveVault: reserveVault.toBase58(),
+      feeRecipient: c.feeRecipient.toBase58(),
       reserve,
       supply,
       virtualSupply,
@@ -254,6 +256,8 @@ export function createClient({ rpcUrl, programId }) {
     async claimToUsdt(wallet, pos, tokens, minUsdt) {
       return this.sell(wallet, tokens, minUsdt, [await this.claimIx(wallet, pos, false)]);
     },
+    /** Herhangi bir token hesabının bakiyesi (hesap yoksa 0) */
+    tokenBalance: (addr) => balanceOf(new PublicKey(addr)),
     async releaseFounder(wallet) {
       const ix = await program.methods.releaseFounder().accountsPartial({ beneficiary: pk(wallet), founder: founderPda }).instruction();
       return send(wallet, [ix]);

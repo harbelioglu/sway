@@ -88,6 +88,8 @@ Eski araçlarla (2.x) derlenen dosya yüklemede "sbpf_version ... not enabled" h
    Aynı betik ilk likiditeden önce kurucu payını da açar: `FOUNDER_MST=1000000 FOUNDER_LOCK_DAYS=365
    FOUNDER_DAILY_BPS=100 FOUNDER_WALLET=<kurucu cüzdanı>` (varsayılanlar bunlar; cüzdan verilmezse
    yönetici cüzdanı kullanılır, `FOUNDER_MST=0` kurucu payı açmaz).
+   İşlem ücretleri varsayılan olarak yönetici cüzdanının USDT hesabına gider; geliri ayrı izlemek için
+   `FEE_ACCOUNT=<ücretler için ayrı bir USDT token hesabı>` verin (sonradan değiştirilemez).
    Başlangıç fiyatı = 2 × SEED_USDT × (SEED_MST + V) / (SEED_MST × (SEED_MST + 2V)); bu değerlerle 0,1.
    Fiyatın bir alımda ne kadar oynayacağı yaklaşık `alınan MST / (S + V)` kadardır: bu değerlerle
    500 USDT'lik alım fiyatı ~%0,1, 50.000 USDT'lik toplam alım ~%10 yükseltir. Daha hızlı hareket eden

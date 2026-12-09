@@ -42,7 +42,13 @@ async function main() {
       feeBps: Number(env("FEE_BPS", "100")),
       plans,
     })
-    .accountsPartial({ payer: admin, reserveMint, feeRecipient: adminReserve, reserveTokenProgram: TOKEN_PROGRAM_ID })
+    .accountsPartial({
+      payer: admin,
+      reserveMint,
+      // Ücretlerin gideceği USDT token hesabı; geliri ayrı izlemek için ayrı bir hesap verin (FEE_ACCOUNT)
+      feeRecipient: process.env.FEE_ACCOUNT ? new PublicKey(process.env.FEE_ACCOUNT) : adminReserve,
+      reserveTokenProgram: TOKEN_PROGRAM_ID,
+    })
     .rpc();
 
   // Kurucu payı ilk likiditeden önce açılmalı; sonradan eklenemez. FOUNDER_MST=0 ise açılmaz.

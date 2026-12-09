@@ -349,3 +349,13 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.5); }
 .pcts.slip button[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
 #cInfo a, #cAddr a, #cBal a { color: var(--brand); }
 @media (max-width: 900px) { .chain-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Yönetim: zincirdeki likidite kasası ve para özeti */
+.pool-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; align-items: center; margin-bottom: 12px; }
+.pool-main { position: relative; overflow: hidden; padding: 20px 22px; border-radius: 10px; color: #fff;
+  background: radial-gradient(500px 220px at 100% 0%, rgba(140,153,255,.22), transparent 70%), linear-gradient(160deg, var(--deep-2), var(--deep)); }
+.pool-main span { display: block; font-size: 13px; color: #a9b0cc; }
+.pool-main b { display: block; font-weight: 650; font-stretch: 75%; font-size: 44px; letter-spacing: -0.02em; line-height: 1.1; overflow-wrap: anywhere; }
+.pool-main small { display: block; margin-top: 6px; font-size: 12px; color: #c5cbe6; }
+tr.total td { border-top: 1px solid var(--ink-3); }
+@media (max-width: 900px) { .pool-grid { grid-template-columns: minmax(0, 1fr); } }

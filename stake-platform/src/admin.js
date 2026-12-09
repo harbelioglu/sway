@@ -8,10 +8,31 @@ const staking = require("./staking");
 
 const fmtBal = (b) => Object.fromEntries(Object.entries(b).map(([a, v]) => [a, { available: fromUnits(v.available), locked: fromUnits(v.locked) }]));
 
+/** Varlık başına toplam: { USDT: "12.5", TOKEN: "0" } */
+function sumByAsset(ctx, sql) {
+  const out = { USDT: "0", TOKEN: "0" };
+  for (const r of ctx.db.prepare(sql).all()) if (r.asset in out) out[r.asset] = fromUnits(r.t);
+  return out;
+}
+
+/** Sitenin para özeti: giren, çıkan, bekleyen ve kullanıcılara ait bakiye. */
+function money(ctx) {
+  return {
+    // Kullanıcıların sitedeki bakiyeleri (kilitli dahil): sitenin kullanıcılara borcu
+    userHoldings: sumByAsset(ctx, `SELECT b.asset, SUM(b.available + b.locked) AS t FROM balances b
+      JOIN users u ON u.id = b.user_id WHERE u.role = 'user' GROUP BY b.asset`),
+    depositsApproved: sumByAsset(ctx, "SELECT asset, SUM(amount) AS t FROM deposits WHERE status = 'approved' GROUP BY asset"),
+    withdrawalsSent: sumByAsset(ctx, "SELECT asset, SUM(amount) AS t FROM withdrawals WHERE status = 'sent' GROUP BY asset"),
+    depositsPending: sumByAsset(ctx, "SELECT asset, SUM(amount) AS t FROM deposits WHERE status = 'pending' GROUP BY asset"),
+    withdrawalsPending: sumByAsset(ctx, "SELECT asset, SUM(amount) AS t FROM withdrawals WHERE status = 'pending' GROUP BY asset"),
+  };
+}
+
 function overview(ctx) {
   const sys = systemIds(ctx);
   const count = (sql, ...a) => ctx.db.prepare(sql).get(...a).n;
   return {
+    money: money(ctx),
     users: count("SELECT COUNT(*) AS n FROM users WHERE role != 'system'"),
     pendingDeposits: count("SELECT COUNT(*) AS n FROM deposits WHERE status = 'pending'"),
     pendingWithdrawals: count("SELECT COUNT(*) AS n FROM withdrawals WHERE status = 'pending'"),

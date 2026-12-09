@@ -862,9 +862,11 @@ async function viewWallet(app) {
 async function viewAdmin(app) {
   if (S.me.role !== "admin") return (app.innerHTML = `<div class="empty">${L("Bu sayfa için yetkiniz yok.", "You don't have access to this page.")}</div>`);
   app.innerHTML = `
-    <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1><p>${L("Talepler, ödül havuzu, stake planları ve kullanıcılar.", "Requests, reward pool, staking plans and users.")}</p></div><div id="auditTag"></div></div>
+    <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1><p>${L("Likidite havuzu, para özeti, yatırma ve çekim onayları, ödül havuzu, stake planları ve kullanıcılar.", "Liquidity pool, money overview, deposit and withdrawal approvals, reward pool, staking plans and users.")}</p></div><div id="auditTag"></div></div>
     <div class="stat-row" id="stats"></div>
     <div class="admin-grid">
+      ${S.config.chain ? `<div class="panel wide" id="chainPool"><div class="panel-h"><h2>${L("Likidite havuzu (Solana programı)", "Liquidity pool (Solana program)")}</h2><span class="note" id="chainPoolTag"></span></div><div class="panel-b"><span class="note">${L("Yükleniyor…", "Loading\u2026")}</span></div></div>` : ""}
+      <div class="panel wide"><div class="panel-h"><h2>${L("Para özeti", "Money overview")}</h2><span class="note">${L("Sitenin yatırma adresine giren ve çıkan", "In and out of the site's deposit address")}</span></div><div id="money"></div></div>
       <div class="panel wide"><div class="panel-h"><h2>${L("Yatırma talepleri", "Deposit requests")}</h2></div><div id="deps"></div></div>
       <div class="panel wide"><div class="panel-h"><h2>${L("Çekim talepleri", "Withdrawal requests")}</h2></div><div id="wds"></div></div>
       <div class="panel"><div class="panel-h"><h2>${L("Ödül havuzu", "Reward pool")}</h2></div><div class="panel-b" id="pool"></div></div>
@@ -887,12 +889,25 @@ async function viewAdmin(app) {
     ].map(([l, v]) => `<div class="panel stat"><span>${l}</span><b>${fmt(v, 0)}</b></div>`).join("");
 
     const statusTag = (s) => ({ pending: `<span class="tag warn">${L("Bekliyor", "Pending")}</span>`, approved: `<span class="tag ok">${L("Onaylandı", "Approved")}</span>`, sent: `<span class="tag ok">${L("Gönderildi", "Sent")}</span>`, rejected: `<span class="tag bad">${L("Reddedildi", "Rejected")}</span>` })[s];
+    const m = ov.money, n = (v) => +v;
+    const moneyRow = (label, key, cls = "") => `<tr><td>${label}</td><td class="r num ${cls}">${fmtAmt(m[key].USDT)}</td><td class="r num ${cls}">${fmtAmt(m[key].TOKEN)}</td></tr>`;
+    const held = { USDT: n(m.depositsApproved.USDT) - n(m.withdrawalsSent.USDT), TOKEN: n(m.depositsApproved.TOKEN) - n(m.withdrawalsSent.TOKEN) };
+    $("#money").innerHTML = `<div class="table-wrap"><table><thead><tr><th></th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
+      ${moneyRow(L("Onaylanan yatırmalar (giren)", "Approved deposits (in)"), "depositsApproved", "up")}
+      ${moneyRow(L("Gönderilen çekimler (çıkan)", "Sent withdrawals (out)"), "withdrawalsSent", "down")}
+      <tr class="total"><td><b>${L("Yatırma adresinizde olması gereken", "Should be in your deposit address")}</b></td><td class="r num"><b>${fmtAmt(held.USDT)}</b></td><td class="r num"><b>${fmtAmt(held.TOKEN)}</b></td></tr>
+      ${moneyRow(L("Kullanıcıların sitedeki bakiyesi (borcunuz)", "Users' balances on the site (owed)"), "userHoldings")}
+      ${moneyRow(L("Bekleyen yatırmalar", "Pending deposits"), "depositsPending")}
+      ${moneyRow(L("Bekleyen çekimler", "Pending withdrawals"), "withdrawalsPending")}
+      </tbody></table></div>
+      <p class="note pad">${L("Yatırma adresinizdeki gerçek bakiye en az “kullanıcıların sitedeki bakiyesi” kadar olmalı; değilse çekimleri karşılayamazsınız.", "The real balance in your deposit address must be at least the users' balances on the site, or you can't cover withdrawals.")}${S.config.demoMode ? L(" Demo modunda “Test USDT al” ile eklenen bakiye girişlere sayılmaz.", " In demo mode, test USDT added with the faucet doesn't count as a deposit.") : ""}</p>`;
+
     $("#deps").innerHTML = req.deposits.length
       ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("İşlem hash'i", "Tx hash")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
         ${req.deposits.map((d) => `<tr><td>${fmtDate(d.created_at)}</td><td>${esc(d.email)}</td><td>${esc(assetName(d.asset))}</td><td class="r num">${fmtAmt(d.amount)}</td>
           <td><span class="mono-cut" title="${esc(d.tx_hash)}">${esc(d.tx_hash)}</span></td><td>${statusTag(d.status)}</td>
           <td class="r">${d.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla", "Approve")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>` : ""}</td></tr>`).join("")}
-        </tbody></table></div><p class="note pad">${L("Onaylamadan önce işlemi blokzincir gezgininde (ör. BscScan) kontrol edin: alıcı adres, miktar ve onay durumu.", "Before approving, check the transaction in a block explorer (e.g. BscScan): recipient, amount and confirmations.")}</p>`
+        </tbody></table></div><p class="note pad">${L("Onaylamadan önce işlemi ağın blokzincir gezgininde kontrol edin: alıcı adres sizin yatırma adresiniz mi, miktar doğru mu, işlem onaylanmış mı.", "Before approving, check the transaction in the network's block explorer: is the recipient your deposit address, is the amount right, is it confirmed.")}</p>`
       : `<div class="empty">${L("Yatırma talebi yok.", "No deposit requests.")}</div>`;
     $("#wds").innerHTML = req.withdrawals.length
       ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("Adres", "Address")}</th><th>${L("Durum", "Status")}</th><th>${L("Gönderim hash'i", "Payout hash")}</th><th></th></tr></thead><tbody>
@@ -975,8 +990,39 @@ async function viewAdmin(app) {
     })));
   }
 
+  // Zincirdeki likidite kasası: Solana programından canlı okunur. Bu USDT'ye yönetici dahil kimse dokunamaz.
+  async function loadChain() {
+    const box = $("#chainPool");
+    if (!box) return;
+    const body = $(".panel-b", box);
+    try {
+      const M = await loadChainLib();
+      const client = (S.chainClient ??= M.createClient(S.config.chain));
+      const s = await client.state();
+      const fees = await client.tokenBalance(s.feeRecipient);
+      if (!live()) return;
+      const U = (u) => M.fromUnits(u), short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+      const link = (a) => `<a href="${explorerUrl("address", a)}" target="_blank" rel="noopener">${short(a)}</a>`;
+      $("#chainPoolTag").innerHTML = s.paused ? `<span class="tag bad">${L("Alım durduruldu", "Buying paused")}</span>` : `<span class="tag ok">${L("Alım açık", "Buying open")}</span>`;
+      const f = s.founder;
+      body.innerHTML = `<div class="pool-grid">
+          <div class="pool-main"><span>${L("Kasadaki USDT", "USDT in the vault")}</span><b>${fmt(U(s.reserve), 2, 2)}</b><small>${L("Kullanıcıların alımlarla yatırdığı USDT. Yalnızca satış yapan kullanıcılara ödenir.", "USDT paid in by buyers. It's only paid out to users who sell.")}</small></div>
+          <div class="rows">
+            <div><span>${L(`${esc(sym())} fiyatı`, `${esc(sym())} price`)}</span><span class="num">${fmtPrice(s.price)} USDT</span></div>
+            <div><span>${L("Dolaşımdaki arz", "Circulating supply")}</span><span class="num">${fmtAmt(U(s.supply))} ${esc(sym())}</span></div>
+            <div><span>${L("Stake edilen", "Staked")}</span><span class="num">${fmtAmt(U(s.totalStaked))} ${esc(sym())}</span></div>
+            <div><span>${L(`Ücret hesabındaki USDT (ücret ${pct(s.feeBps / 100, 2)})`, `USDT in the fee account (fee ${pct(s.feeBps / 100, 2)})`)}</span><span class="num up">${fmtAmt(U(fees))} USDT</span></div>
+            ${f ? `<div><span>${L("Kurucu payı", "Founder allocation")}</span><span>${f.released ? L("Serbest bırakıldı", "Released") : L(`${fmtAmt(U(f.amount))} ${esc(sym())} kilitli, ${fmtDay(f.unlockTs)} tarihinde ${fmtAmt(U(f.total))} ${esc(sym())} basılır`, `${fmtAmt(U(f.amount))} ${esc(sym())} locked; ${fmtAmt(U(f.total))} ${esc(sym())} minted on ${fmtDay(f.unlockTs)}`)}</span></div>` : ""}
+          </div></div>
+        <p class="note">${L(`Kasa hesabı ${link(s.reserveVault)}, ücret hesabı ${link(s.feeRecipient)}, program ${link(s.programId)}. Kasadaki USDT'yi siz dahil kimse çekemez; sizin geliriniz yalnızca ücret hesabına gelen USDT'dir. Ücret hesabı aynı zamanda ana cüzdanınızsa bakiyesi diğer USDT'nizi de içerir; geliri ayrı izlemek için ana ağda ücretlere ayrı bir hesap verin.`, `Vault ${link(s.reserveVault)}, fee account ${link(s.feeRecipient)}, program ${link(s.programId)}. Nobody, you included, can withdraw the vault's USDT; your income is the USDT arriving in the fee account. If the fee account is also your main wallet, its balance includes your other USDT; give fees their own account on mainnet to track income separately.`)}</p>`;
+    } catch (e) {
+      if (live()) body.innerHTML = `<div class="empty">${L("Solana ağına ulaşılamadı:", "Can't reach the Solana network:")} ${esc(e.message)}</div>`;
+    }
+  }
+
   await load();
-  every(15000, () => load().catch(() => {}));
+  loadChain();
+  every(15000, () => { load().catch(() => {}); loadChain(); });
 }
 
 // ---------------------------------------------------------------- Yönlendirme

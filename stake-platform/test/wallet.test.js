@@ -43,3 +43,24 @@ test("çekim talebi bakiyeyi kilitler; red iade eder, onay düşer ve ücret al�
   assert.equal(ov.accounts.fees.USDT.available, "1");
   assert.ok(ov.audit.USDT.ok && ov.audit.TOKEN.ok, JSON.stringify(ov.audit));
 });
+
+test("yönetim para özeti: giren, çıkan, bekleyen ve kullanıcılara ait bakiye", async (t) => {
+  const app = await startApp({ demoMode: false });
+  t.after(app.close);
+  const admin = await adminClient(app.base);
+  const u = await registered(app.base, "money@test.dev");
+  const d1 = await u.post("/api/wallet/deposits", { asset: "USDT", amount: "500", txHash: HASH(11) });
+  await u.post("/api/wallet/deposits", { asset: "USDT", amount: "70", txHash: HASH(12) }); // bekliyor
+  await admin.post(`/api/admin/deposits/${d1.data.id}`, { approve: true });
+  const w1 = await u.post("/api/wallet/withdrawals", { asset: "USDT", amount: "100", address: ADDR });
+  await admin.post(`/api/admin/withdrawals/${w1.data.id}`, { approve: true, txHash: HASH(13) });
+  await u.post("/api/wallet/withdrawals", { asset: "USDT", amount: "50", address: ADDR }); // bekliyor
+  const m = (await admin.get("/api/admin/overview")).data.money;
+  assert.equal(m.depositsApproved.USDT, "500");
+  assert.equal(m.withdrawalsSent.USDT, "100");
+  assert.equal(m.depositsPending.USDT, "70");
+  assert.equal(m.withdrawalsPending.USDT, "50");
+  // 500 − 100 − 1 ücret = 399; bekleyen 50 + 1 ücret kilitli ama hâlâ kullanıcının
+  assert.equal(m.userHoldings.USDT, "399");
+  assert.equal(m.userHoldings.TOKEN, "0");
+});
