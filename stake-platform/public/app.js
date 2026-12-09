@@ -421,9 +421,20 @@ async function viewMarket(app) {
     st.market = m;
     renderTicker(m.ticker);
     renderBook(m);
+    // Fiyat değiştiyse kısa bir renk vurgusu
+    const last = m.ticker.last;
+    if (st.prevLast && last && last !== st.prevLast) {
+      const cls = +last > +st.prevLast ? "flash-up" : "flash-down";
+      $$("#ticker .last, #spread .num", app).forEach((el) => el.classList.add(cls));
+    }
+    st.prevLast = last;
+    const topTrade = m.trades[0] ? `${m.trades[0].createdAt}|${m.trades[0].price}|${m.trades[0].qty}` : "";
+    const newTrade = st.topTrade !== undefined && topTrade !== st.topTrade;
+    st.topTrade = topTrade;
     $("#trades").innerHTML = m.trades.length
       ? m.trades.map((t) => `<div class="book-row ${t.side === "buy" ? "bid" : "ask"}"><span>${fmtPrice(t.price)}</span><span>${fmtAmt(t.qty)}</span><span class="muted">${new Date(t.createdAt * 1000).toLocaleTimeString("tr-TR")}</span></div>`).join("")
       : `<div class="empty">Henüz işlem yok</div>`;
+    if (newTrade) $("#trades .book-row")?.classList.add("flash-row");
     $("#chartEmpty").hidden = candles.length > 0;
     drawChart($("#chart"), candles);
     if (first) renderForm();
@@ -472,7 +483,7 @@ async function viewMarket(app) {
   await refreshBalances();
   await loadMarket();
   await loadMine();
-  every(3000, () => loadMarket().catch(() => {}));
+  every(1500, () => loadMarket().catch(() => {}));
   every(10000, () => { refreshBalances().catch(() => {}); loadMine().catch(() => {}); });
   const onResize = () => st.market && api("GET", "/api/market/candles").then((c) => drawChart($("#chart"), c));
   window.addEventListener("resize", onResize);

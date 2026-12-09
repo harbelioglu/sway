@@ -10,6 +10,7 @@ const exchange = require("../src/exchange.js");
 const staking = require("../src/staking.js");
 const { balancesOf } = require("../src/ledger.js");
 const { fromUnits } = require("../src/money.js");
+const marketMaker = require("../src/marketmaker.js");
 
 const K = { db: "stakeDemo.db.v1", off: "stakeDemo.offset.v1", sid: "stakeDemo.sid.v1" };
 const store = {
@@ -29,6 +30,8 @@ Object.assign(config, {
   sessionDays: 3650,
   admin: { email: "admin@demo.dev", password: "Admin12345" },
   depositAddress: "0x8f3a21c94b7e5d06a1f2c3b4d5e6f708192a3b4c",
+  // Tahtayı son fiyatın iki yanında dolu tutan piyasa yapıcı (yönetici hesabıyla)
+  marketMaker: { enabled: true, email: "", startPrice: "0.1", levels: 9, spreadBps: 50, stepBps: 35, levelQty: "4000", sizeGrowth: 0.45, intervalSec: 3 },
 });
 
 let ctx, app, sid = store.get(K.sid) || "";
@@ -88,12 +91,68 @@ function seedMarket() {
       }
     }
     seedClock = now - 120;
-    for (const [price, qty] of [["0.1010", "15000"], ["0.1020", "25000"], ["0.1035", "40000"], ["0.1050", "60000"], ["0.1080", "90000"], ["0.1100", "150000"]])
-      exchange.placeOrder(ctx, adminId, { side: "sell", type: "limit", price, qty });
-    for (const [price, qty] of [["0.0990", "20000"], ["0.0980", "30000"], ["0.0965", "45000"], ["0.0950", "70000"], ["0.0920", "120000"]])
-      exchange.placeOrder(ctx, adminId, { side: "buy", type: "limit", price, qty });
+    marketMaker.tick(ctx);
     seedClock = null;
   });
+}
+
+// ---- Simülasyon: piyasadaki diğer alıcı ve satıcılar (yalnızca demo) ----
+let sentiment = 0;
+let lastSave = 0;
+function saveSoon() { if (realNow() - lastSave > 20000) { lastSave = realNow(); save(); } }
+
+function simStep() {
+  const bot = ctx.db.prepare("SELECT id FROM users WHERE email = 'piyasa@demo.dev'").get();
+  if (!bot) return;
+  const last = Number(exchange.ticker(ctx).last || 0.1);
+  // Yavaş değişen bir piyasa havası; fiyat çok uzaklaşırsa geri çeker
+  sentiment = Math.max(-1, Math.min(1, sentiment * 0.93 + (Math.random() - 0.5) * 0.5 + (0.1 - last) * 4));
+  const buyProb = 0.5 + sentiment * 0.3;
+  const bal = balancesOf(ctx, bot.id);
+  const tok = bal.TOKEN.available / 1e6;
+  const usdt = bal.USDT.available / 1e6;
+  try {
+    const r = Math.random();
+    if (r < 0.7) {
+      // Piyasa emri
+      if (Math.random() < buyProb && usdt > 50) {
+        const quote = Math.min(usdt * 0.5, 40 + Math.random() ** 2 * 900).toFixed(2);
+        exchange.placeOrder(ctx, bot.id, { side: "buy", type: "market", quote });
+      } else if (tok > 500) {
+        const qty = String(Math.min(Math.floor(tok * 0.5), Math.round(400 + Math.random() ** 2 * 9000)));
+        exchange.placeOrder(ctx, bot.id, { side: "sell", type: "market", qty });
+      }
+    } else if (r < 0.9) {
+      // Fiyata yakın limit emir (bir kısmı hemen eşleşir, bir kısmı defterde bekler)
+      const side = Math.random() < buyProb ? "buy" : "sell";
+      const price = (last * (1 + (side === "buy" ? -1 : 1) * (Math.random() * 0.006 - 0.0015))).toFixed(4);
+      const qty = String(Math.round(300 + Math.random() * 5000));
+      if (side === "sell" ? tok > Number(qty) : usdt > Number(qty) * Number(price)) exchange.placeOrder(ctx, bot.id, { side, type: "limit", price, qty });
+    } else {
+      // Bekleyen eski emirlerden birini iptal et
+      const o = ctx.db.prepare("SELECT id FROM orders WHERE user_id = ? AND status = 'open' ORDER BY id LIMIT 1").get(bot.id);
+      if (o) exchange.cancelOrder(ctx, bot.id, o.id);
+    }
+  } catch { /* yetersiz bakiye veya karşı emir yoksa bu turu atla */ }
+  marketMaker.tick(ctx);
+  pruneOld();
+  saveSoon();
+}
+
+// Tarayıcı deposu dolmasın: eşleşmeden iptal edilmiş eski emirleri ve net sıfır defter kayıtlarını temizle
+function pruneOld() {
+  if (Math.random() > 0.05) return;
+  const cutoff = Math.floor(Date.now() / 1000) - 1800;
+  tx(ctx.db, () => {
+    ctx.db.prepare(`DELETE FROM ledger WHERE ref_type = 'order' AND ref_id IN
+      (SELECT id FROM orders WHERE status = 'cancelled' AND filled = 0 AND updated_at < ?)`).run(cutoff);
+    ctx.db.prepare("DELETE FROM orders WHERE status = 'cancelled' AND filled = 0 AND updated_at < ?").run(cutoff);
+  });
+}
+
+function simLoop() {
+  try { simStep(); } catch (e) { console.error(e); }
+  setTimeout(simLoop, 1200 + Math.random() * 2600);
 }
 
 const ready = (async () => {
@@ -110,6 +169,8 @@ const ready = (async () => {
     save();
   }
   app = createApp(ctx);
+  marketMaker.tick(ctx);
+  setTimeout(simLoop, 1500);
 })();
 
 const origFetch = window.fetch.bind(window);
@@ -136,7 +197,7 @@ window.fetch = async (input, init = {}) => {
     json(o) { res.headersSent = true; res.body = o; res._done(); },
   };
   await app.handle(req, res);
-  if (method !== "GET" && res.statusCode < 400) save();
+  if (method !== "GET" && res.statusCode < 400) { lastSave = realNow(); save(); }
   await new Promise((r) => setTimeout(r, 40)); // gerçek ağ hissi
   return new Response(JSON.stringify(res.body ?? {}), { status: res.statusCode, headers: { "Content-Type": "application/json" } });
 };

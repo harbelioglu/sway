@@ -78,14 +78,23 @@ npm run demo     # demo/dist/stake-demo.html
 
 Sunucu gerektirmeyen, tarayıcıda açılan bir gösterim sürümü üretir. Aynı kodu kullanır; veritabanı
 tarayıcının içinde (SQLite/WebAssembly) çalışır ve veriler yalnızca o tarayıcıda tutulur. Örnek
-hesaplar, son 24 saatin işlemleri ve zamanı ileri alma düğmeleri içerir. Gerçek kullanım için değildir.
+hesaplar, son 24 saatin işlemleri, simüle edilmiş alıcı-satıcılar ve zamanı ileri alma düğmeleri içerir. Gerçek kullanım için değildir.
 
-### Tahtaya ilk likiditeyi koymak
+### Tahtaya likidite: piyasa yapıcı
 
-Tüm token arzı ilk kurulumda yönetici hesabına yazılır. Kullanıcıların alım yapabilmesi için
-yönetici hesabıyla **Piyasa → Sat → Limit** üzerinden satış emirleri girin (ör. 0,100 / 0,105 / 0,110
-fiyatlarından kademeli). Kullanıcılar bu emirlerden alım yapar; ödüllerini "USDT olarak çek" ile
-satabilmeleri için tahtada alış emri de bulunmalıdır.
+Tüm token arzı ilk kurulumda yönetici hesabına yazılır. `.env` içinde `MM_ENABLED=true` yaparsanız
+**piyasa yapıcı** yönetici hesabıyla (veya `MM_EMAIL` hesabıyla) tahtayı son işlem fiyatının iki
+yanında kademeli alış ve satış emirleriyle sürekli dolu tutar:
+
+- Kullanıcılar aldıkça satış kademeleri tükenir, son fiyat yükselir; birkaç saniye içinde kademeler
+  yeni fiyatın etrafına taşınır. Satışlarda fiyat aynı şekilde düşer. Yani fiyat arz ve talebe göre hareket eder.
+- Ayarlar: `MM_START_PRICE` (ilk fiyat), `MM_LEVELS` (kademe sayısı), `MM_SPREAD_BPS` (alış-satış farkı),
+  `MM_STEP_BPS` (kademe aralığı), `MM_LEVEL_QTY` (kademe miktarı), `MM_SIZE_GROWTH`, `MM_INTERVAL_SEC`.
+- Alış kademeleri için piyasa yapıcı hesabında USDT bulunmalıdır; bakiyesi yetmeyen kademe atlanır.
+- Piyasa yapıcı **sahte işlem üretmez**, yalnızca emir koyar. Kendi hesaplarınız arasında işlem yaparak
+  hacim veya fiyat oluşturmak (wash trading) kullanıcıları yanıltır ve hukuken piyasa dolandırıcılığı sayılır.
+
+İsterseniz piyasa yapıcıyı kapatıp yönetici hesabıyla **Piyasa → Sat → Limit** üzerinden emirleri elle de girebilirsiniz.
 
 ## Testler
 

@@ -23,6 +23,18 @@ module.exports = {
     withdraw: { USDT: env("WITHDRAW_FEE_USDT", "1"), TOKEN: env("WITHDRAW_FEE_TOKEN", "10") },
   },
   minOrderQty: env("MIN_ORDER_QTY", "0.01"),
+  // Piyasa yapıcı (tahtayı son fiyatın etrafında kademeli emirlerle dolu tutar)
+  marketMaker: {
+    enabled: bool("MM_ENABLED", false),
+    email: env("MM_EMAIL", ""), // boşsa yönetici hesabı
+    startPrice: env("MM_START_PRICE", "0.1"), // henüz işlem yokken referans fiyat
+    levels: Number(env("MM_LEVELS", 8)),
+    spreadBps: Number(env("MM_SPREAD_BPS", 60)), // alış-satış arası toplam fark (60 = %0,6)
+    stepBps: Number(env("MM_STEP_BPS", 40)), // kademeler arası fark
+    levelQty: env("MM_LEVEL_QTY", "5000"),
+    sizeGrowth: Number(env("MM_SIZE_GROWTH", 0.35)), // uzak kademelerde miktar artışı
+    intervalSec: Number(env("MM_INTERVAL_SEC", 5)),
+  },
   depositAddress: env("DEPOSIT_ADDRESS", ""),
   depositNetwork: env("DEPOSIT_NETWORK", "BNB Smart Chain (BEP20)"),
 };

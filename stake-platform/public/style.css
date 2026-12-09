@@ -253,3 +253,12 @@ dialog::backdrop { background: rgba(10, 12, 14, 0.45); }
   .stake-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ticker { gap: 16px; }
 }
+
+/* Canlı tahta vurguları */
+@keyframes flashUp { 0% { background: var(--buy-soft); } 100% { background: transparent; } }
+@keyframes flashDown { 0% { background: var(--sell-soft); } 100% { background: transparent; } }
+@keyframes flashRow { 0% { background: color-mix(in srgb, var(--ink) 10%, transparent); } 100% { background: transparent; } }
+.flash-up { animation: flashUp 0.9s ease-out; border-radius: 4px; }
+.flash-down { animation: flashDown 0.9s ease-out; border-radius: 4px; }
+.flash-row { animation: flashRow 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .flash-up, .flash-down, .flash-row { animation: none; } }
