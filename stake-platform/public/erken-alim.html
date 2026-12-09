@@ -39,7 +39,7 @@
 
   <main>
     <section class="lp-hero">
-      <svg class="lp-hero-bg" id="heroBg" viewBox="0 0 1200 700" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="lp-spot" aria-hidden="true"></div>
       <div class="lp-hero-in">
         <div class="lp-hero-text">
           <p class="lp-when rv" id="when">Erken alım haftası</p>
@@ -72,7 +72,14 @@
           <p class="lp-buy-note">Hesap programın formülüyle yapılır. İşlem anında başkası aldıysa sonuç biraz değişir; fiyat kayması sınırını alım ekranında siz seçersiniz.</p>
         </form>
       </div>
+      <div class="lp-hero-curve">
+        <div class="lp-hc-legend"><b>Fiyat eğrisi</b><span>Üzerinde gezinin: toplam alım arttıkça fiyat nereye çıkar</span></div>
+        <svg id="heroCurve" role="img" aria-label="Toplam alım arttıkça fiyatın yükselişi"></svg>
+        <div class="lp-hc-tip" id="hcTip" hidden></div>
+      </div>
     </section>
+
+    <div class="lp-marquee" aria-hidden="true"><div class="lp-marquee-track" id="marquee"></div></div>
 
     <section class="lp-stats" id="stats" aria-label="Canlı veriler"></section>
 
@@ -100,18 +107,57 @@
       </ol>
     </section>
 
-    <section class="lp-section lp-two" id="kasa">
-      <div class="rv">
-        <div class="lp-head"><h2>Paranız nerede durur</h2></div>
+    <section class="lp-vault" id="kasa">
+      <div class="lp-vault-in">
+        <div class="lp-head rv"><h2>Paranız nerede durur</h2><p>Alım ve satışta paranın yolu. Şemadaki kasa programın içindedir; anahtarı kimsede yoktur.</p></div>
+        <svg class="lp-flow rv" viewBox="0 0 900 330" role="img" aria-label="Alıcının USDT'si kasaya girer, MST basılır; satıcının MST'si yakılır, USDT kasadan ödenir; site sahibinin kasaya erişimi yoktur">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="f-ink"/></marker>
+          </defs>
+          <path id="pIn" d="M150 120 C 250 120, 270 150, 345 150" class="s-line" marker-end="url(#ah)"/>
+          <path id="pOut" d="M555 150 C 630 150, 650 120, 750 120" class="s-line" marker-end="url(#ah)"/>
+          <path id="pMint" d="M345 190 C 270 190, 250 215, 150 215" class="s-mint" marker-end="url(#ah)"/>
+          <path id="pBurn" d="M750 215 C 650 215, 630 190, 555 190" class="s-burn" marker-end="url(#ah)"/>
+          <g class="dots">
+            <circle r="5" class="f-usdt"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#pIn"/></animateMotion></circle>
+            <circle r="5" class="f-usdt"><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite"><mpath href="#pIn"/></animateMotion></circle>
+            <circle r="5" class="f-usdt"><animateMotion dur="2.6s" begin=".6s" repeatCount="indefinite"><mpath href="#pOut"/></animateMotion></circle>
+            <circle r="5" class="f-usdt"><animateMotion dur="2.6s" begin="1.9s" repeatCount="indefinite"><mpath href="#pOut"/></animateMotion></circle>
+            <circle r="4.5" class="f-mst"><animateMotion dur="2.6s" begin=".3s" repeatCount="indefinite"><mpath href="#pMint"/></animateMotion></circle>
+            <circle r="4.5" class="f-mst"><animateMotion dur="2.6s" begin="1.6s" repeatCount="indefinite"><mpath href="#pMint"/></animateMotion></circle>
+            <circle r="4.5" class="f-burn"><animateMotion dur="2.6s" begin=".9s" repeatCount="indefinite"><mpath href="#pBurn"/></animateMotion></circle>
+            <circle r="4.5" class="f-burn"><animateMotion dur="2.6s" begin="2.2s" repeatCount="indefinite"><mpath href="#pBurn"/></animateMotion></circle>
+          </g>
+          <g class="node"><circle cx="100" cy="168" r="48"/><text x="100" y="164" text-anchor="middle" class="t-b">Alıcı</text><text x="100" y="184" text-anchor="middle" class="t-s">USDT öder</text></g>
+          <g class="node"><circle cx="800" cy="168" r="48"/><text x="800" y="164" text-anchor="middle" class="t-b">Satıcı</text><text x="800" y="184" text-anchor="middle" class="t-s">MST verir</text></g>
+          <g class="vault"><rect x="345" y="85" width="210" height="166" rx="18"/>
+            <text x="450" y="124" text-anchor="middle" class="t-s">Program kasası</text>
+            <text x="450" y="166" text-anchor="middle" class="t-big" id="vaultNum">5.000</text>
+            <text x="450" y="190" text-anchor="middle" class="t-s">USDT</text>
+            <text x="450" y="226" text-anchor="middle" class="t-xs">kilitli, sahibi yok</text></g>
+          <text x="248" y="108" text-anchor="middle" class="t-s">USDT girer</text>
+          <text x="248" y="240" text-anchor="middle" class="t-s t-mint">MST basılır</text>
+          <text x="652" y="108" text-anchor="middle" class="t-s">USDT ödenir</text>
+          <text x="652" y="240" text-anchor="middle" class="t-s t-burn">MST yakılır</text>
+          <g class="owner"><rect x="370" y="286" width="160" height="34" rx="17"/><text x="450" y="308" text-anchor="middle" class="t-s">Site sahibi</text>
+            <path d="M450 284 L450 256" class="s-deny"/><path d="M441 263 L459 277 M459 263 L441 277" class="s-x"/></g>
+        </svg>
         <ul class="lp-facts">
-          <li><b>Programın kasasında.</b> Alımda ödenen USDT, Solana programının kasa hesabına girer. Bu hesaptan yalnızca satış yapan kullanıcıya ödeme yapılır; site sahibi dahil kimse para çekemez.</li>
-          <li><b>Token'ı kimse elle basamaz.</b> Basma yetkisi programdadır. MST yalnızca alımda ve stake ödülünde, programın kurallarıyla basılır.</li>
-          <li><b>Satış her zaman açık.</b> Alımlar durdurulsa bile satış ve stake bitirme kapanmaz.</li>
-          <li><b>Her şey zincirde görünür.</b> <span id="addrs">Program ve token adresleri canlı yayında burada yer alır.</span></li>
+          <li class="rv"><b>Programın kasasında.</b> Alımda ödenen USDT, Solana programının kasa hesabına girer. Bu hesaptan yalnızca satış yapan kullanıcıya ödeme yapılır; site sahibi dahil kimse para çekemez.</li>
+          <li class="rv"><b>Token'ı kimse elle basamaz.</b> Basma yetkisi programdadır. MST yalnızca alımda ve stake ödülünde, programın kurallarıyla basılır.</li>
+          <li class="rv"><b>Satış her zaman açık.</b> Alımlar durdurulsa bile satış ve stake bitirme kapanmaz.</li>
+          <li class="rv"><b>Her şey zincirde görünür.</b> <span id="addrs">Program ve token adresleri canlı yayında burada yer alır.</span></li>
         </ul>
       </div>
+    </section>
+
+    <section class="lp-section lp-two lp-stake-sec">
       <div class="rv">
-        <div class="lp-head"><h2>Stake</h2></div>
+        <div class="lp-head"><h2>Aldığınızı stake edin</h2><p>MST'nizi 90 gün kilitleyin; ödül her saniye birikir ve dilediğiniz an çekilir.</p></div>
+        <p class="note lp-stake-note">Ödüller yeni basılan MST'dir. Basılan ödül arzı artırır ama kasaya USDT eklemez, bu yüzden ödül basıldıkça fiyat düşer ve ödülün USDT karşılığı garanti değildir. Vade dolmadan çıkarsanız stake miktarının %45'i yakılır ve biriken ödül iptal olur.</p>
+
+      </div>
+      <div class="rv">
         <div class="panel lp-stake">
           <div class="lp-stake-top">
             <div><span>1.000 MST stake ettiniz</span><b id="accrue">0,000000</b><small>MST ödül birikti, siz bu sayfayı okurken</small></div>
@@ -123,7 +169,6 @@
           </dl>
           <p class="lp-example" id="stakeExample">Vade sonunda 900 MST ödül birikir. Ödülü dilediğiniz an çekebilir, stake'inize ekleyebilir ya da aynı işlemde USDT'ye çevirebilirsiniz.</p>
         </div>
-        <p class="note lp-stake-note">Ödüller yeni basılan MST'dir. Basılan ödül arzı artırır ama kasaya USDT eklemez, bu yüzden ödül basıldıkça fiyat düşer ve ödülün USDT karşılığı garanti değildir. Vade dolmadan çıkarsanız stake miktarının %45'i yakılır ve biriken ödül iptal olur.</p>
       </div>
     </section>
 

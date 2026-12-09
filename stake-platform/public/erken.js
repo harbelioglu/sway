@@ -38,7 +38,7 @@
     themeBtn.innerHTML = isDark() ? SUN : MOON;
     themeBtn.setAttribute("aria-label", isDark() ? "Aydınlık temaya geç" : "Koyu temaya geç");
   };
-  const repaint = () => { paintTheme(); drawHeroBg(false); if (S.state) drawStory(); };
+  const repaint = () => { paintTheme(); if (S.state) { drawStory(); drawHeroCurve(); } };
   themeBtn.onclick = () => {
     const next = isDark() ? "light" : "dark";
     document.documentElement.dataset.theme = next;
@@ -63,28 +63,22 @@
   addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
-  // ---- hero arka planı: hafif ızgara ve çizilerek gelen eğri
-  function drawHeroBg(animate) {
-    const c = css();
-    const svg = $("#heroBg");
-    const lines = [];
-    for (let x = 0; x <= 1200; x += 80) lines.push(`<line x1="${x}" y1="0" x2="${x}" y2="700"/>`);
-    for (let y = 20; y <= 700; y += 80) lines.push(`<line x1="0" y1="${y}" x2="1200" y2="${y}"/>`);
-    svg.innerHTML = `<g stroke="${c("--line-2")}" stroke-width="1">${lines.join("")}</g>
-      <path id="heroLine" d="M-20 690 L1220 40" stroke="${c("--brand")}" stroke-width="2" fill="none" opacity="0.35"/>
-      <circle cx="420" cy="469" r="5" fill="${c("--brand")}" opacity="0.6"><animate attributeName="r" values="5;14;5" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.6;0;0.6" dur="2.4s" repeatCount="indefinite"/></circle>
-      <circle cx="420" cy="469" r="4" fill="${c("--brand")}"/>`;
-    if (animate && !calm) {
-      const p = $("#heroLine");
-      const len = p.getTotalLength();
-      p.style.strokeDasharray = len;
-      p.style.strokeDashoffset = len;
-      p.getBoundingClientRect();
-      p.style.transition = "stroke-dashoffset 1.8s cubic-bezier(.2,.7,.2,1) .2s";
-      p.style.strokeDashoffset = "0";
-    }
+  // ---- hero: imleci izleyen ışık ve eğilen alım kartı
+  const hero = $(".lp-hero"), card = $("#buy");
+  if (!calm) {
+    hero.addEventListener("pointermove", (e) => {
+      const r = hero.getBoundingClientRect();
+      hero.style.setProperty("--mx", `${e.clientX - r.left}px`);
+      hero.style.setProperty("--my", `${e.clientY - r.top}px`);
+    });
+    card.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const r = card.getBoundingClientRect();
+      const rx = ((e.clientY - r.top) / r.height - 0.5) * -5, ry = ((e.clientX - r.left) / r.width - 0.5) * 6;
+      card.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+    });
+    card.addEventListener("pointerleave", () => (card.style.transform = ""));
   }
-  drawHeroBg(true);
   paintTheme();
 
   // ---- eğri matematiği (programla aynı): R = k·S², fiyat = 2R/S
@@ -95,6 +89,70 @@
   const supplyAfterNet = (net) => S0() * Math.sqrt((R0() + net) / R0());
   const net = (usdt) => usdt * (1 - S.state.feeBps / 10000);
   const sellValue = (sFrom, tokens) => { const r = k() * sFrom * sFrom, r2 = k() * (sFrom - tokens) ** 2; return (r - r2) * (1 - S.state.feeBps / 10000); };
+
+  // ---- hero eğrisi: x = bundan sonraki toplam alım (USDT), y = fiyat = p0·√(1 + net/R0)
+  const priceAfterUsdt = (usdt) => S.state.price * Math.sqrt(1 + net(usdt) / R0());
+  S.scrub = null;
+  function drawHeroCurve() {
+    if (!S.state) return;
+    const svg = $("#heroCurve");
+    const W = Math.max(300, svg.clientWidth || 1000), H = W < 600 ? 170 : 220, T = 30, B = 28;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const nMax = R0() * 20;
+    const pMax = priceAfterUsdt(nMax) * 1.05;
+    const x = (n) => (n / nMax) * W;
+    const y = (p) => T + (1 - p / pMax) * (H - T - B);
+    const pts = [];
+    for (let i = 0; i <= 80; i++) { const n = (nMax * i) / 80; pts.push(`${x(n).toFixed(1)},${y(priceAfterUsdt(n)).toFixed(1)}`); }
+    const ticks = [0.25, 0.5, 0.75].map((f) => nMax * f);
+    const n = S.scrub ?? nMax * 0.22, pn = priceAfterUsdt(n);
+    svg.innerHTML = `
+      <defs><linearGradient id="hcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+      <polygon points="0,${H - B} ${pts.join(" ")} ${W},${H - B}" fill="url(#hcg)"/>
+      <polyline points="${pts.join(" ")}" fill="none" stroke="#fff" stroke-width="2.5" class="hc-line"/>
+      <line x1="0" y1="${H - B}" x2="${W}" y2="${H - B}" stroke="#fff" stroke-opacity=".25"/>
+      ${ticks.map((t) => `<text x="${x(t)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#fff" fill-opacity=".6">+${fmt(t / 1000, 0)} bin USDT</text>`).join("")}
+      <circle cx="6" cy="${y(S.state.price)}" r="6" fill="#fff"/>
+      <text x="18" y="${y(S.state.price) - 10}" font-size="12" font-weight="600" fill="#fff">Şu an ${fmtPrice(S.state.price)}</text>
+      <line x1="${x(n)}" y1="${y(pn)}" x2="${x(n)}" y2="${H - B}" stroke="#fff" stroke-dasharray="3 4" stroke-opacity=".7"/>
+      <circle cx="${x(n)}" cy="${y(pn)}" r="7" fill="var(--hero-bg)" stroke="#fff" stroke-width="2.5"/>`;
+    const tip = $("#hcTip");
+    tip.hidden = false;
+    tip.innerHTML = `<span>+${fmt(n, 0)} USDT alımdan sonra</span><b>${fmtPrice(pn)}</b><small>×${fmt(pn / S.state.price, 2, 2)}</small>`;
+    const rect = svg.getBoundingClientRect(), k2 = rect.width / W;
+    tip.style.left = `${svg.offsetLeft + Math.min(Math.max(x(n) * k2, 80), rect.width - 80)}px`;
+    tip.style.top = `${svg.offsetTop + y(pn) * (rect.height / H) - 14}px`;
+    if (!S.curveDrawn && !calm) {
+      S.curveDrawn = true;
+      const l = $(".hc-line", svg), len = l.getTotalLength();
+      l.style.strokeDasharray = len; l.style.strokeDashoffset = len; l.getBoundingClientRect();
+      l.style.transition = "stroke-dashoffset 1.6s cubic-bezier(.2,.7,.2,1) .3s"; l.style.strokeDashoffset = "0";
+    }
+  }
+  const hc = $("#heroCurve");
+  hc.addEventListener("pointermove", (e) => {
+    if (!S.state) return;
+    const r = hc.getBoundingClientRect();
+    S.scrub = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * R0() * 20;
+    drawHeroCurve();
+  });
+  addEventListener("resize", () => S.state && drawHeroCurve());
+
+  function fillMarquee() {
+    const st = S.state;
+    const sep = `<svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true"><path d="M1 9 Q 9 9 17 1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+    const items = [
+      `Fiyat <b>${fmtPrice(st.price)} USDT</b>`,
+      `Kasada <b>${fmt(R0(), 0)} USDT</b>`,
+      `Dolaşımda <b>${fmt(S0(), 0)} MST</b>`,
+      `Stake edilen <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`,
+      `Basma yetkisi <b>programda</b>`,
+      `Satış <b>her zaman açık</b>`,
+      `İşlem ücreti <b>%${fmt(st.feeBps / 100, 2)}</b>`,
+    ].map((t) => `<span>${t}</span>${sep}`).join("");
+    $("#marquee").innerHTML = `<div>${items}</div><div>${items}</div>`;
+    $("#vaultNum").textContent = fmt(R0(), 0);
+  }
 
   // ---- alım kutusu
   function calc() {
@@ -279,7 +337,7 @@
     if (S.preview) return;
     try {
       S.state = await S.client.state();
-      renderStats(false); calc();
+      renderStats(false); calc(); fillMarquee(); drawHeroCurve();
     } catch { /* geçici ağ hatası: bir sonraki yenilemede tekrar denenir */ }
   }
 
@@ -300,7 +358,7 @@
       S.state = { reserve: 5000000000n, supply: 100000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };
     }
-    renderStats(true); calc(); buildStory(); accrue();
+    renderStats(true); calc(); buildStory(); accrue(); fillMarquee(); drawHeroCurve();
     setInterval(refresh, 15000);
   })();
 })();
