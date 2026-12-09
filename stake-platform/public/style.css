@@ -234,7 +234,8 @@ dialog::backdrop { background: rgba(10, 12, 14, 0.45); }
   .auth-intro h1 { font-size: 30px; }
   .trade-grid, .stake-grid, .wallet-grid, .admin-grid { grid-template-columns: minmax(0, 1fr); }
   .trade-grid .col.book-col, .trade-grid .col.form-col { grid-column: auto; grid-row: auto; }
-  .trade-grid .col.form-col { order: -2; }
+  .trade-grid .col.form-col { display: contents; }
+  .trade-grid .col.form-col > .panel:first-child { order: -2; }
   .trade-grid .col.book-col { order: -1; }
   .stake-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stake-sum > div:nth-child(3) { border-left: 0; }
