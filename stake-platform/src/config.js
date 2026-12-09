@@ -6,6 +6,7 @@ module.exports = {
   dbPath: env("DB_PATH", "data/stake.db"),
   demoMode: bool("DEMO_MODE", false),
   secureCookies: bool("SECURE_COOKIES", false),
+  trustProxy: bool("TRUST_PROXY", false),
   sessionDays: Number(env("SESSION_DAYS", 7)),
 
   token: {

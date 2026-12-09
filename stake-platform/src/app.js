@@ -16,7 +16,7 @@ const fmtBalances = (b) =>
 function createApp(ctx) {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", ctx.config.trustProxy ?? false);
+  app.set("trust proxy", ctx.config.trustProxy);
   const loginLimit = auth.rateLimiter({ limit: 10, windowSec: 15 * 60 });
   const registerLimit = auth.rateLimiter({ limit: 20, windowSec: 60 * 60 });
 

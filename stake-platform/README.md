@@ -1,0 +1,111 @@
+# Stake Platformu
+
+Kendi tokeniniz için üyelikli bir **alım-satım tahtası** ve **stake** sitesi.
+
+Kullanıcı kayıt olur, USDT yatırır, tahtadan token alır. Alımdan sonra tek tıkla stake
+ekranına geçer, bir plan seçip stake eder. Ödülünü token veya USDT olarak çekebilir ya da
+stake'ine ekleyebilir. Yönetici yatırma ve çekim taleplerini onaylar, ödül havuzunu ve
+planları yönetir.
+
+## Özellikler
+
+**Üyelik**
+- E-posta ve şifreyle kayıt, giriş, çıkış
+- Şifreler scrypt ile hash'lenir; oturumlar HttpOnly ve SameSite=Strict çerezde tutulur
+- Hatalı giriş denemesi sınırı, CSRF koruması, güvenlik başlıkları (CSP vb.)
+
+**Alım-satım tahtası (TOKEN/USDT)**
+- Limit ve piyasa emirleri; piyasa alışta harcanacak USDT tutarı girilir
+- Fiyat-zaman öncelikli eşleştirme motoru; kullanıcının kendi emriyle eşleşmesi engellenir
+- Maker / taker işlem ücretleri ayrı ücret hesabında toplanır
+- Emir defteri, son işlemler, 15 dakikalık mum grafiği, 24 saatlik özet
+- Açık emirler, emir geçmişi, işlem geçmişi ve emir iptali
+- Alım sonrası "Stake ekranına geç" kısayolu (alınan miktar hazır gelir)
+
+**Stake**
+- Esnek ve kilitli planlar (varsayılan: Esnek %8, 30 gün %18, 90 gün %30, 180 gün %45)
+- Ödül saniye bazında birikir, ekranda canlı sayar
+- **Ödülü çek** (token), **USDT olarak çek** (ödül tahtada otomatik satılır), **Stake'e ekle** (compound)
+- Kilitli planda erken çıkış cezası; vade sonunda ana para ve ödül birlikte iade edilir
+- Ödüller ayrı bir ödül havuzundan ödenir. Kullanıcıların stake ettiği tokenler ayrı bir
+  emanet hesabında durur ve asla ödül olarak dağıtılmaz.
+- Plan değişiklikleri yalnızca yeni stake'lere uygulanır
+
+**Cüzdan**
+- Bakiyeler (kullanılabilir / kilitli), tüm hesap hareketleri
+- Yatırma: kullanıcı platform adresine gönderir ve tx hash'ini bildirir, yönetici onaylar
+- Çekim: kullanıcı talep oluşturur, tutar kilitlenir; yönetici gönderip tx hash'ini girer ya da reddeder
+
+**Yönetim paneli**
+- Bekleyen yatırma ve çekim talepleri
+- Ödül havuzuna ekleme ve havuzdan çekme
+- Stake planı ekleme, düzenleme, açma/kapatma
+- Kullanıcı listesi ve bakiyeleri
+- **Defter denetimi:** tüm bakiyelerin toplamı her an defter kayıtlarıyla karşılaştırılır ("Defter tutarlı")
+
+## Kurulum
+
+Gereken tek şey **Node.js 22.13 veya üstü** (https://nodejs.org). Ayrı bir veritabanı kurmanız
+gerekmez; SQLite Node.js'in içinde gelir.
+
+```bash
+cd stake-platform
+npm install
+cp .env.example .env      # ayarları düzenleyin
+npm start                 # http://localhost:3000
+```
+
+`.env` dosyasını okutmak için Node'un yerleşik desteğini kullanabilirsiniz:
+`node --env-file=.env --disable-warning=ExperimentalWarning src/server.js`
+
+İlk çalıştırmada yönetici hesabı, token arzı, ödül havuzu ve varsayılan planlar oluşturulur.
+`ADMIN_PASSWORD` boşsa geçici bir şifre üretilir ve konsola yazılır.
+
+### Hızlı deneme (demo modu)
+
+```bash
+npm run dev
+```
+
+Demo modunda Cüzdan ekranında **"Test USDT al"** düğmesi çıkar; gerçek para yatırmadan her şeyi
+deneyebilirsiniz.
+
+### Tahtaya ilk likiditeyi koymak
+
+Tüm token arzı ilk kurulumda yönetici hesabına yazılır. Kullanıcıların alım yapabilmesi için
+yönetici hesabıyla **Piyasa → Sat → Limit** üzerinden satış emirleri girin (ör. 0,100 / 0,105 / 0,110
+fiyatlarından kademeli). Kullanıcılar bu emirlerden alım yapar; ödüllerini "USDT olarak çek" ile
+satabilmeleri için tahtada alış emri de bulunmalıdır.
+
+## Testler
+
+```bash
+npm test
+```
+
+Üyelik, yetkilendirme, eşleştirme motoru, ücretler, stake ödülleri, erken çıkış, ödül havuzu
+yetersizliği, yatırma/çekim akışı ve defter tutarlılığı test edilir.
+
+## Yayına alma
+
+1. Bir sunucu (VPS) kiralayın, Node.js 22 kurun.
+2. `.env` içinde `DEMO_MODE=false`, `SECURE_COOKIES=true`, güçlü bir `ADMIN_PASSWORD` ve
+   `DEPOSIT_ADDRESS` ayarlayın.
+3. Uygulamayı bir süreç yöneticisiyle (pm2 veya systemd) çalıştırın, önüne HTTPS'li bir ters
+   vekil (Nginx veya Caddy) koyun ve `.env` içinde `TRUST_PROXY=true` yapın (deneme
+   sınırının gerçek IP adresine göre çalışması için).
+4. `data/` klasörünü (veritabanı) düzenli olarak yedekleyin.
+
+## Bu sürümde olmayanlar
+
+- Blokzincirden otomatik yatırma algılama ve otomatik çekim gönderimi (şimdilik yönetici elle onaylar)
+- E-posta doğrulama, şifre sıfırlama, iki adımlı doğrulama (2FA), KYC
+
+## Önemli uyarılar
+
+- Bu sistem kullanıcı parasını **sizin** cüzdanınızda tutan merkezi bir platformdur. Yatırma
+  adresinin özel anahtarının güvenliği tamamen sizin sorumluluğunuzdadır.
+- Gerçek kullanıcılara açmadan önce bağımsız bir güvenlik denetimi yaptırın.
+- Kullanıcılardan para toplayan, alım-satım ve getiri hizmeti sunan platformlar Türkiye'de
+  SPK'nın kripto varlık hizmet sağlayıcı düzenlemelerine ve MASAK yükümlülüklerine tabidir.
+  Yayına almadan önce hukuki danışmanlık alın.
