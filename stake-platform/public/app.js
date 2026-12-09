@@ -532,7 +532,7 @@ async function viewStake(app, params) {
       <div class="plans" role="group" aria-label="Plan seçin">
         ${st.plans.map((p) => `<button type="button" class="plan" data-plan="${p.id}" aria-pressed="${p.id === plan.id}">
           <b>${esc(p.name)}</b><span class="apr">%${fmt(p.dailyPct, 2)}<i>/gün</i></span>
-          <small>${p.lockDays ? `${p.lockDays} gün kilit · erken çıkışta %${fmt(p.earlyPenaltyPct, 2)} ceza` : "Kilitsiz, istediğiniz zaman çıkın"} · en az ${fmtAmt(p.minAmount)}</small>
+          <small>${p.lockDays ? `${p.lockDays} gün kilit · erken çıkışta %${fmt(p.earlyPenaltyPct, 2)} cayma bedeli` : "Kilitsiz, istediğiniz zaman çıkın"} · en az ${fmtAmt(p.minAmount)}</small>
         </button>`).join("")}
       </div>
       <label class="field"><span>Miktar</span><div class="input"><input id="sAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(params.get("miktar") ?? "")}"><span class="unit">${esc(sym())}</span>
@@ -609,14 +609,14 @@ async function viewStake(app, params) {
       const s = active.find((x) => x.id === +b.dataset.unstake);
       const penalty = s.locked ? (+s.amount * s.earlyPenaltyPct) / 100 : 0;
       const body = s.locked
-        ? `<p>Kilit süresi dolmadı. Şimdi çıkarsanız <b class="num">%${fmt(s.earlyPenaltyPct, 2)}</b> ceza kesilir ve biriken ödül yanar.</p>
-           <div class="rows"><div><span>Ceza</span><span class="num down">${fmtAmt(penalty)} ${esc(sym())}</span></div>
+        ? `<p>Kilit süresi dolmadı. Şimdi çıkarsanız <b class="num">%${fmt(s.earlyPenaltyPct, 2)}</b> cayma bedeli kesilir ve biriken ödül yanar.</p>
+           <div class="rows"><div><span>Cayma bedeli</span><span class="num down">${fmtAmt(penalty)} ${esc(sym())}</span></div>
            <div><span>Yanacak ödül</span><span class="num down">${fmt(liveAccrued(s), 6)} ${esc(sym())}</span></div>
            <div><span>Cüzdanınıza geçecek</span><span class="num">${fmtAmt(+s.amount - penalty)} ${esc(sym())}</span></div></div>`
         : `<p>Ana paranız ve biriken ödülünüz cüzdanınıza geçecek.</p>
            <div class="rows"><div><span>Ana para</span><span class="num">${fmtAmt(s.amount)} ${esc(sym())}</span></div>
            <div><span>Ödül</span><span class="num up">${fmt(liveAccrued(s), 6)} ${esc(sym())}</span></div></div>`;
-      const ok = await confirmDialog({ title: "Stake'i bitir", body, confirm: s.locked ? "Cezayı kabul et ve çık" : "Stake'i bitir", danger: s.locked });
+      const ok = await confirmDialog({ title: "Stake'i bitir", body, confirm: s.locked ? "Cayma bedelini öde ve çık" : "Stake'i bitir", danger: s.locked });
       if (!ok) return;
       await busy(b, async () => {
         const r = await api("POST", `/api/staking/${s.id}/unstake`);
@@ -658,7 +658,7 @@ const REASONS = {
   withdrawal_sent: "Çekim gönderildi", withdrawal_fee: "Çekim ücreti", withdrawal_rejected: "Çekim iadesi",
   order_lock: "Emir (kilit)", order_release: "Emir (kilit çözüldü)", trade: "Alım-satım", trade_fee: "İşlem ücreti",
   stake: "Stake", unstake: "Stake bitti", reward: "Stake ödülü", reward_compound: "Ödül stake'e eklendi",
-  early_penalty: "Erken çıkış cezası", reward_fund: "Ödül havuzuna aktarım", reward_withdraw: "Ödül havuzundan çekim",
+  early_penalty: "Cayma bedeli", reward_fund: "Ödül havuzuna aktarım", reward_withdraw: "Ödül havuzundan çekim",
 };
 
 async function viewWallet(app) {
@@ -857,7 +857,7 @@ async function viewAdmin(app) {
       <tr><td>Stake emaneti</td><td class="r num">${fmtAmt(a.stakingCustody.USDT.available)}</td><td class="r num">${fmtAmt(a.stakingCustody.TOKEN.available)}</td></tr>
       </tbody></table></div>`;
 
-    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Ad</th><th>Günlük %</th><th>Kilit (gün)</th><th>Erken çıkış %</th><th>En az</th><th>Durum</th><th></th></tr></thead><tbody>
+    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Ad</th><th>Günlük %</th><th>Kilit (gün)</th><th>Cayma bedeli %</th><th>En az</th><th>Durum</th><th></th></tr></thead><tbody>
       ${plans.map((p) => `<tr data-plan-row="${p.id}"><td><input class="cell" name="name" value="${esc(p.name)}"></td>
         <td><input class="cell" name="dailyPct" value="${p.dailyPct}" inputmode="decimal"></td><td><input class="cell" name="lockDays" value="${p.lockDays}" inputmode="numeric"></td>
         <td><input class="cell" name="earlyPenaltyPct" value="${p.earlyPenaltyPct}" inputmode="decimal"></td><td><input class="cell" name="minAmount" value="${esc(p.minAmount)}" inputmode="decimal"></td>

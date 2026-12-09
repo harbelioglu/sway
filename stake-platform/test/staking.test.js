@@ -15,7 +15,7 @@ async function setup(t) {
   // Varsayılan planların hepsi kilitli; kilitsiz plan mantığını test etmek için yönetici bir tane ekler.
   await admin.post("/api/admin/plans", { name: "Esnek", dailyPct: 0.5, lockDays: 0, earlyPenaltyPct: 0, minAmount: "10" });
   const plans = (await user.get("/api/staking/plans")).data;
-  return { app, admin, user, plans, flex: plans.find((p) => p.lockDays === 0), d30: plans.find((p) => p.lockDays === 30) };
+  return { app, admin, user, plans, flex: plans.find((p) => p.lockDays === 0), d90: plans.find((p) => p.lockDays === 90) };
 }
 const num = (s) => Number(s);
 
@@ -53,32 +53,32 @@ test("esnek planda ödül birikir, token / USDT / compound olarak çekilir", asy
 });
 
 test("kilitli planda erken çıkış cezası ve ödül yanması; vade sonunda tam iade + ödül", async (t) => {
-  const { app, user, d30 } = await setup(t);
+  const { app, user, d90 } = await setup(t);
   const before = num((await user.get("/api/me/balances")).data.TOKEN.available);
-  const a = await user.post("/api/staking", { planId: d30.id, amount: "1000" });
-  const b = await user.post("/api/staking", { planId: d30.id, amount: "1000" });
+  const a = await user.post("/api/staking", { planId: d90.id, amount: "1000" });
+  const b = await user.post("/api/staking", { planId: d90.id, amount: "1000" });
 
   app.clock.t += 10 * DAY;
   const early = await user.post(`/api/staking/${a.data.id}/unstake`);
-  assert.equal(early.data.penalty, "100");
-  assert.equal(early.data.returned, "900");
+  assert.equal(early.data.penalty, "450"); // %45 cayma bedeli
+  assert.equal(early.data.returned, "550");
   assert.equal(early.data.reward, "0");
 
-  app.clock.t += 20 * DAY;
+  app.clock.t += 80 * DAY;
   const done = await user.post(`/api/staking/${b.data.id}/unstake`);
   assert.equal(done.data.penalty, "0");
   assert.equal(done.data.returned, "1000");
-  assert.equal(done.data.reward, "225"); // 1000 × günlük %0,75 × 30 gün
+  assert.equal(done.data.reward, "900"); // 1000 × günlük %1 × 90 gün
 
   const after = num((await user.get("/api/me/balances")).data.TOKEN.available);
-  assert.equal(Math.round((after - before) * 1e6) / 1e6, Math.round((-100 + num(done.data.reward)) * 1e6) / 1e6);
+  assert.equal(Math.round((after - before) * 1e6) / 1e6, Math.round((-450 + num(done.data.reward)) * 1e6) / 1e6);
   assert.equal((await user.post(`/api/staking/${b.data.id}/claim`, { mode: "token" })).status, 400);
 });
 
 test("ödül havuzu yetersizse kısmi ödeme; ana paraya dokunulmaz; plan alt sınırı", async (t) => {
-  const { app, admin, user, flex, d30 } = await setup(t);
+  const { app, admin, user, flex, d90 } = await setup(t);
   await admin.post("/api/admin/rewards/withdraw", { amount: "99990" }); // havuzda 10 kaldı
-  assert.equal((await user.post("/api/staking", { planId: d30.id, amount: "50" })).status, 400); // en az 100
+  assert.equal((await user.post("/api/staking", { planId: d90.id, amount: "50" })).status, 400); // en az 100
   const s = await user.post("/api/staking", { planId: flex.id, amount: "1000" });
   app.clock.t += 10 * DAY;
   const c = await user.post(`/api/staking/${s.data.id}/claim`, { mode: "token" });
@@ -89,13 +89,12 @@ test("ödül havuzu yetersizse kısmi ödeme; ana paraya dokunulmaz; plan alt s�
   assert.equal(u.data.forfeited, "40"); // 50 birikti, 10 ödendi
 });
 
-test("varsayılan planlar günlük oranla tanımlı ve hepsi kilitli: %0,75 / %1 / %1,5", async (t) => {
+test("varsayılan tek plan: 90 gün, günlük %1, cayma bedeli %45", async (t) => {
   const app = await startApp();
   t.after(app.close);
   const admin = await adminClient(app.base);
   const plans = (await admin.get("/api/staking/plans")).data;
-  assert.deepEqual(plans.map((p) => p.dailyPct), [0.75, 1, 1.5]);
-  assert.ok(plans.every((p) => p.lockDays > 0));
+  assert.deepEqual(plans.map((p) => [p.lockDays, p.dailyPct, p.earlyPenaltyPct]), [[90, 1, 45]]);
   assert.equal((await admin.post("/api/admin/plans", { name: "Aşırı", dailyPct: 11, lockDays: 1 })).status, 400);
 });
 
