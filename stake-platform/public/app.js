@@ -142,7 +142,7 @@ async function viewAuth(app, params) {
       <ol class="steps">
         <li><div><b>Hesap açın</b><span>E-posta ve şifreyle bir dakikada kayıt olun.</span></div></li>
         <li><div><b>${esc(sym())} alın</b><span>USDT yatırın ve tahtadan ${esc(sym())} satın alın.</span></div></li>
-        <li><div><b>Stake edin</b><span>Esnek ya da kilitli planı seçin, ödülünüzü dilediğiniz zaman çekin.</span></div></li>
+        <li><div><b>Stake edin</b><span>Bir plan seçin; ödülünüzü dilediğiniz zaman çekin ya da stake'inize ekleyin.</span></div></li>
       </ol>
       <div class="auth-ticker" id="authTicker"></div>
     </div>

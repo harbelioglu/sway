@@ -8,7 +8,6 @@ const auth = require("./auth");
 const staking = require("./staking");
 
 const DEFAULT_PLANS = [
-  { name: "Esnek", dailyPct: 0.5, lockDays: 0, earlyPenaltyPct: 0, minAmount: "10" },
   { name: "30 gün", dailyPct: 0.75, lockDays: 30, earlyPenaltyPct: 10, minAmount: "100" },
   { name: "90 gün", dailyPct: 1, lockDays: 90, earlyPenaltyPct: 10, minAmount: "100" },
   { name: "180 gün", dailyPct: 1.5, lockDays: 180, earlyPenaltyPct: 15, minAmount: "500" },

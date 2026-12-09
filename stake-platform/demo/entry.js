@@ -68,7 +68,7 @@ function seedMarket() {
     exchange.placeOrder(ctx, ayseId, { side: "buy", type: "market", quote: "510" });
     seedClock += 600;
     staking.stake(ctx, ayseId, { planId: planId("30 gün"), amount: "4000" });
-    staking.stake(ctx, ayseId, { planId: planId("Esnek"), amount: "1000" });
+    staking.stake(ctx, ayseId, { planId: planId("90 gün"), amount: "1000" });
 
     // Son 24 saatin işlemleri (grafik için).
     let p = 0.088;
@@ -166,6 +166,12 @@ const ready = (async () => {
   if (!ctx.db.prepare("SELECT 1 FROM meta WHERE key = 'plans_daily_v2'").get()) {
     for (const p of DEFAULT_PLANS) ctx.db.prepare("UPDATE plans SET apr_bps = ? WHERE name = ?").run(Math.round(p.dailyPct * 100) * 365, p.name);
     ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('plans_daily_v2', '1')").run();
+    save();
+  }
+  // Esnek plan kaldırıldı: yeni stake'e kapat (mevcut esnek stake'ler kendi koşullarıyla sürer).
+  if (!ctx.db.prepare("SELECT 1 FROM meta WHERE key = 'no_flex'").get()) {
+    ctx.db.prepare("UPDATE plans SET active = 0 WHERE lock_days = 0").run();
+    ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('no_flex', '1')").run();
     save();
   }
   app = createApp(ctx);

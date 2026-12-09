@@ -12,6 +12,8 @@ async function setup(t) {
   await user.post("/api/wallet/faucet");
   await admin.post("/api/orders", { side: "sell", type: "limit", price: "0.1", qty: "100000" });
   await user.post("/api/orders", { side: "buy", type: "market", quote: "500" }); // ~4990 TOKEN
+  // Varsayılan planların hepsi kilitli; kilitsiz plan mantığını test etmek için yönetici bir tane ekler.
+  await admin.post("/api/admin/plans", { name: "Esnek", dailyPct: 0.5, lockDays: 0, earlyPenaltyPct: 0, minAmount: "10" });
   const plans = (await user.get("/api/staking/plans")).data;
   return { app, admin, user, plans, flex: plans.find((p) => p.lockDays === 0), d30: plans.find((p) => p.lockDays === 30) };
 }
@@ -87,9 +89,13 @@ test("ödül havuzu yetersizse kısmi ödeme; ana paraya dokunulmaz; plan alt s�
   assert.equal(u.data.forfeited, "40"); // 50 birikti, 10 ödendi
 });
 
-test("varsayılan planlar günlük oranla tanımlı: esnek %0,5, en yüksek %1,5", async (t) => {
-  const { plans, admin } = await setup(t);
-  assert.deepEqual(plans.map((p) => p.dailyPct), [0.5, 0.75, 1, 1.5]);
+test("varsayılan planlar günlük oranla tanımlı ve hepsi kilitli: %0,75 / %1 / %1,5", async (t) => {
+  const app = await startApp();
+  t.after(app.close);
+  const admin = await adminClient(app.base);
+  const plans = (await admin.get("/api/staking/plans")).data;
+  assert.deepEqual(plans.map((p) => p.dailyPct), [0.75, 1, 1.5]);
+  assert.ok(plans.every((p) => p.lockDays > 0));
   assert.equal((await admin.post("/api/admin/plans", { name: "Aşırı", dailyPct: 11, lockDays: 1 })).status, 400);
 });
 
