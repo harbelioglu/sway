@@ -17,7 +17,7 @@ const read = (p) => fs.readFileSync(p, "utf8");
 const html = `<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MST Stake Demo</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap">
 <style>${read(here("../public/style.css"))}${read(here("bar.css"))}</style></head><body>
 <header class="topbar" id="topbar" hidden></header>
 <main id="app" class="app"><p class="boot">Yükleniyor…</p></main>

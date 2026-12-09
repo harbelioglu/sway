@@ -106,6 +106,41 @@ async function refreshBalances() {
 
 const LOGO = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="currentColor"/><path d="M7 18V8l6 6 6-6v10" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 
+// Tema: kayıtlı seçim varsa onu, yoksa sistem ayarını kullanır.
+const SUN = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+const MOON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>`;
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+function savedTheme() {
+  try {
+    return localStorage.getItem("theme");
+  } catch {
+    return null;
+  }
+}
+const isDark = () => (document.documentElement.dataset.theme || (darkQuery.matches ? "dark" : "light")) === "dark";
+function applyTheme(t) {
+  if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+}
+applyTheme(savedTheme());
+function themeButton() {
+  const dark = isDark();
+  return `<button type="button" class="theme-btn" data-theme-toggle aria-label="${dark ? "Aydınlık temaya geç" : "Koyu temaya geç"}" title="${dark ? "Aydınlık tema" : "Koyu tema"}">${dark ? SUN : MOON}</button>`;
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-theme-toggle]")) return;
+  const next = isDark() ? "light" : "dark";
+  applyTheme(next);
+  try {
+    localStorage.setItem("theme", next);
+  } catch {
+    /* depolama kapalıysa seçim yalnızca bu oturumda geçerli */
+  }
+  router();
+});
+darkQuery.addEventListener("change", () => {
+  if (!savedTheme()) router();
+});
+
 function renderTopbar(route) {
   const bar = $("#topbar");
   if (!S.me) return (bar.hidden = true);
@@ -121,6 +156,7 @@ function renderTopbar(route) {
     <nav class="nav">${links.map(([r, l]) => `<a href="#/${r}" ${r === route ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
     <div class="top-right">
       <div class="top-bal" id="topBal"></div>
+      ${themeButton()}
       <div class="user-menu"><span class="name">${esc(S.me.name)}</span><button class="linkbtn" id="logout">Çıkış</button></div>
     </div></div>`;
   $("#logout").onclick = async () => {
@@ -135,16 +171,13 @@ function renderTopbar(route) {
 
 async function viewAuth(app, params) {
   const mode = params.get("mod") === "kayit" ? "kayit" : "giris";
-  app.innerHTML = `<section class="auth">
+  app.innerHTML = `<div class="auth-top"><span class="brand">${LOGO}<span>${esc(sym())}</span></span>${themeButton()}</div>
+    <section class="auth">
     <div class="auth-intro">
       <h1>${esc(sym())} alın, stake edin, ödülünüzü USDT olarak çekin.</h1>
-      <p>${esc(S.config.token.name)} için alım-satım tahtası ve stake platformu. Ödüller saniye saniye birikir; istediğiniz zaman çekebilir ya da stake'inize ekleyebilirsiniz.</p>
-      <ol class="steps">
-        <li><div><b>Hesap açın</b><span>E-posta ve şifreyle bir dakikada kayıt olun.</span></div></li>
-        <li><div><b>${esc(sym())} alın</b><span>USDT yatırın ve tahtadan ${esc(sym())} satın alın.</span></div></li>
-        <li><div><b>Stake edin</b><span>Bir plan seçin; ödülünüzü dilediğiniz zaman çekin ya da stake'inize ekleyin.</span></div></li>
-      </ol>
-      <div class="auth-ticker" id="authTicker"></div>
+      <p>${esc(S.config.token.name)} tahtadan alınır ve stake edilir. Ödül saniye saniye birikir; dilediğiniz an USDT olarak çekebilir ya da stake'inize ekleyebilirsiniz.</p>
+      <div class="quote" id="authTicker"></div>
+      <dl class="terms" id="authTerms"></dl>
     </div>
     <div class="panel auth-card">
       <div class="seg" role="group" aria-label="Giriş veya kayıt">
@@ -186,9 +219,18 @@ async function viewAuth(app, params) {
     if (!$("#authTicker")) return;
     const maxDaily = Math.max(0, ...plans.map((p) => p.dailyPct));
     $("#authTicker").innerHTML = `
-      <div><span>${esc(sym())}/USDT</span><b>${ticker.last ? fmtPrice(ticker.last) : "–"}</b></div>
-      <div><span>24 saat</span><b class="${ticker.changePct >= 0 ? "up" : "down"}">${ticker.changePct >= 0 ? "+" : ""}${fmt(ticker.changePct, 2)}%</b></div>
-      <div><span>En yüksek günlük getiri</span><b>%${fmt(maxDaily, 2)}</b></div>`;
+      <span class="q-label">${esc(sym())}/USDT son fiyat</span>
+      <b class="q-price">${ticker.last ? fmtPrice(ticker.last) : "–"}</b>
+      <span class="q-chg ${ticker.changePct >= 0 ? "up" : "down"}">${ticker.changePct >= 0 ? "+" : ""}${fmt(ticker.changePct, 2)}%<small>son 24 saat</small></span>`;
+    const p = plans.length === 1 ? plans[0] : null;
+    $("#authTerms").innerHTML = p
+      ? `<div><dt>Kilit süresi</dt><dd>${p.lockDays} gün</dd></div>
+         <div><dt>Günlük ödül</dt><dd class="up">%${fmt(p.dailyPct, 2)}</dd></div>
+         <div><dt>Erken çıkış</dt><dd>%${fmt(p.earlyPenaltyPct, 2)} bedel</dd></div>`
+      : plans.length
+        ? `<div><dt>Plan sayısı</dt><dd>${plans.length}</dd></div>
+           <div><dt>En yüksek günlük ödül</dt><dd class="up">%${fmt(maxDaily, 2)}</dd></div>`
+        : "";
   } catch {
     /* tahta verisi yoksa bu alan boş kalır */
   }
@@ -367,7 +409,7 @@ async function viewMarket(app) {
       const o = r.order;
       const filled = Number(o.filled);
       if (filled > 0) {
-        toast(`${st.side === "buy" ? "Alındı" : "Satıldı"}: ${fmtAmt(o.filled)} ${sym()} · ortalama ${fmtPrice(o.avgPrice)} USDT`);
+        toast(`${st.side === "buy" ? "Alındı" : "Satıldı"}: ${fmtAmt(o.filled)} ${sym()}, ortalama ${fmtPrice(o.avgPrice)} USDT`);
       }
       if (o.status === "open") toast(filled > 0 ? "Emrin kalanı deftere yazıldı." : "Emriniz deftere yazıldı. Eşleştiğinde gerçekleşecek.");
       if (st.side === "buy" && filled > 0) {
@@ -532,7 +574,7 @@ async function viewStake(app, params) {
       <div class="plans" role="group" aria-label="Plan seçin">
         ${st.plans.map((p) => `<button type="button" class="plan" data-plan="${p.id}" aria-pressed="${p.id === plan.id}">
           <b>${esc(p.name)}</b><span class="apr">%${fmt(p.dailyPct, 2)}<i>/gün</i></span>
-          <small>${p.lockDays ? `${p.lockDays} gün kilit · erken çıkışta %${fmt(p.earlyPenaltyPct, 2)} cayma bedeli` : "Kilitsiz, istediğiniz zaman çıkın"} · en az ${fmtAmt(p.minAmount)}</small>
+          <small>${p.lockDays ? `${p.lockDays} gün kilit, erken çıkışta %${fmt(p.earlyPenaltyPct, 2)} cayma bedeli` : "Kilitsiz, istediğiniz zaman çıkın"}. En az ${fmtAmt(p.minAmount)} ${esc(sym())}</small>
         </button>`).join("")}
       </div>
       <label class="field"><span>Miktar</span><div class="input"><input id="sAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(params.get("miktar") ?? "")}"><span class="unit">${esc(sym())}</span>
@@ -579,8 +621,8 @@ async function viewStake(app, params) {
         const remaining = s.unlockAt - Date.now() / 1000;
         return `<div class="stake-card">
           <div class="stake-top"><div><div class="amt">${fmtAmt(s.amount)} ${esc(sym())}</div>
-            <span class="note">${esc(s.planName)} · günlük %${fmt(s.dailyPct, 2)} · ${fmtDay(s.startedAt)} başladı</span></div>
-            ${s.locked ? `<span class="tag warn">Kilitli · ${Math.ceil(remaining / 86400)} gün</span>` : `<span class="tag ok">${s.lockDays ? "Vade doldu" : "Esnek"}</span>`}</div>
+            <span class="note">${esc(s.planName)}, günlük %${fmt(s.dailyPct, 2)}. ${fmtDay(s.startedAt)} tarihinde başladı</span></div>
+            ${s.locked ? `<span class="tag warn">${Math.ceil(remaining / 86400)} gün kilitli</span>` : `<span class="tag ok">${s.lockDays ? "Vade doldu" : "Esnek"}</span>`}</div>
           <div class="stake-meta">
             <div><span>Biriken ödül</span><b class="live" data-live="${s.id}">${fmt(liveAccrued(s), 6, 6)}</b></div>
             <div><span>Çekilen ödül</span><b>${fmtAmt(s.claimed)}</b></div>
