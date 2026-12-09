@@ -13,7 +13,7 @@ WALLET="${WALLET:-$HOME/.config/solana/id.json}"
 URL="https://api.devnet.solana.com"
 SEED_USDT="${SEED_USDT:-5000}"
 SEED_MST="${SEED_MST:-100000}"
-SO="target/deploy/mst_protocol.so"
+SO="${SO:-target/deploy/mst_protocol.so}"
 PROGRAM_KP="target/deploy/mst_protocol-keypair.json"
 
 for f in "$WALLET" "$SO" "$PROGRAM_KP"; do
@@ -29,7 +29,7 @@ if solana program show "$PROGRAM_ID" -u "$URL" >/dev/null 2>&1; then
   echo "Program zaten yüklü; güncelleniyor..."
 fi
 echo "1/4 Program yükleniyor (birkaç dakika sürebilir)..."
-solana program deploy "$SO" --program-id "$PROGRAM_KP" -k "$WALLET" -u "$URL" --with-compute-unit-price 10000
+solana program deploy "$SO" --program-id "$PROGRAM_KP" -k "$WALLET" -u "$URL" --with-compute-unit-price 10000 --use-rpc
 
 if [ -z "${RESERVE_MINT:-}" ]; then
   echo "2/4 Test USDT oluşturuluyor (6 ondalık)..."

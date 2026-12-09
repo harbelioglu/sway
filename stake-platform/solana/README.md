@@ -34,6 +34,30 @@ npm test          # 10 uçtan uca test (solana-bankrun ile, ağ gerektirmez)
 cargo test --lib  # formül birim testleri
 ```
 
+## Devnet'teki kurulum (test ağı)
+
+Program test ağında çalışıyor. Siteyi buna bağlamak için `.env` dosyasına:
+
+```
+SOLANA_RPC_URL=https://api.devnet.solana.com
+SOLANA_PROGRAM_ID=5TET1mcBVV1FWr1S78iH74t3bg3MMNmtYTggp9Dyu32W
+SOLANA_CLUSTER=devnet
+```
+
+| | Adres |
+|---|---|
+| Program | `5TET1mcBVV1FWr1S78iH74t3bg3MMNmtYTggp9Dyu32W` |
+| MST token | `DPGJuG6tcG6AQauHxjZpPNkzHJJAW97MxcAuKWJMHGRV` |
+| Test USDT (6 ondalık) | `3n2MPygb3rjLcfd4d9ug9H3SCYav5sA1y2paW1xF7XWs` |
+| Yönetici / yükleyici cüzdan | `6Hiy3zC1bwYtpWHkrDvVtxLiPonfLXHgzMfZT5urwMz5` |
+
+Başlangıç: kasada 5.000 test USDT, 100.000 MST, fiyat 0,1. Plan: 90 gün, günlük %1, %45 cayma bedeli.
+Devnet'teki USDT gerçek değil; test için oluşturuldu ve yalnızca yönetici cüzdanı basabilir.
+
+**Derleme notu:** Solana ağları artık yalnızca SBPF v3 biçimindeki yeni programları kabul ediyor.
+Agave 4.x araçlarıyla derleyin: `cargo-build-sbf --arch v3` (programs/mst_protocol klasöründe).
+Eski araçlarla (2.x) derlenen dosya yüklemede "sbpf_version ... not enabled" hatası verir.
+
 ## Yayına alma
 
 1. **Test ağı (devnet) ile başlayın.** `solana config set --url devnet`, cüzdanınıza test SOL'u alın.
