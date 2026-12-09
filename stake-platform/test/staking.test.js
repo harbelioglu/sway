@@ -108,3 +108,28 @@ test("başkasının stake'ine dokunamaz; plan güncellemesi mevcut stake'i etkil
   app.clock.t += 10 * DAY;
   assert.equal((await user.get("/api/staking")).data.stakes[0].accrued, "5"); // eski oran: günlük %0,5
 });
+
+test("yönetim: üye başına stake, günlük ödül ve deponun kaç gün yeteceği", async (t) => {
+  const { app, admin, user, d90 } = await setup(t);
+  const r = await user.post("/api/staking", { planId: d90.id, amount: "1000" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  app.clock.t += 2 * DAY;
+  const users = (await admin.get("/api/admin/users")).data;
+  const u = users.find((x) => x.email === "staker@test.dev");
+  assert.equal(num(u.staking.staked), 1000);
+  assert.equal(num(u.staking.dailyReward), 10); // günlük %1
+  assert.ok(Math.abs(num(u.staking.pendingReward) - 20) < 0.001, u.staking.pendingReward);
+  assert.equal(u.staking.count, 1);
+  assert.equal(users.find((x) => x.role === "admin").staking, null);
+
+  const ov = (await admin.get("/api/admin/overview")).data.staking;
+  assert.equal(num(ov.staked), 1000);
+  assert.equal(num(ov.dailyReward), 10);
+  assert.equal(ov.poolDays, Math.floor(num(ov.pool) / 10));
+
+  const list = (await admin.get(`/api/admin/users/${u.id}/stakes`)).data;
+  assert.equal(list.length, 1);
+  assert.equal(num(list[0].dailyReward), 10);
+  assert.equal(list[0].dailyPct, 1);
+  assert.equal((await user.get(`/api/admin/users/${u.id}/stakes`)).status, 403);
+});

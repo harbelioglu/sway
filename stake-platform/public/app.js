@@ -871,205 +871,280 @@ async function viewWallet(app) {
 
 async function viewAdmin(app) {
   if (S.me.role !== "admin") return (app.innerHTML = `<div class="empty">${L("Bu sayfa için yetkiniz yok.", "You don't have access to this page.")}</div>`);
+  const TABS = [
+    ["todo", L("Bekleyenler", "To do")],
+    ["users", L("Üyeler ve stake", "Members and stakes")],
+    ["money", L("Para", "Money")],
+    ["settings", L("Ayarlar", "Settings")],
+  ];
+  let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
+  const D = { ov: null, req: null, plans: null, users: null, auto: null, open: new Set(), q: "" };
+
   app.innerHTML = `
-    <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1><p>${L("Likidite havuzu, para özeti, yatırma ve çekim onayları, ödül havuzu, stake planları ve kullanıcılar.", "Liquidity pool, money overview, deposit and withdrawal approvals, reward pool, staking plans and users.")}</p></div><div id="auditTag"></div></div>
-    <div class="stat-row" id="stats"></div>
-    <div class="admin-grid">
-      ${S.config.chain ? `<div class="panel wide" id="chainPool"><div class="panel-h"><h2>${L("Likidite havuzu (Solana programı)", "Liquidity pool (Solana program)")}</h2><span class="note" id="chainPoolTag"></span></div><div class="panel-b"><span class="note">${L("Yükleniyor…", "Loading\u2026")}</span></div></div>` : ""}
-      <div class="panel wide" id="autoDep" hidden></div>
-      <div class="panel wide"><div class="panel-h"><h2>${L("Para özeti", "Money overview")}</h2><span class="note">${L("Sitenin yatırma adresine giren ve çıkan", "In and out of the site's deposit address")}</span></div><div id="money"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>${L("Yatırma talepleri", "Deposit requests")}</h2></div><div id="deps"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>${L("Çekim talepleri", "Withdrawal requests")}</h2></div><div id="wds"></div></div>
-      <div class="panel"><div class="panel-h"><h2>${L("Ödül havuzu", "Reward pool")}</h2></div><div class="panel-b" id="pool"></div></div>
-      <div class="panel"><div class="panel-h"><h2>${L("Platform hesapları", "Platform accounts")}</h2></div><div id="accounts"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>${L("Stake planları", "Staking plans")}</h2><span class="note">${L("Değişiklikler yalnızca yeni stake'lere uygulanır.", "Changes apply to new stakes only.")}</span></div><div id="plans"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>${L("Kullanıcılar", "Users")}</h2></div><div id="users"></div></div>
+    <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1></div><div id="auditTag"></div></div>
+    <div class="panel adm">
+      <div class="tabs adm-tabs" role="tablist">${TABS.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${t}<span class="adm-count" data-count="${k}"></span></button>`).join("")}</div>
+      <div id="admBody"><div class="empty">${L("Yükleniyor…", "Loading…")}</div></div>
     </div>`;
+  $$("[data-tab]", app).forEach((b) => (b.onclick = () => {
+    tab = S.adminTab = b.dataset.tab;
+    $$("[data-tab]", app).forEach((x) => x.setAttribute("aria-selected", x === b));
+    render();
+  }));
 
   const live = viewGuard();
+  const body = () => $("#admBody");
+  const T = sym();
+  const short = (a) => (a && a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-5)}` : a ?? "");
+  const addr = (a) => (S.config.chain ? `<a href="${explorerUrl("address", a)}" target="_blank" rel="noopener" title="${esc(a)}">${esc(short(a))}</a>` : `<span title="${esc(a)}">${esc(short(a))}</span>`);
+  const daysTxt = (d) => (d > 3650 ? L("10 yıldan fazla", "Over 10 years") : L(`${fmt(d, 0)} gün`, `${fmt(d, 0)} days`));
+  const big = (label, value, sub = "", cls = "") => `<div class="adm-big ${cls}"><span>${label}</span><b class="num">${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+
   async function load() {
     const [ov, req, plans, users] = await Promise.all([
       api("GET", "/api/admin/overview"), api("GET", "/api/admin/requests"), api("GET", "/api/admin/plans"), api("GET", "/api/admin/users"),
     ]);
-    if (!live()) return;
-    const auditOk = Object.values(ov.audit).every((a) => a.ok);
-    $("#auditTag").innerHTML = auditOk ? `<span class="tag ok">${L("Defter tutarlı", "Ledger balanced")}</span>` : `<span class="tag bad">${L("Defter tutarsız, kontrol edin", "Ledger mismatch, check it")}</span>`;
-    $("#stats").innerHTML = [
-      [L("Kullanıcı", "Users"), ov.users], [L("Bekleyen yatırma", "Pending deposits"), ov.pendingDeposits], [L("Bekleyen çekim", "Pending withdrawals"), ov.pendingWithdrawals],
-      [L("Aktif stake", "Active stakes"), ov.activeStakes], [L("24s işlem", "24h trades"), ov.trades24h],
-    ].map(([l, v]) => `<div class="panel stat"><span>${l}</span><b>${fmt(v, 0)}</b></div>`).join("");
-
-    const statusTag = (s) => ({ pending: `<span class="tag warn">${L("Bekliyor", "Pending")}</span>`, approved: `<span class="tag ok">${L("Onaylandı", "Approved")}</span>`, sent: `<span class="tag ok">${L("Gönderildi", "Sent")}</span>`, rejected: `<span class="tag bad">${L("Reddedildi", "Rejected")}</span>` })[s];
-    const m = ov.money, n = (v) => +v;
-    S.adminMoney = m;
-    const moneyRow = (label, key, cls = "") => `<tr><td>${label}</td><td class="r num ${cls}">${fmtAmt(m[key].USDT)}</td><td class="r num ${cls}">${fmtAmt(m[key].TOKEN)}</td></tr>`;
-    const held = { USDT: n(m.depositsApproved.USDT) - n(m.withdrawalsSent.USDT), TOKEN: n(m.depositsApproved.TOKEN) - n(m.withdrawalsSent.TOKEN) };
-    $("#money").innerHTML = `<div class="table-wrap"><table><thead><tr><th></th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
-      ${moneyRow(L("Onaylanan yatırmalar (giren)", "Approved deposits (in)"), "depositsApproved", "up")}
-      ${moneyRow(L("Gönderilen çekimler (çıkan)", "Sent withdrawals (out)"), "withdrawalsSent", "down")}
-      <tr class="total"><td><b>${L("Yatırma adresinizde olması gereken", "Should be in your deposit address")}</b></td><td class="r num"><b>${fmtAmt(held.USDT)}</b></td><td class="r num"><b>${fmtAmt(held.TOKEN)}</b></td></tr>
-      ${moneyRow(L("Kullanıcıların sitedeki bakiyesi (borcunuz)", "Users' balances on the site (owed)"), "userHoldings")}
-      ${moneyRow(L("Bekleyen yatırmalar", "Pending deposits"), "depositsPending")}
-      ${moneyRow(L("Bekleyen çekimler", "Pending withdrawals"), "withdrawalsPending")}
-      </tbody></table></div>
-      <p class="note pad">${L("Yatırma adresinizdeki gerçek bakiye en az “kullanıcıların sitedeki bakiyesi” kadar olmalı; değilse çekimleri karşılayamazsınız.", "The real balance in your deposit address must be at least the users' balances on the site, or you can't cover withdrawals.")}${S.config.demoMode ? L(" Demo modunda “Test USDT al” ile eklenen bakiye girişlere sayılmaz.", " In demo mode, test USDT added with the faucet doesn't count as a deposit.") : ""}</p>`;
-
-    $("#deps").innerHTML = req.deposits.length
-      ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("İşlem hash'i", "Tx hash")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
-        ${req.deposits.map((d) => `<tr><td>${fmtDate(d.created_at)}</td><td>${esc(d.email)}</td><td>${esc(assetName(d.asset))}</td><td class="r num">${fmtAmt(d.amount)}</td>
-          <td><span class="mono-cut" title="${esc(d.tx_hash)}">${esc(d.tx_hash)}</span></td><td>${statusTag(d.status)}</td>
-          <td class="r">${d.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla", "Approve")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>` : ""}</td></tr>`).join("")}
-        </tbody></table></div><p class="note pad">${L("Onaylamadan önce işlemi ağın blokzincir gezgininde kontrol edin: alıcı adres sizin yatırma adresiniz mi, miktar doğru mu, işlem onaylanmış mı.", "Before approving, check the transaction in the network's block explorer: is the recipient your deposit address, is the amount right, is it confirmed.")}</p>`
-      : `<div class="empty">${L("Yatırma talebi yok.", "No deposit requests.")}</div>`;
-    $("#wds").innerHTML = req.withdrawals.length
-      ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("Adres", "Address")}</th><th>${L("Durum", "Status")}</th><th>${L("Gönderim hash'i", "Payout hash")}</th><th></th></tr></thead><tbody>
-        ${req.withdrawals.map((w) => `<tr><td>${fmtDate(w.created_at)}</td><td>${esc(w.email)}</td><td>${esc(assetName(w.asset))}</td><td class="r num">${fmtAmt(w.amount)}</td>
-          <td><span class="mono-cut" title="${esc(w.address)}">${esc(w.address)}</span></td><td>${statusTag(w.status)}</td>
-          <td>${w.status === "pending" ? `<input class="cell wide" data-txh="${w.id}" placeholder="${L("İşlem kodu (gönderdikten sonra)", "Transaction ID (after sending)")}" aria-label="${L("Gönderim hash'i", "Payout hash")}">` : `<span class="mono-cut">${esc(w.tx_hash ?? "")}</span>`}</td>
-          <td class="r">${w.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-wd="${w.id}" data-ok="1">${L("Gönderildi", "Sent")}</button><button class="btn ghost sm" data-wd="${w.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>` : ""}</td></tr>`).join("")}
-        </tbody></table></div>`
-      : `<div class="empty">${L("Çekim talebi yok.", "No withdrawal requests.")}</div>`;
-
-    const a = ov.accounts;
-    $("#pool").innerHTML = `
-      <div class="rows"><div><span>${L("Havuzdaki ödül", "Rewards in pool")}</span><span class="num">${fmtAmt(a.rewardPool.TOKEN.available)} ${esc(sym())}</span></div>
-        <div><span>${L("Kullanıcıların stake ettiği", "Staked by users")}</span><span class="num">${fmtAmt(a.stakingCustody.TOKEN.available)} ${esc(sym())}</span></div>
-        <div><span>${L("Sizin bakiyeniz", "Your balance")}</span><span class="num">${fmtAmt(S.balances?.TOKEN.available ?? 0)} ${esc(sym())}</span></div></div>
-      <div class="inline-form"><label class="field"><span>${L("Miktar", "Amount")} (${esc(sym())})</span><div class="input"><input id="poolAmt" inputmode="decimal"></div></label>
-        <button class="btn" id="poolFund">${L("Havuza ekle", "Add to pool")}</button><button class="btn ghost" id="poolTake">${L("Havuzdan çek", "Withdraw from pool")}</button></div>
-      <p class="note">${L("Havuzdan yalnızca ödül bakiyesi çekilebilir; kullanıcıların stake ettiği tokenler ayrı hesapta tutulur.", "Only the reward balance can be withdrawn; users' staked tokens sit in a separate account.")}</p>`;
-    $("#accounts").innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Hesap", "Account")}</th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
-      <tr><td>${L("İşlem ve çekim ücretleri", "Trading and withdrawal fees")}</td><td class="r num">${fmtAmt(a.fees.USDT.available)}</td><td class="r num">${fmtAmt(a.fees.TOKEN.available)}</td></tr>
-      <tr><td>${L("Ödül havuzu", "Reward pool")}</td><td class="r num">${fmtAmt(a.rewardPool.USDT.available)}</td><td class="r num">${fmtAmt(a.rewardPool.TOKEN.available)}</td></tr>
-      <tr><td>${L("Stake emaneti", "Staking custody")}</td><td class="r num">${fmtAmt(a.stakingCustody.USDT.available)}</td><td class="r num">${fmtAmt(a.stakingCustody.TOKEN.available)}</td></tr>
-      </tbody></table></div>`;
-
-    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Ad", "Name")}</th><th>${L("Günlük %", "Daily %")}</th><th>${L("Kilit (gün)", "Lock (days)")}</th><th>${L("Cayma bedeli %", "Early-exit fee %")}</th><th>${L("En az", "Minimum")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
-      ${plans.map((p) => `<tr data-plan-row="${p.id}"><td><input class="cell" name="name" value="${esc(p.name)}"></td>
-        <td><input class="cell" name="dailyPct" value="${p.dailyPct}" inputmode="decimal"></td><td><input class="cell" name="lockDays" value="${p.lockDays}" inputmode="numeric"></td>
-        <td><input class="cell" name="earlyPenaltyPct" value="${p.earlyPenaltyPct}" inputmode="decimal"></td><td><input class="cell" name="minAmount" value="${esc(p.minAmount)}" inputmode="decimal"></td>
-        <td>${p.active ? `<span class="tag ok">${L("Açık", "Open")}</span>` : `<span class="tag">${L("Kapalı", "Closed")}</span>`}</td>
-        <td class="r"><div class="actions"><button class="btn ghost sm" data-save="${p.id}">${L("Kaydet", "Save")}</button><button class="btn ghost sm" data-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? L("Kapat", "Close") : L("Aç", "Open")}</button></div></td></tr>`).join("")}
-      <tr data-plan-row="new"><td><input class="cell" name="name" placeholder="${L("Yeni plan", "New plan")}"></td><td><input class="cell" name="dailyPct" placeholder="1" inputmode="decimal"></td>
-        <td><input class="cell" name="lockDays" placeholder="60" inputmode="numeric"></td><td><input class="cell" name="earlyPenaltyPct" placeholder="10" inputmode="decimal"></td>
-        <td><input class="cell" name="minAmount" placeholder="100" inputmode="decimal"></td><td></td><td class="r"><button class="btn sm" data-save="new">${L("Plan ekle", "Add plan")}</button></td></tr>
-      </tbody></table></div>`;
-
-    $("#users").innerHTML = `<div class="table-wrap"><table><thead><tr><th>#</th><th>${L("Ad", "Name")}</th><th>${L("E-posta", "Email")}</th><th>${L("Rol", "Role")}</th><th>${L("Kayıt", "Joined")}</th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
-      ${users.map((u) => `<tr><td class="num">${u.id}</td><td>${esc(I18N.tx(u.name))}</td><td>${esc(u.email)}</td><td>${u.role === "admin" ? `<span class="tag">${L("Yönetici", "Admin")}</span>` : L("Üye", "Member")}</td>
-        <td>${fmtDate(u.created_at)}</td><td class="r num">${fmtAmt(+u.balances.USDT.available + +u.balances.USDT.locked)}</td><td class="r num">${fmtAmt(+u.balances.TOKEN.available + +u.balances.TOKEN.locked)}</td></tr>`).join("")}
-      </tbody></table></div>`;
-    bind();
+    D.auto = await api("GET", "/api/admin/deposit-status").catch(() => null);
+    if (!live()) return false;
+    Object.assign(D, { ov, req, plans, users });
+    const ok = Object.values(ov.audit).every((a) => a.ok);
+    $("#auditTag").innerHTML = ok ? `<span class="tag ok">${L("Defter tutarlı", "Ledger balanced")}</span>` : `<span class="tag bad">${L("Defter tutarsız, kontrol edin", "Ledger mismatch, check it")}</span>`;
+    const todo = ov.pendingDeposits + ov.pendingWithdrawals;
+    $('[data-count="todo"]').textContent = todo ? String(todo) : "";
+    return true;
   }
 
-  function bind() {
-    $$("[data-dep]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
+  // Formda yazılmış bir şey varsa otomatik yenileme ekranı yeniden çizmez
+  const typing = () => $$("#admBody input").some((i) => i.value.trim() !== "" && i.dataset.keep !== "1") || app.contains(document.activeElement) && document.activeElement.matches("input");
+
+  function render() {
+    if (!D.ov) return;
+    ({ todo: renderTodo, users: renderUsers, money: renderMoney, settings: renderSettings })[tab]();
+  }
+
+  // ---------------------------------------------------------------- Bekleyenler
+  function renderTodo() {
+    const deps = D.req.deposits.filter((d) => d.status === "pending");
+    const wds = D.req.withdrawals.filter((w) => w.status === "pending");
+    const done = [...D.req.deposits.map((d) => ({ ...d, kind: "dep" })), ...D.req.withdrawals.map((w) => ({ ...w, kind: "wd" }))]
+      .filter((r) => r.status !== "pending").sort((a, b) => b.created_at - a.created_at).slice(0, 20);
+    const statusTxt = (s) => ({ approved: [L("Onaylandı", "Approved"), "ok"], sent: [L("Gönderildi", "Sent"), "ok"], rejected: [L("Reddedildi", "Rejected"), "bad"] })[s];
+
+    body().innerHTML = `
+      ${!deps.length && !wds.length ? `<div class="empty"><b>${L("Bekleyen işlem yok.", "Nothing waiting.")}</b>${L("Yeni yatırma ve çekim talepleri burada görünür.", "New deposit and withdrawal requests show up here.")}</div>` : ""}
+      ${wds.length ? `<section class="adm-sec"><h2>${L("Çekim talepleri", "Withdrawals")} <span class="tag warn">${wds.length}</span></h2>
+        <p class="note">${L("Tutarı kullanıcının adresine kendi cüzdanınızdan gönderin, işlem kodunu yapıştırıp “Gönderildi”ye basın. Reddederseniz tutar kullanıcının bakiyesine geri döner.", "Send the amount from your wallet to the user's address, paste the transaction ID and press “Sent”. Rejecting returns the amount to the user's balance.")}</p>
+        ${wds.map((w) => `<div class="adm-item">
+          <div class="adm-what"><b class="num">${fmtAmt(w.amount)} ${esc(assetName(w.asset))}</b><span>${esc(w.email)} · ${fmtDate(w.created_at)}</span></div>
+          <div class="adm-addr"><span>${L("Gönderilecek adres", "Send to")}</span><code>${esc(w.address)}</code><button class="btn ghost sm" data-copy="${esc(w.address)}">${L("Kopyala", "Copy")}</button></div>
+          <div class="adm-act"><input class="cell" data-txh="${w.id}" placeholder="${L("İşlem kodu", "Transaction ID")}" aria-label="${L("İşlem kodu", "Transaction ID")}">
+            <button class="btn buy sm" data-wd="${w.id}" data-ok="1">${L("Gönderildi", "Sent")}</button><button class="btn ghost sm" data-wd="${w.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>
+        </div>`).join("")}</section>` : ""}
+      ${deps.length ? `<section class="adm-sec"><h2>${L("Yatırma talepleri", "Deposits")} <span class="tag warn">${deps.length}</span></h2>
+        <p class="note">${L("Onaylamadan önce işlem kodunu blokzincir gezgininde açın: para sizin adresinize gelmiş ve miktar aynı olmalı.", "Before approving, open the transaction ID in a block explorer: the money must have reached your address and the amount must match.")}</p>
+        ${deps.map((d) => `<div class="adm-item">
+          <div class="adm-what"><b class="num">${fmtAmt(d.amount)} ${esc(assetName(d.asset))}</b><span>${esc(d.email)} · ${fmtDate(d.created_at)}</span></div>
+          <div class="adm-addr"><span>${L("İşlem kodu", "Transaction ID")}</span><code>${esc(d.tx_hash)}</code><button class="btn ghost sm" data-copy="${esc(d.tx_hash)}">${L("Kopyala", "Copy")}</button></div>
+          <div class="adm-act"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla", "Approve")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>
+        </div>`).join("")}</section>` : ""}
+      ${D.auto?.enabled ? `<p class="note pad">${L("Solana'dan gelen USDT yatırmaları burada beklemez; birkaç saniye içinde bakiyeye kendiliğinden geçer.", "USDT deposits on Solana don't wait here; they're credited automatically within seconds.")}</p>` : ""}
+      ${done.length ? `<details class="adm-more"><summary>${L("Son işlenenler", "Recently handled")}</summary><div class="table-wrap"><table><tbody>
+        ${done.map((r) => { const [t, c] = statusTxt(r.status); return `<tr><td>${fmtDate(r.created_at)}</td><td>${r.kind === "dep" ? L("Yatırma", "Deposit") : L("Çekim", "Withdrawal")}</td><td>${esc(r.email)}</td>
+          <td class="r num">${fmtAmt(r.amount)} ${esc(assetName(r.asset))}</td><td><span class="tag ${c}">${t}</span>${r.note ? ` <span class="note">${esc(I18N.tx(r.note))}</span>` : ""}</td></tr>`; }).join("")}
+        </tbody></table></div></details>` : ""}`;
+
+    $$("[data-copy]", body()).forEach((b) => (b.onclick = async () => { await navigator.clipboard?.writeText(b.dataset.copy).catch(() => {}); toast(L("Kopyalandı.", "Copied.")); }));
+    $$("[data-dep]", body()).forEach((b) => (b.onclick = () => busy(b, async () => {
       await api("POST", `/api/admin/deposits/${b.dataset.dep}`, { approve: b.dataset.ok === "1" });
       toast(b.dataset.ok === "1" ? L("Yatırma onaylandı, bakiye eklendi.", "Deposit approved, balance credited.") : L("Yatırma reddedildi.", "Deposit rejected."));
-      await load();
+      if (await load()) render();
     })));
-    $$("[data-wd]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
+    $$("[data-wd]", body()).forEach((b) => (b.onclick = () => busy(b, async () => {
       const approve = b.dataset.ok === "1";
-      const txHash = $(`[data-txh="${b.dataset.wd}"]`).value.trim();
-      await api("POST", `/api/admin/withdrawals/${b.dataset.wd}`, { approve, txHash });
+      await api("POST", `/api/admin/withdrawals/${b.dataset.wd}`, { approve, txHash: $(`[data-txh="${b.dataset.wd}"]`).value.trim() });
       toast(approve ? L("Çekim gönderildi olarak işaretlendi.", "Withdrawal marked as sent.") : L("Çekim reddedildi, tutar kullanıcıya iade edildi.", "Withdrawal rejected; the amount was refunded."));
-      await load();
-    })));
-    $("#poolFund").onclick = () => busy($("#poolFund"), async () => {
-      await api("POST", "/api/admin/rewards/fund", { amount: toApi($("#poolAmt").value) });
-      toast(L("Ödül havuzuna eklendi.", "Added to the reward pool."));
-      await refreshBalances();
-      await load();
-    });
-    $("#poolTake").onclick = () => busy($("#poolTake"), async () => {
-      await api("POST", "/api/admin/rewards/withdraw", { amount: toApi($("#poolAmt").value) });
-      toast(L("Ödül havuzundan çekildi.", "Withdrawn from the reward pool."));
-      await refreshBalances();
-      await load();
-    });
-    const rowData = (row) => Object.fromEntries($$("input", row).map((i) => [i.name, i.value.trim().replace(",", ".")]));
-    $$("[data-save]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
-      const id = b.dataset.save;
-      const body = rowData($(`[data-plan-row="${id}"]`));
-      if (id === "new") await api("POST", "/api/admin/plans", body);
-      else await api("PATCH", `/api/admin/plans/${id}`, body);
-      toast(id === "new" ? L("Plan eklendi.", "Plan added.") : L("Plan kaydedildi.", "Plan saved."));
-      await load();
-    })));
-    $$("[data-toggle]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
-      await api("PATCH", `/api/admin/plans/${b.dataset.toggle}`, { active: b.dataset.active !== "1" });
-      await load();
+      if (await load()) render();
     })));
   }
 
-  // Zincirdeki likidite kasası: Solana programından canlı okunur. Bu USDT'ye yönetici dahil kimse dokunamaz.
+  // ---------------------------------------------------------------- Üyeler ve stake
+  function renderUsers() {
+    const st = D.ov.staking;
+    const members = D.users.filter((u) => u.role !== "admin");
+    const q = D.q.toLocaleLowerCase(I18N.locale);
+    const list = members
+      .filter((u) => !q || `${u.name} ${u.email}`.toLocaleLowerCase(I18N.locale).includes(q))
+      .sort((a, b) => +(b.staking?.staked ?? 0) - +(a.staking?.staked ?? 0) || b.id - a.id);
+    const stakers = members.filter((u) => u.staking).length;
+    const days = st.poolDays;
+    const total = (b) => +b.available + +b.locked;
+
+    body().innerHTML = `
+      <div class="adm-bigs">
+        ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, L(`${stakers} üye stake ediyor`, `${stakers} members staking`))}
+        ${big(L("Her gün ödenen ödül", "Paid out per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle", "With today's stakes"))}
+        ${big(L("Ödül deposu", "Reward reserve"), days === null ? `${fmtAmt(st.pool)} <small>${esc(T)}</small>` : daysTxt(days),
+          days === null ? L("Stake yok", "No stakes") : L(`${fmtAmt(st.pool)} ${esc(T)} kaldı`, `${fmtAmt(st.pool)} ${esc(T)} left`), days !== null && days < 30 ? "warn" : "")}
+      </div>
+      <div class="adm-tools"><label class="field"><div class="input"><input id="admQ" data-keep="1" placeholder="${L("Ad veya e-posta ara", "Search name or email")}" value="${esc(D.q)}" aria-label="${L("Üye ara", "Search members")}"></div></label>
+        <span class="note">${L(`${members.length} üye`, `${members.length} members`)}</span></div>
+      ${list.length ? `<div class="table-wrap"><table class="adm-users"><thead><tr>
+          <th>${L("Üye", "Member")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th><th class="r">${L("Birikmiş ödül", "Unclaimed")}</th><th class="r">${L("Çektiği ödül", "Claimed")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th></tr></thead><tbody>
+        ${list.map((u) => { const s = u.staking; const open = D.open.has(u.id); return `
+          <tr class="adm-user${s ? " has" : ""}" ${s ? `data-user="${u.id}" tabindex="0" aria-expanded="${open}"` : ""}>
+            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)}</small></td>
+            <td class="r num">${s ? `${fmtAmt(s.staked)}` : `<span class="dim">—</span>`}</td>
+            <td class="r num up">${s ? `+${fmtAmt(s.dailyReward)}` : ""}</td>
+            <td class="r num">${s ? fmtAmt(s.pendingReward) : ""}</td>
+            <td class="r num">${s ? fmtAmt(s.claimed) : ""}</td>
+            <td class="r num">${fmtAmt(total(u.balances.USDT))}</td>
+            <td class="r num">${fmtAmt(total(u.balances.TOKEN))}</td></tr>
+          ${open ? `<tr class="adm-detail"><td colspan="7" data-stakes="${u.id}"><span class="note">${L("Yükleniyor…", "Loading…")}</span></td></tr>` : ""}`; }).join("")}
+        </tbody></table></div>
+        <p class="note pad">${L(`Stake ve ödüller ${esc(T)} cinsindendir. Stake eden bir üyenin satırına tıklayınca stake'leri tek tek açılır.`, `Stakes and rewards are in ${esc(T)}. Click a staking member's row to see each stake.`)}</p>`
+      : `<div class="empty">${members.length ? L("Aramaya uyan üye yok.", "No members match.") : L("Henüz üye yok.", "No members yet.")}</div>`}`;
+
+    const q$ = $("#admQ");
+    q$.oninput = () => { D.q = q$.value; const pos = q$.selectionStart; renderUsers(); const n = $("#admQ"); n.focus(); n.setSelectionRange(pos, pos); };
+    $$("[data-user]", body()).forEach((r) => {
+      const toggle = () => { const id = +r.dataset.user; D.open.has(id) ? D.open.delete(id) : D.open.add(id); renderUsers(); };
+      r.onclick = toggle;
+      r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+    });
+    for (const id of D.open) loadStakes(id);
+  }
+
+  async function loadStakes(id) {
+    const rows = await api("GET", `/api/admin/users/${id}/stakes`).catch(() => null);
+    const cell = $(`[data-stakes="${id}"]`);
+    if (!cell || !live()) return;
+    if (!rows) return (cell.innerHTML = `<span class="note">${L("Stake'ler yüklenemedi.", "Couldn't load stakes.")}</span>`);
+    const now = Date.now() / 1000;
+    cell.innerHTML = `<table class="adm-stakes"><thead><tr><th>${L("Plan", "Plan")}</th><th>${L("Başlangıç", "Started")}</th><th>${L("Vade", "Unlocks")}</th><th class="r">${L("Miktar", "Amount")}</th><th class="r">${L("Günlük", "Daily")}</th><th class="r">${L("Birikmiş", "Unclaimed")}</th><th class="r">${L("Çekilen", "Claimed")}</th></tr></thead><tbody>
+      ${rows.map((s) => `<tr class="${s.status === "active" ? "" : "dim"}"><td>${esc(s.plan)} <span class="note">${pct(s.dailyPct, 2)}/${L("gün", "day")}</span></td><td>${fmtDay(s.startedAt)}</td>
+        <td>${s.status !== "active" ? L("Bitti", "Ended") : s.unlockAt <= now ? `<span class="tag ok">${L("Vade doldu", "Matured")}</span>` : fmtDay(s.unlockAt)}</td>
+        <td class="r num">${fmtAmt(s.amount)}</td><td class="r num up">${s.status === "active" ? `+${fmtAmt(s.dailyReward)}` : ""}</td><td class="r num">${s.status === "active" ? fmtAmt(s.pendingReward) : ""}</td><td class="r num">${fmtAmt(s.claimed)}</td></tr>`).join("")}
+      </tbody></table>`;
+  }
+
+  // ---------------------------------------------------------------- Para
+  function renderMoney() {
+    const m = D.ov.money, a = D.ov.accounts, n = (v) => +v;
+    const owed = n(m.userHoldings.USDT);
+    const held = n(m.depositsApproved.USDT) - n(m.withdrawalsSent.USDT);
+    const auto = D.auto?.enabled ? D.auto : null;
+    const have = auto ? n(auto.treasuryUsdt) : null;
+    const short = have !== null && have + 1e-9 < owed;
+    const row = (label, key) => `<tr><td>${label}</td><td class="r num">${fmtAmt(m[key].USDT)}</td><td class="r num">${fmtAmt(m[key].TOKEN)}</td></tr>`;
+
+    body().innerHTML = `
+      <div class="adm-bigs">
+        ${big(L("Üyelere borcunuz", "Owed to members"), `${fmtAmt(owed)} <small>USDT</small>`, L("Üyelerin sitedeki USDT bakiyelerinin toplamı", "Total of members' USDT balances on the site"))}
+        ${have !== null
+          ? big(L("Ana cüzdanınızda", "In your treasury"), `${fmtAmt(have)} <small>USDT</small>`, short ? L(`Borcunuzdan ${fmtAmt(owed - have)} USDT eksik`, `${fmtAmt(owed - have)} USDT short of what you owe`) : L("Borcunuzu karşılıyor", "Covers what you owe"), short ? "bad" : "good")
+          : big(L("Cüzdanınızda olmalı", "Should be in your wallet"), `${fmtAmt(held)} <small>USDT</small>`, L("Onaylanan yatırmalar eksi gönderilen çekimler", "Approved deposits minus sent withdrawals"))}
+        ${big(L("Ücret geliri", "Fee income"), `${fmtAmt(a.fees.USDT.available)} <small>USDT</small>`, L(`ve ${fmtAmt(a.fees.TOKEN.available)} ${esc(T)} · sitedeki alım-satım ve çekim ücretleri`, `and ${fmtAmt(a.fees.TOKEN.available)} ${esc(T)} · trading and withdrawal fees on the site`), "good")}
+      </div>
+      ${auto ? `<div class="adm-line"><span>${L("Otomatik yatırma", "Automatic deposits")}</span>
+          ${auto.lastError ? `<span class="tag bad">${L("Hata", "Error")}</span>` : `<span class="tag ok">${L("Çalışıyor", "Running")}</span>`}
+          <span class="note">${L(`Ücret cüzdanı ${fmt(auto.feePayerSol, 4)} SOL`, `Fee wallet ${fmt(auto.feePayerSol, 4)} SOL`)}${auto.feePayerSol < 0.01 ? ` · <b class="down">${L("SOL gönderin", "send SOL")}</b> ${addr(auto.feePayer)}` : ""}</span></div>
+        ${auto.lastError ? `<p class="note warn pad">${L("Son hata:", "Last error:")} ${esc(auto.lastError)}</p>` : ""}` : ""}
+      ${S.config.chain ? `<div class="adm-line" id="admChain"><span>${L("Solana programı", "Solana program")}</span><span class="note">${L("Yükleniyor…", "Loading…")}</span></div>` : ""}
+      <details class="adm-more"><summary>${L("Ayrıntılı döküm", "Full breakdown")}</summary>
+        <div class="table-wrap"><table><thead><tr><th></th><th class="r">USDT</th><th class="r">${esc(T)}</th></tr></thead><tbody>
+          ${row(L("Onaylanan yatırmalar (giren)", "Approved deposits (in)"), "depositsApproved")}
+          ${row(L("Gönderilen çekimler (çıkan)", "Sent withdrawals (out)"), "withdrawalsSent")}
+          ${row(L("Üyelerin sitedeki bakiyesi", "Members' balances on the site"), "userHoldings")}
+          ${row(L("Bekleyen yatırmalar", "Pending deposits"), "depositsPending")}
+          ${row(L("Bekleyen çekimler", "Pending withdrawals"), "withdrawalsPending")}
+          <tr><td>${L("Ödül deposu", "Reward reserve")}</td><td class="r num">${fmtAmt(a.rewardPool.USDT.available)}</td><td class="r num">${fmtAmt(a.rewardPool.TOKEN.available)}</td></tr>
+          <tr><td>${L("Stake emaneti (üyelerin stake ettiği)", "Staking custody (members' stakes)")}</td><td class="r num">${fmtAmt(a.stakingCustody.USDT.available)}</td><td class="r num">${fmtAmt(a.stakingCustody.TOKEN.available)}</td></tr>
+        </tbody></table></div>
+        ${auto ? `<div class="rows pad"><div><span>${L("Ana cüzdan", "Treasury")}</span>${addr(auto.treasury)}</div><div><span>${L("Ücret cüzdanı", "Fee wallet")}</span>${addr(auto.feePayer)}</div>
+          <div><span>${L("Otomatik aktarımlar", "Automatic transfers")}</span><span>${L(`${auto.confirmed} tamam, ${auto.pending} onay bekliyor`, `${auto.confirmed} done, ${auto.pending} confirming`)}</span></div></div>` : ""}
+      </details>`;
+    if (S.config.chain) loadChain();
+  }
+
   async function loadChain() {
-    const box = $("#chainPool");
-    if (!box) return;
-    const body = $(".panel-b", box);
     try {
       const M = await loadChainLib();
       const client = (S.chainClient ??= M.createClient(S.config.chain));
       const s = await client.state();
       const fees = await client.tokenBalance(s.feeRecipient);
-      if (!live()) return;
-      const U = (u) => M.fromUnits(u), short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-      const link = (a) => `<a href="${explorerUrl("address", a)}" target="_blank" rel="noopener">${short(a)}</a>`;
-      $("#chainPoolTag").innerHTML = s.paused ? `<span class="tag bad">${L("Alım durduruldu", "Buying paused")}</span>` : `<span class="tag ok">${L("Alım açık", "Buying open")}</span>`;
-      const f = s.founder;
-      body.innerHTML = `<div class="pool-grid">
-          <div class="pool-main"><span>${L("Kasadaki USDT", "USDT in the vault")}</span><b>${fmt(U(s.reserve), 2, 2)}</b><small>${L("Kullanıcıların alımlarla yatırdığı USDT. Yalnızca satış yapan kullanıcılara ödenir.", "USDT paid in by buyers. It's only paid out to users who sell.")}</small></div>
-          <div class="rows">
-            <div><span>${L(`${esc(sym())} fiyatı`, `${esc(sym())} price`)}</span><span class="num">${fmtPrice(s.price)} USDT</span></div>
-            <div><span>${L("Dolaşımdaki arz", "Circulating supply")}</span><span class="num">${fmtAmt(U(s.supply))} ${esc(sym())}</span></div>
-            <div><span>${L("Stake edilen", "Staked")}</span><span class="num">${fmtAmt(U(s.totalStaked))} ${esc(sym())}</span></div>
-            <div><span>${L(`Ücret hesabındaki USDT (ücret ${pct(s.feeBps / 100, 2)})`, `USDT in the fee account (fee ${pct(s.feeBps / 100, 2)})`)}</span><span class="num up">${fmtAmt(U(fees))} USDT</span></div>
-            ${f ? `<div><span>${L("Kurucu payı", "Founder allocation")}</span><span>${f.released ? L("Serbest bırakıldı", "Released") : L(`${fmtAmt(U(f.amount))} ${esc(sym())} kilitli, ${fmtDay(f.unlockTs)} tarihinde ${fmtAmt(U(f.total))} ${esc(sym())} basılır`, `${fmtAmt(U(f.amount))} ${esc(sym())} locked; ${fmtAmt(U(f.total))} ${esc(sym())} minted on ${fmtDay(f.unlockTs)}`)}</span></div>` : ""}
-          </div></div>
-        <p class="note">${L(`Kasa hesabı ${link(s.reserveVault)}, ücret hesabı ${link(s.feeRecipient)}, program ${link(s.programId)}. Kasadaki USDT'yi siz dahil kimse çekemez; sizin geliriniz yalnızca ücret hesabına gelen USDT'dir. Ücret hesabı aynı zamanda ana cüzdanınızsa bakiyesi diğer USDT'nizi de içerir; geliri ayrı izlemek için ana ağda ücretlere ayrı bir hesap verin.`, `Vault ${link(s.reserveVault)}, fee account ${link(s.feeRecipient)}, program ${link(s.programId)}. Nobody, you included, can withdraw the vault's USDT; your income is the USDT arriving in the fee account. If the fee account is also your main wallet, its balance includes your other USDT; give fees their own account on mainnet to track income separately.`)}</p>`;
+      const el = $("#admChain");
+      if (!el || !live()) return;
+      const U = (u) => M.fromUnits(u);
+      el.innerHTML = `<span>${L("Solana programı", "Solana program")}</span>${s.paused ? `<span class="tag bad">${L("Alım durduruldu", "Buying paused")}</span>` : `<span class="tag ok">${L("Alım açık", "Buying open")}</span>`}
+        <span class="note">${L(`Kasada ${fmtAmt(U(s.reserve))} USDT · fiyat ${fmtPrice(s.price)} · ücret hesabınızda ${fmtAmt(U(fees))} USDT`, `${fmtAmt(U(s.reserve))} USDT in the vault · price ${fmtPrice(s.price)} · ${fmtAmt(U(fees))} USDT in your fee account`)}</span>`;
+      el.title = L("Kasadaki USDT yalnızca satış yapan kullanıcılara ödenir; siz dahil kimse çekemez.", "Vault USDT is only paid to users who sell; nobody, you included, can withdraw it.");
     } catch (e) {
-      if (live()) body.innerHTML = `<div class="empty">${L("Solana ağına ulaşılamadı:", "Can't reach the Solana network:")} ${esc(e.message)}</div>`;
+      const el = $("#admChain");
+      if (el && live()) el.innerHTML = `<span>${L("Solana programı", "Solana program")}</span><span class="note">${L("Ağa ulaşılamadı:", "Can't reach the network:")} ${esc(e.message)}</span>`;
     }
   }
 
-  // Otomatik Solana yatırma: ana cüzdan bakiyesi, ücret cüzdanının SOL'u, son tarama
-  async function loadAutoDep() {
-    const box = $("#autoDep");
-    let d;
-    try {
-      d = await api("GET", "/api/admin/deposit-status");
-    } catch (e) {
-      if (live()) { box.hidden = false; box.innerHTML = `<div class="panel-h"><h2>${L("Otomatik yatırma (Solana)", "Automatic deposits (Solana)")}</h2></div><div class="empty">${esc(e.message)}</div>`; }
-      return;
-    }
-    if (!live() || !d.enabled) return;
-    box.hidden = false;
-    const ago = d.lastScanAt ? Math.max(0, Math.round(Date.now() / 1000 - d.lastScanAt)) : null;
-    const owed = +(S.adminMoney?.userHoldings.USDT ?? 0);
-    const lowSol = d.feePayerSol < 0.01;
-    const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-    const link = (a) => (S.config.chain ? `<a href="${explorerUrl("address", a)}" target="_blank" rel="noopener">${short(a)}</a>` : `<span class="mono-cut">${esc(a)}</span>`);
-    box.innerHTML = `<div class="panel-h"><h2>${L("Otomatik yatırma (Solana)", "Automatic deposits (Solana)")}</h2>
-        ${d.lastError ? `<span class="tag bad">${L("Hata", "Error")}</span>` : `<span class="tag ok">${L("Çalışıyor", "Running")}</span>`}</div>
-      <div class="panel-b"><div class="pool-grid">
-        <div class="pool-main"><span>${L("Ana cüzdandaki USDT", "USDT in the treasury")}</span><b>${fmt(+d.treasuryUsdt, 2, 2)}</b>
-          <small>${+d.treasuryUsdt + 1e-9 < owed ? L(`Kullanıcıların sitedeki bakiyesinden (${fmtAmt(owed)} USDT) az. Çekimleri karşılamak için eksik var.`, `Less than users' balances on the site (${fmtAmt(owed)} USDT). You're short for withdrawals.`) : L(`Kullanıcıların sitedeki bakiyesi: ${fmtAmt(owed)} USDT.`, `Users' balances on the site: ${fmtAmt(owed)} USDT.`)}</small></div>
-        <div class="rows">
-          <div><span>${L("Ana cüzdan", "Treasury")}</span>${link(d.treasury)}</div>
-          <div><span>${L("Ücret cüzdanı (SOL)", "Fee wallet (SOL)")}</span><span>${link(d.feePayer)} <span class="num ${lowSol ? "down" : ""}">${fmt(d.feePayerSol, 4)} SOL</span></span></div>
-          <div><span>${L("Son tarama", "Last scan")}</span><span>${ago === null ? L("Henüz yok", "Not yet") : L(`${ago} sn önce`, `${ago}s ago`)}</span></div>
-          <div><span>${L("Aktarımlar", "Transfers")}</span><span>${L(`${d.confirmed} tamam, ${d.pending} onay bekliyor, ${d.failed} yeniden denendi`, `${d.confirmed} done, ${d.pending} confirming, ${d.failed} retried`)}</span></div>
-          <div><span>${L("En az yatırma", "Minimum deposit")}</span><span class="num">${fmtAmt(d.minUsdt)} USDT</span></div>
-        </div></div>
-        ${lowSol ? `<p class="note warn">${L("Ücret cüzdanında SOL azaldı. Aktarımların işlem ücretini bu cüzdan öder; yukarıdaki adrese biraz SOL gönderin, yoksa yatırmalar bakiyeye geçmez.", "The fee wallet is low on SOL. It pays the network fee for transfers; send some SOL to the address above or deposits won't be credited.")}</p>` : ""}
-        ${d.lastError ? `<p class="note warn">${L("Son hata:", "Last error:")} ${esc(d.lastError)}</p>` : ""}
-        <p class="note">${L("Her kullanıcının kendi yatırma adresi var. Gelen USDT birkaç saniye içinde ana cüzdana aktarılır ve aktarım onaylanınca kullanıcının bakiyesine kendiliğinden yazılır; bu yatırmalar aşağıdaki listede “Onaylandı” olarak görünür.", "Every user has their own deposit address. Incoming USDT moves to the treasury within seconds and is credited to the user automatically once confirmed; these deposits show as “Approved” in the list below.")}</p></div>`;
+  // ---------------------------------------------------------------- Ayarlar
+  function renderSettings() {
+    const st = D.ov.staking;
+    const mine = S.balances?.TOKEN.available ?? 0;
+    body().innerHTML = `
+      <section class="adm-sec"><h2>${L("Ödül deposu", "Reward reserve")}</h2>
+        <p class="note">${L(`Üyelerin stake ödülleri bu depodaki ${esc(T)}'den ödenir. Depo biterse üyeler ödül çekemez. Kendi ${esc(T)} bakiyenizden depoya ekleyebilir, fazlasını geri alabilirsiniz. Üyelerin stake ettiği ${esc(T)} ayrı tutulur; ona dokunulmaz.`,
+          `Members' staking rewards are paid from the ${esc(T)} in this reserve. If it runs out, members can't claim rewards. You can top it up from your own ${esc(T)} balance or take the excess back. Members' staked ${esc(T)} is kept separately and never touched.`)}</p>
+        <div class="rows adm-rows">
+          <div><span>${L("Depoda", "In reserve")}</span><span class="num">${fmtAmt(st.pool)} ${esc(T)}</span></div>
+          <div><span>${L("Her gün ödenen", "Paid out per day")}</span><span class="num">${fmtAmt(st.dailyReward)} ${esc(T)}</span></div>
+          <div><span>${L("Yeter", "Lasts")}</span><span class="num ${st.poolDays !== null && st.poolDays < 30 ? "down" : ""}">${st.poolDays === null ? L("stake yok", "no stakes") : daysTxt(st.poolDays)}</span></div>
+          <div><span>${L("Sizin bakiyeniz", "Your balance")}</span><span class="num">${fmtAmt(mine)} ${esc(T)}</span></div>
+        </div>
+        <div class="inline-form"><label class="field"><span>${L("Miktar", "Amount")} (${esc(T)})</span><div class="input"><input id="poolAmt" inputmode="decimal"></div></label>
+          <button class="btn" id="poolFund">${L("Depoya ekle", "Add to reserve")}</button><button class="btn ghost" id="poolTake">${L("Depodan geri al", "Take back")}</button></div>
+      </section>
+      <section class="adm-sec"><h2>${L("Stake planları", "Staking plans")}</h2>
+        <p class="note">${L("Değişiklikler yalnızca yeni stake'lere uygulanır; başlamış stake'ler başladığı koşullarla devam eder.", "Changes apply to new stakes only; running stakes keep the terms they started with.")}</p>
+        <div class="table-wrap"><table><thead><tr><th>${L("Ad", "Name")}</th><th>${L("Günlük %", "Daily %")}</th><th>${L("Kilit (gün)", "Lock (days)")}</th><th>${L("Cayma bedeli %", "Early-exit fee %")}</th><th>${L("En az", "Minimum")}</th><th></th></tr></thead><tbody>
+          ${D.plans.map((p) => `<tr data-plan-row="${p.id}"><td><input class="cell" name="name" data-keep="1" value="${esc(p.name)}"></td>
+            <td><input class="cell" name="dailyPct" data-keep="1" value="${p.dailyPct}" inputmode="decimal"></td><td><input class="cell" name="lockDays" data-keep="1" value="${p.lockDays}" inputmode="numeric"></td>
+            <td><input class="cell" name="earlyPenaltyPct" data-keep="1" value="${p.earlyPenaltyPct}" inputmode="decimal"></td><td><input class="cell" name="minAmount" data-keep="1" value="${esc(p.minAmount)}" inputmode="decimal"></td>
+            <td class="r"><div class="actions">${p.active ? "" : `<span class="tag">${L("Kapalı", "Closed")}</span>`}<button class="btn ghost sm" data-save="${p.id}">${L("Kaydet", "Save")}</button><button class="btn ghost sm" data-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? L("Kapat", "Close") : L("Aç", "Open")}</button></div></td></tr>`).join("")}
+          </tbody></table></div>
+        <details class="adm-more"><summary>${L("Yeni plan ekle", "Add a plan")}</summary>
+          <div class="table-wrap"><table><tbody><tr data-plan-row="new"><td><input class="cell" name="name" placeholder="${L("Plan adı", "Plan name")}"></td><td><input class="cell" name="dailyPct" placeholder="${L("Günlük %", "Daily %")}" inputmode="decimal"></td>
+            <td><input class="cell" name="lockDays" placeholder="${L("Kilit (gün)", "Lock (days)")}" inputmode="numeric"></td><td><input class="cell" name="earlyPenaltyPct" placeholder="${L("Cayma %", "Exit fee %")}" inputmode="decimal"></td>
+            <td><input class="cell" name="minAmount" placeholder="${L("En az", "Minimum")}" inputmode="decimal"></td><td class="r"><button class="btn sm" data-save="new">${L("Plan ekle", "Add plan")}</button></td></tr></tbody></table></div>
+        </details>
+      </section>`;
+
+    const pool = (path, msg) => async () => {
+      await api("POST", path, { amount: toApi($("#poolAmt").value) });
+      toast(msg);
+      await refreshBalances();
+      if (await load()) renderSettings();
+    };
+    $("#poolFund").onclick = () => busy($("#poolFund"), pool("/api/admin/rewards/fund", L("Ödül deposuna eklendi.", "Added to the reward reserve.")));
+    $("#poolTake").onclick = () => busy($("#poolTake"), pool("/api/admin/rewards/withdraw", L("Ödül deposundan geri alındı.", "Taken back from the reward reserve.")));
+    const rowData = (row) => Object.fromEntries($$("input", row).map((i) => [i.name, i.value.trim().replace(",", ".")]));
+    $$("[data-save]", body()).forEach((b) => (b.onclick = () => busy(b, async () => {
+      const id = b.dataset.save;
+      const data = rowData($(`[data-plan-row="${id}"]`));
+      if (id === "new") await api("POST", "/api/admin/plans", data);
+      else await api("PATCH", `/api/admin/plans/${id}`, data);
+      toast(id === "new" ? L("Plan eklendi.", "Plan added.") : L("Plan kaydedildi.", "Plan saved."));
+      if (await load()) renderSettings();
+    })));
+    $$("[data-toggle]", body()).forEach((b) => (b.onclick = () => busy(b, async () => {
+      await api("PATCH", `/api/admin/plans/${b.dataset.toggle}`, { active: b.dataset.active !== "1" });
+      if (await load()) renderSettings();
+    })));
   }
 
-  await load();
-  loadChain();
-  loadAutoDep();
-  every(15000, () => { load().catch(() => {}); loadChain(); loadAutoDep(); });
+  if (await load()) render();
+  // Ayarlar sekmesi yazarken bozulmasın diye kendiliğinden yenilenmez
+  every(15000, async () => {
+    if (!(await load().catch(() => false))) return;
+    if (tab !== "settings" && !typing()) render();
+  });
 }
 
 // ---------------------------------------------------------------- Yönlendirme

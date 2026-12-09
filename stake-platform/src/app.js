@@ -143,6 +143,7 @@ function createApp(ctx) {
   app.get("/api/admin/overview", h(() => admin.overview(ctx)));
   app.get("/api/admin/requests", h(() => admin.pending(ctx)));
   app.get("/api/admin/users", h(() => admin.users(ctx)));
+  app.get("/api/admin/users/:id/stakes", h((req) => admin.userStakes(ctx, Number(req.params.id))));
   app.get("/api/admin/deposit-status", (req, res, next) => {
     if (!solanaDeposits.enabled(ctx)) return res.json({ enabled: false });
     solanaDeposits.status(ctx).then((s) => res.json({ enabled: true, ...s }), next);
