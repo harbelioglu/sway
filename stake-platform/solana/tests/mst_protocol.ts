@@ -1,0 +1,295 @@
+import * as anchor from "@coral-xyz/anchor";
+import { BN, Program } from "@coral-xyz/anchor";
+import { BankrunProvider, startAnchor } from "anchor-bankrun";
+import { Clock, ProgramTestContext } from "solana-bankrun";
+import {
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
+import {
+  ACCOUNT_SIZE,
+  AccountLayout,
+  MINT_SIZE,
+  MintLayout,
+  TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  getAssociatedTokenAddressSync,
+  unpackMint,
+} from "@solana/spl-token";
+import { expect } from "chai";
+import { MstProtocol } from "../target/types/mst_protocol";
+import IDL from "../target/idl/mst_protocol.json";
+
+const DAY = 86_400;
+const U = 1_000_000; // 6 ondalık
+const units = (x: number) => new BN(Math.round(x * U));
+const num = (b: bigint | BN | number) => Number(b.toString()) / U;
+
+describe("MST protokolü", () => {
+  let context: ProgramTestContext;
+  let provider: BankrunProvider;
+  let program: Program<MstProtocol>;
+  const admin = Keypair.generate();
+  const user = Keypair.generate();
+  const other = Keypair.generate();
+  const usdtMint = Keypair.generate().publicKey;
+
+  const pda = (seed: string) => PublicKey.findProgramAddressSync([Buffer.from(seed)], program.programId)[0];
+  let config: PublicKey, mint: PublicKey, reserveVault: PublicKey, stakeVault: PublicKey;
+  const usdtAta = (owner: PublicKey) => getAssociatedTokenAddressSync(usdtMint, owner, false, TOKEN_PROGRAM_ID);
+  const mstAta = (owner: PublicKey) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID);
+  const positionPda = (owner: PublicKey, nonce: number) =>
+    PublicKey.findProgramAddressSync(
+      [Buffer.from("position"), owner.toBuffer(), new BN(nonce).toArrayLike(Buffer, "le", 8)],
+      program.programId
+    )[0];
+
+  async function tokenBalance(addr: PublicKey): Promise<number> {
+    const acc = await context.banksClient.getAccount(addr);
+    if (!acc) return 0;
+    return num(AccountLayout.decode(Buffer.from(acc.data).subarray(0, ACCOUNT_SIZE)).amount);
+  }
+  async function supply(): Promise<number> {
+    const acc = await context.banksClient.getAccount(mint);
+    return num(unpackMint(mint, { ...acc, data: Buffer.from(acc.data) } as any, TOKEN_2022_PROGRAM_ID).supply);
+  }
+  async function price(): Promise<number> {
+    return (2 * (await tokenBalance(reserveVault))) / (await supply());
+  }
+  async function now(): Promise<number> {
+    return Number((await context.banksClient.getClock()).unixTimestamp);
+  }
+  async function warp(seconds: number) {
+    const c = await context.banksClient.getClock();
+    context.setClock(new Clock(c.slot + 1n, c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, c.unixTimestamp + BigInt(seconds)));
+  }
+  async function expectError(p: Promise<unknown>, code: string) {
+    try {
+      await p;
+    } catch (e) {
+      expect(String(e)).to.contain(code);
+      return;
+    }
+    throw new Error(`"${code}" hatası bekleniyordu`);
+  }
+
+  // Test için USDT yerine geçen klasik SPL token ve hesapları doğrudan yazılır.
+  function setUsdtAccount(owner: PublicKey, amount: number) {
+    const data = Buffer.alloc(ACCOUNT_SIZE);
+    AccountLayout.encode(
+      {
+        mint: usdtMint,
+        owner,
+        amount: BigInt(Math.round(amount * U)),
+        delegateOption: 0,
+        delegate: PublicKey.default,
+        state: 1,
+        isNativeOption: 0,
+        isNative: 0n,
+        delegatedAmount: 0n,
+        closeAuthorityOption: 0,
+        closeAuthority: PublicKey.default,
+      },
+      data
+    );
+    context.setAccount(usdtAta(owner), { lamports: LAMPORTS_PER_SOL, data, owner: TOKEN_PROGRAM_ID, executable: false });
+  }
+
+  const plans = [
+    { lockDays: 90, dailyBps: 100, penaltyBps: 4500, minAmount: units(100), active: true },
+    { lockDays: 0, dailyBps: 0, penaltyBps: 0, minAmount: new BN(0), active: false },
+    { lockDays: 0, dailyBps: 0, penaltyBps: 0, minAmount: new BN(0), active: false },
+    { lockDays: 0, dailyBps: 0, penaltyBps: 0, minAmount: new BN(0), active: false },
+  ];
+
+  before(async () => {
+    context = await startAnchor(".", [], []);
+    provider = new BankrunProvider(context, new anchor.Wallet(admin));
+    program = new Program<MstProtocol>(IDL as MstProtocol, provider);
+    for (const k of [admin, user, other])
+      context.setAccount(k.publicKey, { lamports: 100 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
+
+    const mintData = Buffer.alloc(MINT_SIZE);
+    MintLayout.encode(
+      { mintAuthorityOption: 0, mintAuthority: PublicKey.default, supply: 0n, decimals: 6, isInitialized: true, freezeAuthorityOption: 0, freezeAuthority: PublicKey.default },
+      mintData
+    );
+    context.setAccount(usdtMint, { lamports: LAMPORTS_PER_SOL, data: mintData, owner: TOKEN_PROGRAM_ID, executable: false });
+    setUsdtAccount(admin.publicKey, 100_000);
+    setUsdtAccount(user.publicKey, 10_000);
+    setUsdtAccount(other.publicKey, 10_000);
+
+    config = pda("config");
+    mint = pda("mint");
+    reserveVault = pda("reserve");
+    stakeVault = pda("stake_vault");
+  });
+
+  it("token'ı oluşturur: basma yetkisi programda, ad ve sembol token içinde", async () => {
+    await program.methods
+      .initialize({ name: "My Stake Token", symbol: "MST", uri: "https://example.com/mst.json", feeBps: 100, plans })
+      .accountsPartial({
+        payer: admin.publicKey,
+        reserveMint: usdtMint,
+        feeRecipient: usdtAta(admin.publicKey),
+        reserveTokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .rpc();
+    const acc = await context.banksClient.getAccount(mint);
+    const m = unpackMint(mint, { ...acc, data: Buffer.from(acc.data) } as any, TOKEN_2022_PROGRAM_ID);
+    expect(m.mintAuthority.toBase58()).to.equal(config.toBase58());
+    expect(m.freezeAuthority).to.equal(null);
+    expect(Buffer.from(acc.data).toString("latin1")).to.contain("My Stake Token").and.contain("MST");
+    expect((await program.account.config.fetch(config)).admin.toBase58()).to.equal(admin.publicKey.toBase58());
+  });
+
+  it("ilk likidite: 5.000 USDT ve 100.000 MST ile fiyat 0,1; ikinci kez eklenemez", async () => {
+    await program.methods
+      .seedLiquidity(units(5_000), units(100_000))
+      .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+      .rpc();
+    expect(await price()).to.be.closeTo(0.1, 1e-9);
+    await expectError(
+      program.methods
+        .seedLiquidity(units(1), units(1))
+        .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .rpc(),
+      "AlreadySeeded"
+    );
+  });
+
+  const buy = (who: Keypair, usdt: number, minOut = 0) =>
+    program.methods
+      .buy(units(usdt), units(minOut))
+      .accountsPartial({
+        buyer: who.publicKey,
+        reserveMint: usdtMint,
+        feeRecipient: usdtAta(admin.publicKey),
+        buyerReserve: usdtAta(who.publicKey),
+        reserveTokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([who])
+      .rpc();
+  const sell = (who: Keypair, tokens: number, minOut = 0) =>
+    program.methods
+      .sell(units(tokens), units(minOut))
+      .accountsPartial({
+        seller: who.publicKey,
+        reserveMint: usdtMint,
+        feeRecipient: usdtAta(admin.publicKey),
+        sellerToken: mstAta(who.publicKey),
+        sellerReserve: usdtAta(who.publicKey),
+        reserveTokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([who])
+      .rpc();
+
+  it("alım: USDT kasaya girer, MST basılır, fiyat yükselir, %1 ücret ayrılır", async () => {
+    const feeBefore = await tokenBalance(usdtAta(admin.publicKey));
+    const p0 = await price();
+    await expectError(buy(user, 1_000, 10_000), "Slippage"); // 0,1'den ucuza alınamaz
+    await buy(user, 1_000, 9_000);
+    const got = await tokenBalance(mstAta(user.publicKey));
+    expect(got).to.be.within(9_400, 9_900); // 990 USDT, 0,1'in biraz üstünde ortalama fiyat
+    expect(await tokenBalance(reserveVault)).to.be.closeTo(5_990, 1e-6);
+    expect((await tokenBalance(usdtAta(admin.publicKey))) - feeBefore).to.be.closeTo(10, 1e-6);
+    expect(await price()).to.be.greaterThan(p0);
+  });
+
+  it("satım: MST yakılır, USDT kasadan formüle göre ödenir, fiyat düşer", async () => {
+    const usdtBefore = await tokenBalance(usdtAta(user.publicKey));
+    const supplyBefore = await supply();
+    const p0 = await price();
+    const r0 = await tokenBalance(reserveVault);
+    await sell(user, 1_000);
+    const received = (await tokenBalance(usdtAta(user.publicKey))) - usdtBefore;
+    // Beklenen: R × (1 − (S'/S)²), %1 ücret düşülür
+    const expected = r0 * (1 - ((supplyBefore - 1_000) / supplyBefore) ** 2) * 0.99;
+    expect(received).to.be.closeTo(expected, 0.01);
+    expect(received).to.be.lessThan(1_000 * p0); // fiyat satış boyunca düşer
+    expect(await supply()).to.be.closeTo(supplyBefore - 1_000, 1e-6);
+    expect(await price()).to.be.lessThan(p0);
+  });
+
+  it("stake: günlük %1 ödül basılır; cüzdana çekilir veya stake'e eklenir", async () => {
+    await program.methods
+      .stake(new BN(1), 0, units(5_000))
+      .accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey) })
+      .signers([user])
+      .rpc();
+    await expectError(
+      program.methods.stake(new BN(9), 0, units(50)).accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey) }).signers([user]).rpc(),
+      "BelowMinimum"
+    );
+    expect(await tokenBalance(stakeVault)).to.be.closeTo(5_000, 1e-6);
+
+    await warp(10 * DAY);
+    const before = await tokenBalance(mstAta(user.publicKey));
+    await program.methods.claim(false).accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
+    expect((await tokenBalance(mstAta(user.publicKey))) - before).to.be.closeTo(500, 0.01); // 5.000 × %1 × 10
+
+    await warp(10 * DAY);
+    await program.methods.claim(true).accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
+    const pos = await program.account.position.fetch(positionPda(user.publicKey, 1));
+    expect(num(pos.amount)).to.be.closeTo(5_500, 0.01);
+    expect(await tokenBalance(stakeVault)).to.be.closeTo(5_500, 0.01);
+  });
+
+  it("başkası sizin stake'inize dokunamaz", async () => {
+    await expectError(
+      program.methods
+        .unstake()
+        .accountsPartial({ owner: other.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) })
+        .signers([other])
+        .rpc(),
+      "Error"
+    );
+  });
+
+  it("vadeden önce çıkış: %45 cayma bedeli yakılır, biriken ödül iptal olur", async () => {
+    await buy(other, 500);
+    const bal = await tokenBalance(mstAta(other.publicKey));
+    await program.methods.stake(new BN(7), 0, units(2_000)).accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey) }).signers([other]).rpc();
+    await warp(5 * DAY);
+    const supplyBefore = await supply();
+    await program.methods.unstake().accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 7) }).signers([other]).rpc();
+    expect(await tokenBalance(mstAta(other.publicKey))).to.be.closeTo(bal - 900, 1e-6); // 2.000'in %45'i
+    expect(await supply()).to.be.closeTo(supplyBefore - 900, 1e-6);
+    expect(await context.banksClient.getAccount(positionPda(other.publicKey, 7))).to.equal(null);
+  });
+
+  it("vade sonunda: ana para + vadeye kadar biriken ödül; vadeden sonra ödül işlemez", async () => {
+    await warp(200 * DAY); // vade (90 gün) çoktan geçti
+    const before = await tokenBalance(mstAta(user.publicKey));
+    const pos = await program.account.position.fetch(positionPda(user.publicKey, 1));
+    const daysLeft = (Number(pos.unlockTs) - Number(pos.lastTs)) / DAY;
+    await program.methods.unstake().accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
+    const gained = (await tokenBalance(mstAta(user.publicKey))) - before;
+    expect(gained).to.be.closeTo(5_500 + 5_500 * 0.01 * daysLeft, 0.01);
+    expect(await tokenBalance(stakeVault)).to.be.closeTo(0, 1e-6);
+  });
+
+  it("kasa her zaman yeter: herkes her şeyini satsa bile ödeme kasayı aşmaz", async () => {
+    await sell(user, await tokenBalance(mstAta(user.publicKey)));
+    await sell(other, await tokenBalance(mstAta(other.publicKey)));
+    const adminTokens = await tokenBalance(mstAta(admin.publicKey));
+    const reserve = await tokenBalance(reserveVault);
+    await sell(admin, adminTokens - 0.000001);
+    expect(await tokenBalance(reserveVault)).to.be.at.least(0);
+    expect(await tokenBalance(reserveVault)).to.be.lessThan(reserve);
+  });
+
+  it("yönetim: yetkisiz kişi plan değiştiremez; yönetici yetkisi bırakılınca kimse değiştiremez", async () => {
+    await expectError(
+      program.methods.setPaused(true).accountsPartial({ admin: user.publicKey }).signers([user]).rpc(),
+      "Unauthorized"
+    );
+    await program.methods.setPlan(0, { ...plans[0], dailyBps: 120 }).accountsPartial({ admin: admin.publicKey }).rpc();
+    expect((await program.account.config.fetch(config)).plans[0].dailyBps).to.equal(120);
+    await program.methods.transferAdmin(PublicKey.default).accountsPartial({ admin: admin.publicKey }).rpc();
+    await expectError(program.methods.setPaused(true).accountsPartial({ admin: admin.publicKey }).rpc(), "Unauthorized");
+  });
+});

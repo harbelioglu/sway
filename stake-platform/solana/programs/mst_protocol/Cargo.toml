@@ -1,0 +1,22 @@
+[package]
+name = "mst_protocol"
+version = "0.1.0"
+description = "MST: alımda basılan, satımda yakılan, kasası USDT olan token ve zincir üstü stake"
+edition = "2021"
+rust-version = "1.79"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "mst_protocol"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "=0.31.1", features = ["init-if-needed"] }
+anchor-spl = { version = "=0.31.1", features = ["token", "token_2022", "token_2022_extensions", "associated_token"] }
