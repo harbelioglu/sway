@@ -14,6 +14,9 @@
 //! - Kurucu payı: ilk likiditeden önce, yalnızca bir kez, en az 180 gün kilitli bir kurucu stake'i
 //!   açılabilir. Kilit bitene kadar hiçbir token basılmaz (arz ve fiyat etkilenmez); kilit bitince
 //!   pay ve kilit boyunca biriken ödül birlikte basılır. Miktar, oran ve tarih zincirde herkese açıktır.
+//! - Referans: bir üyenin davet edeni zincirde bir kez kaydedilir. Davet edilenin referanslı ilk
+//!   alımında, basılan MST'nin %2'si kadar MST davet edenin adına basılır ve 1 numaralı planın
+//!   (plan 0) koşullarıyla kilitli stake olarak açılır. Bu stake vade dolmadan bozdurulamaz.
 //! - Yönetici yalnızca planları, ücreti ve duraklatmayı değiştirebilir; token basamaz,
 //!   kasadan para çekemez. Yönetici yetkisi kalıcı olarak bırakılabilir.
 
@@ -39,6 +42,10 @@ pub const MIN_FOUNDER_LOCK_DAYS: u16 = 180;
 /// Kurucu payı üst sınırı (1 milyar MST)
 pub const MAX_FOUNDER_AMOUNT: u64 = 1_000_000_000 * 1_000_000;
 /// Sanal arz üst sınırı (10 milyar MST): (S + V)² hesabı taşmasın diye
+/// Referans ödülü: davet edilenin ilk alımında basılan MST'nin %2'si
+pub const REFERRAL_BPS: u128 = 200;
+/// Referans ödülünün açıldığı plan
+pub const REFERRAL_PLAN: usize = 0;
 pub const MAX_VIRTUAL_SUPPLY: u64 = 10_000_000_000 * 1_000_000;
 
 const CONFIG_SEED: &[u8] = b"config";
@@ -190,54 +197,65 @@ pub mod mst_protocol {
 
     /// USDT ile MST al. `min_tokens_out` fiyat kaymasına karşı korumadır.
     pub fn buy(ctx: Context<Buy>, reserve_in: u64, min_tokens_out: u64) -> Result<()> {
-        let config = &ctx.accounts.config;
-        require!(!config.paused, MstError::Paused);
-        require!(config.liquidity_seeded, MstError::NotSeeded);
-        require!(reserve_in > 0, MstError::ZeroAmount);
-
-        let fee = mul_div(reserve_in as u128, config.fee_bps as u128, BPS) as u64;
-        let net = reserve_in - fee;
-        let r = ctx.accounts.reserve_vault.amount;
-        let s = ctx.accounts.mint.supply;
-        let minted = tokens_for_reserve(r, s, config.virtual_supply, net)?;
-        require!(minted > 0, MstError::ZeroAmount);
-        require!(minted >= min_tokens_out, MstError::Slippage);
-
-        transfer_reserve_in(
-            &ctx.accounts.reserve_token_program,
-            &ctx.accounts.buyer_reserve,
-            &ctx.accounts.reserve_vault,
-            &ctx.accounts.reserve_mint,
-            &ctx.accounts.buyer,
-            net,
+        let a = ctx.accounts;
+        execute_buy(
+            &a.config, &a.mint, &a.reserve_mint, &a.reserve_vault, &a.fee_recipient, &a.buyer_reserve, &a.buyer_token,
+            &a.buyer, &a.token_program, &a.reserve_token_program, reserve_in, min_tokens_out,
         )?;
-        if fee > 0 {
-            transfer_reserve_in(
-                &ctx.accounts.reserve_token_program,
-                &ctx.accounts.buyer_reserve,
-                &ctx.accounts.fee_recipient,
-                &ctx.accounts.reserve_mint,
-                &ctx.accounts.buyer,
-                fee,
-            )?;
+        Ok(())
+    }
+
+    /// Davet edenini zincire kaydet (bir üye için yalnızca bir kez). Kendini davet edemezsin.
+    pub fn register_referrer(ctx: Context<RegisterReferrer>, referrer: Pubkey) -> Result<()> {
+        require!(referrer != ctx.accounts.buyer.key(), MstError::SelfReferral);
+        let r = &mut ctx.accounts.referral;
+        r.buyer = ctx.accounts.buyer.key();
+        r.referrer = referrer;
+        r.rewarded = false;
+        r.bump = ctx.bumps.referral;
+        Ok(())
+    }
+
+    /// Referanslı alım: normal alım + davet edene, basılan MST'nin %2'si kadar kilitli stake.
+    /// Her üye için yalnızca bir kez ödül verilir. `nonce` davet edenin yeni stake kaydı içindir.
+    pub fn buy_referred(ctx: Context<BuyReferred>, reserve_in: u64, min_tokens_out: u64, nonce: u64) -> Result<()> {
+        require!(!ctx.accounts.referral.rewarded, MstError::ReferralUsed);
+        let minted = {
+            let a = &ctx.accounts;
+            execute_buy(
+                &a.config, &a.mint, &a.reserve_mint, &a.reserve_vault, &a.fee_recipient, &a.buyer_reserve, &a.buyer_token,
+                &a.buyer, &a.token_program, &a.reserve_token_program, reserve_in, min_tokens_out,
+            )?
+        };
+        let bonus = mul_div(minted as u128, REFERRAL_BPS, BPS) as u64;
+        ctx.accounts.referral.rewarded = true;
+        if bonus == 0 {
+            return Ok(());
         }
         mint_tokens(
             &ctx.accounts.token_program,
             &ctx.accounts.mint,
-            &ctx.accounts.buyer_token.to_account_info(),
+            &ctx.accounts.stake_vault.to_account_info(),
             &ctx.accounts.config,
-            minted,
+            bonus,
         )?;
-        emit!(TradeEvent {
-            user: ctx.accounts.buyer.key(),
-            is_buy: true,
-            tokens: minted,
-            reserve: reserve_in,
-            fee,
-            reserve_after: r + net,
-            supply_after: s + minted,
-            ts: Clock::get()?.unix_timestamp,
-        });
+        let plan = ctx.accounts.config.plans[REFERRAL_PLAN];
+        let now = Clock::get()?.unix_timestamp;
+        let pos = &mut ctx.accounts.position;
+        pos.owner = ctx.accounts.referral.referrer;
+        pos.nonce = nonce;
+        pos.plan_index = REFERRAL_PLAN as u8;
+        pos.amount = bonus;
+        pos.daily_bps = plan.daily_bps;
+        pos.penalty_bps = plan.penalty_bps;
+        pos.start_ts = now;
+        pos.unlock_ts = now + plan.lock_days as i64 * DAY;
+        pos.last_ts = now;
+        pos.claimed = 0;
+        pos.bump = ctx.bumps.position;
+        pos.locked = true;
+        ctx.accounts.config.total_staked += bonus;
+        emit!(ReferralEvent { buyer: ctx.accounts.buyer.key(), referrer: pos.owner, bonus, nonce });
         Ok(())
     }
 
@@ -328,6 +346,7 @@ pub mod mst_protocol {
         pos.last_ts = now;
         pos.claimed = 0;
         pos.bump = ctx.bumps.position;
+        pos.locked = false;
         ctx.accounts.config.total_staked += amount;
         Ok(())
     }
@@ -361,6 +380,7 @@ pub mod mst_protocol {
         let pos = &ctx.accounts.position;
         let amount = pos.amount;
         let early = now < pos.unlock_ts;
+        require!(!(early && pos.locked), MstError::StakeLocked);
         let penalty = if early { mul_div(amount as u128, pos.penalty_bps as u128, BPS) as u64 } else { 0 };
         let reward = if early { 0 } else { pending_reward(pos, now) };
         let seeds: &[&[u8]] = &[CONFIG_SEED, &[ctx.accounts.config.bump]];
@@ -481,6 +501,18 @@ pub struct Position {
     pub unlock_ts: i64,
     pub last_ts: i64,
     pub claimed: u64,
+    pub bump: u8,
+    /// true: vade dolmadan bozdurulamaz (referans ödülü)
+    pub locked: bool,
+}
+
+/// Davet kaydı: üye başına bir tane. Ödül verilince `rewarded` olur.
+#[account]
+#[derive(InitSpace)]
+pub struct Referral {
+    pub buyer: Pubkey,
+    pub referrer: Pubkey,
+    pub rewarded: bool,
     pub bump: u8,
 }
 
@@ -618,6 +650,66 @@ pub struct Buy<'info> {
         associated_token::token_program = token_program,
     )]
     pub buyer_token: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token2022>,
+    pub reserve_token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RegisterReferrer<'info> {
+    #[account(mut)]
+    pub buyer: Signer<'info>,
+    #[account(init, payer = buyer, space = 8 + Referral::INIT_SPACE, seeds = [b"referral", buyer.key().as_ref()], bump)]
+    pub referral: Box<Account<'info, Referral>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(reserve_in: u64, min_tokens_out: u64, nonce: u64)]
+pub struct BuyReferred<'info> {
+    #[account(mut)]
+    pub buyer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [CONFIG_SEED],
+        bump = config.bump,
+        has_one = mint,
+        has_one = reserve_mint,
+        has_one = reserve_vault,
+        has_one = fee_recipient,
+        has_one = stake_vault,
+    )]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut)]
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
+    pub reserve_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(mut)]
+    pub reserve_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut)]
+    pub fee_recipient: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut)]
+    pub stake_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, token::mint = reserve_mint, token::authority = buyer, token::token_program = reserve_token_program)]
+    pub buyer_reserve: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init_if_needed,
+        payer = buyer,
+        associated_token::mint = mint,
+        associated_token::authority = buyer,
+        associated_token::token_program = token_program,
+    )]
+    pub buyer_token: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, seeds = [b"referral", buyer.key().as_ref()], bump = referral.bump, has_one = buyer @ MstError::Unauthorized)]
+    pub referral: Box<Account<'info, Referral>>,
+    #[account(
+        init,
+        payer = buyer,
+        space = 8 + Position::INIT_SPACE,
+        seeds = [b"position", referral.referrer.as_ref(), &nonce.to_le_bytes()],
+        bump,
+    )]
+    pub position: Box<Account<'info, Position>>,
     pub token_program: Program<'info, Token2022>,
     pub reserve_token_program: Interface<'info, TokenInterface>,
     pub associated_token_program: Program<'info, AssociatedToken>,
@@ -799,6 +891,14 @@ pub struct FounderReleaseEvent {
     pub reward: u64,
 }
 
+#[event]
+pub struct ReferralEvent {
+    pub buyer: Pubkey,
+    pub referrer: Pubkey,
+    pub bonus: u64,
+    pub nonce: u64,
+}
+
 #[error_code]
 pub enum MstError {
     #[msg("Bu işlem için yetkiniz yok")]
@@ -839,6 +939,12 @@ pub enum MstError {
     FounderLocked,
     #[msg("Kurucu payı zaten serbest bırakıldı")]
     FounderReleased,
+    #[msg("Kendinizi davet edemezsiniz")]
+    SelfReferral,
+    #[msg("Bu üyenin referans ödülü zaten verildi")]
+    ReferralUsed,
+    #[msg("Bu stake vade dolmadan bozdurulamaz")]
+    StakeLocked,
 }
 
 // ---------------------------------------------------------------------- yardımcılar
@@ -962,6 +1068,52 @@ pub fn pending_reward(p: &Position, now: i64) -> u64 {
     }
     let dt = (end - p.last_ts) as u128;
     (p.amount as u128 * p.daily_bps as u128 * dt / (BPS * DAY as u128)) as u64
+}
+
+/// Alımın ortak kısmı: ücret ve net USDT'yi aktarır, MST basar, basılan miktarı döner.
+#[allow(clippy::too_many_arguments)]
+fn execute_buy<'info>(
+    config: &Account<'info, Config>,
+    mint: &InterfaceAccount<'info, Mint>,
+    reserve_mint: &InterfaceAccount<'info, Mint>,
+    reserve_vault: &InterfaceAccount<'info, TokenAccount>,
+    fee_recipient: &InterfaceAccount<'info, TokenAccount>,
+    buyer_reserve: &InterfaceAccount<'info, TokenAccount>,
+    buyer_token: &InterfaceAccount<'info, TokenAccount>,
+    buyer: &Signer<'info>,
+    token_program: &Program<'info, Token2022>,
+    reserve_token_program: &Interface<'info, TokenInterface>,
+    reserve_in: u64,
+    min_tokens_out: u64,
+) -> Result<u64> {
+    require!(!config.paused, MstError::Paused);
+    require!(config.liquidity_seeded, MstError::NotSeeded);
+    require!(reserve_in > 0, MstError::ZeroAmount);
+
+    let fee = mul_div(reserve_in as u128, config.fee_bps as u128, BPS) as u64;
+    let net = reserve_in - fee;
+    let r = reserve_vault.amount;
+    let s = mint.supply;
+    let minted = tokens_for_reserve(r, s, config.virtual_supply, net)?;
+    require!(minted > 0, MstError::ZeroAmount);
+    require!(minted >= min_tokens_out, MstError::Slippage);
+
+    transfer_reserve_in(reserve_token_program, buyer_reserve, reserve_vault, reserve_mint, buyer, net)?;
+    if fee > 0 {
+        transfer_reserve_in(reserve_token_program, buyer_reserve, fee_recipient, reserve_mint, buyer, fee)?;
+    }
+    mint_tokens(token_program, mint, &buyer_token.to_account_info(), config, minted)?;
+    emit!(TradeEvent {
+        user: buyer.key(),
+        is_buy: true,
+        tokens: minted,
+        reserve: reserve_in,
+        fee,
+        reserve_after: r + net,
+        supply_after: s + minted,
+        ts: Clock::get()?.unix_timestamp,
+    });
+    Ok(minted)
 }
 
 fn mint_tokens<'info>(
@@ -1125,6 +1277,7 @@ mod tests {
             last_ts: 0,
             claimed: 0,
             bump: 0,
+            locked: false,
         };
         assert_eq!(pending_reward(&p, DAY), 15_000_000); // günlük 15 MST
         assert_eq!(pending_reward(&p, 30 * DAY), 450_000_000);

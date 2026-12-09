@@ -110,6 +110,7 @@ function createRpcChain({ rpcUrl, programId, feePayer }) {
           unlockTs: a.unlockTs.toNumber(),
           lastTs: a.lastTs.toNumber(),
           claimed: big(a.claimed),
+          locked: !!a.locked,
         }))
         .sort((x, y) => x.startTs - y.startTs);
     },
@@ -118,6 +119,9 @@ function createRpcChain({ rpcUrl, programId, feePayer }) {
       return client.tokenBalance(st.feeRecipient);
     },
     buy: (signer, usdt, minTokens) => withTopUp(signer, (w) => client.buy(w, usdt, minTokens)),
+    referral: (owner) => client.referral(owner),
+    buyReferred: (signer, usdt, minTokens, referrer, register) =>
+      withTopUp(signer, (w) => client.buyReferred(w, usdt, minTokens, referrer, register)),
     sell: (signer, tokens, minUsdt) => withTopUp(signer, (w) => client.sell(w, tokens, minUsdt)),
     stake: (signer, planIndex, amount) => withTopUp(signer, (w) => client.stake(w, planIndex, amount)),
     claim: async (signer, address, compound) => withTopUp(signer, async (w) => client.claim(w, await findPos(signer, address), compound)),

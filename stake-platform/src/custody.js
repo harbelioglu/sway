@@ -8,6 +8,7 @@
 // - Bakiyelerin tek doğru kaynağı zincirdir; veritabanı yalnızca talepleri ve işlem geçmişini tutar.
 const crypto = require("crypto");
 const C = require("./chain/curve");
+const referrals = require("./referrals");
 const { bad, notFound } = require("./errors");
 
 const ASSETS = ["USDT", "MST"];
@@ -130,6 +131,9 @@ function fmtPosition(p, now) {
     startedAt: p.startTs,
     unlockAt: p.unlockTs,
     matured: !early,
+    // Referans ödülü: vade dolmadan bozdurulamaz
+    referral: !!p.locked,
+    canUnstake: !(early && p.locked),
     // Şimdi bitirilirse cüzdana dönecek MST (stake - cayma bedeli + vade sonrası ödül)
     unstakeReturn: F(p.amount - penalty + (early ? 0n : pending)),
     // Ödülün saniyelik artışı (arayüzde canlı sayaç için)
@@ -259,8 +263,26 @@ function buy(ctx, userId, { usdt }) {
     if (st.paused) throw bad("Alım şu an durduruldu.");
     const q = C.quoteBuy(st, amount);
     if (q.tokens <= 0n) throw bad("Tutar çok küçük.");
-    const m = await measured(ctx, userId, () => ctx.chain.buy(signerFor(ctx, userId), amount, slip(ctx, q.tokens)));
+    const signer = signerFor(ctx, userId);
+    // Davetle gelen üyenin ilk alımı: program davet edene basılan MST'nin %2'sini kilitli stake olarak basar.
+    const ref = referrals.pendingFor(ctx, userId);
+    let refChain = null;
+    if (ref) {
+      refChain = await ctx.chain.referral(signer.address);
+      if (refChain?.rewarded) referrals.markRewarded(ctx, userId, 0n, null); // zincirde zaten verilmiş
+    }
+    const referrerAddr = ref && !refChain?.rewarded ? (refChain?.referrer ?? addressOf(ctx, ref.referrer_id)) : null;
+    const m = await measured(ctx, userId, () =>
+      referrerAddr
+        ? ctx.chain.buyReferred(signer, amount, slip(ctx, q.tokens), referrerAddr, !refChain)
+        : ctx.chain.buy(signer, amount, slip(ctx, q.tokens)),
+    );
     log(ctx, userId, "buy", { usdt: amount, mst: m.dMst, fee: q.fee, price: m.price, signature: m.signature });
+    if (referrerAddr) {
+      const bonus = referrals.bonusFor(m.dMst);
+      referrals.markRewarded(ctx, userId, bonus, m.signature);
+      if (bonus > 0n) log(ctx, ref.referrer_id, "referral", { mst: bonus, signature: m.signature });
+    }
     return { signature: m.signature, spent: F(amount), received: F(m.dMst), price: m.price };
   });
 }

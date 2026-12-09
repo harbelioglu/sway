@@ -47,9 +47,9 @@ function client(base) {
   };
 }
 
-async function registered(base, email, name = "Test Kullanıcı") {
+async function registered(base, email, name = "Test Kullanıcı", refCode) {
   const c = client(base);
-  const r = await c.post("/api/auth/register", { email, name, password: "Sifre12345" });
+  const r = await c.post("/api/auth/register", { email, name, password: "Sifre12345", refCode });
   if (r.status !== 200) throw new Error(JSON.stringify(r.data));
   return c;
 }

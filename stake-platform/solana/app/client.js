@@ -48,6 +48,7 @@ export function createClient({ rpcUrl, programId }) {
   const founderPda = pda(Buffer.from("founder"));
   const mstAta = (owner) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID);
   const positionPda = (owner, nonce) => pda(Buffer.from("position"), owner.toBuffer(), new BN(nonce.toString()).toArrayLike(Buffer, "le", 8));
+  const referralPda = (owner) => pda(Buffer.from("referral"), owner.toBuffer());
   const errors = new Map((IDL.errors ?? []).map((e) => [e.code, e.msg]));
   let cfg = null;
 
@@ -119,6 +120,7 @@ export function createClient({ rpcUrl, programId }) {
         unlockTs: a.unlockTs.toNumber(),
         lastTs: a.lastTs.toNumber(),
         claimed: big(a.claimed),
+        locked: !!a.locked,
       }))
       .sort((x, y) => x.startTs - y.startTs);
     return { usdt, mst, sol: sol / 1e9, positions };
@@ -188,6 +190,30 @@ export function createClient({ rpcUrl, programId }) {
         .accountsPartial({ buyer: pk(wallet), buyerReserve: reserveAta(pk(wallet)), ...tradeAccounts() })
         .instruction();
       return send(wallet, [ix]);
+    },
+    /** Üyenin zincirdeki davet kaydı: { referrer, rewarded } ya da null */
+    async referral(ownerStr) {
+      const r = await program.account.referral.fetchNullable(referralPda(new PublicKey(ownerStr)));
+      return r ? { referrer: r.referrer.toBase58(), rewarded: r.rewarded } : null;
+    },
+    /**
+     * Referanslı alım: davet kaydı yoksa aynı işlemde açılır; davet edene basılan MST'nin %2'si
+     * kilitli stake olarak eklenir. Dönen nonce davet edenin yeni stake kaydını gösterir.
+     */
+    async buyReferred(wallet, usdt, minTokens, referrerStr, register) {
+      const buyer = pk(wallet);
+      const referrer = new PublicKey(referrerStr);
+      const nonce = BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
+      const ixs = [];
+      if (register)
+        ixs.push(await program.methods.registerReferrer(referrer).accountsPartial({ buyer, referral: referralPda(buyer) }).instruction());
+      ixs.push(
+        await program.methods
+          .buyReferred(new BN(usdt.toString()), new BN(minTokens.toString()), new BN(nonce.toString()))
+          .accountsPartial({ buyer, buyerReserve: reserveAta(buyer), referral: referralPda(buyer), position: positionPda(referrer, nonce), ...tradeAccounts() })
+          .instruction(),
+      );
+      return send(wallet, ixs);
     },
     async sell(wallet, tokens, minUsdt, preIxs = []) {
       const owner = pk(wallet);

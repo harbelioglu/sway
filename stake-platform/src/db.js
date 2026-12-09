@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS payouts_user ON payouts(user_id, id);
 CREATE TABLE IF NOT EXISTS activity (
   id         INTEGER PRIMARY KEY,
   user_id    INTEGER REFERENCES users(id),
-  kind       TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'stake', 'claim', 'compound', 'claim_usdt', 'unstake', 'payout', 'faucet')),
+  kind       TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'stake', 'claim', 'compound', 'claim_usdt', 'unstake', 'payout', 'faucet', 'referral')),
   usdt       INTEGER NOT NULL DEFAULT 0,
   mst        INTEGER NOT NULL DEFAULT 0,
   fee        INTEGER NOT NULL DEFAULT 0,
@@ -53,6 +53,22 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 CREATE INDEX IF NOT EXISTS activity_time ON activity(created_at);
 CREATE INDEX IF NOT EXISTS activity_user ON activity(user_id, id);
+
+-- Davet kodları ve davet ilişkileri. bonus: davet edene kilitli stake olarak basılan MST (6 ondalıklı birim).
+CREATE TABLE IF NOT EXISTS ref_codes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code    TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS referrals (
+  user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  referrer_id INTEGER NOT NULL REFERENCES users(id),
+  created_at  INTEGER NOT NULL,
+  rewarded_at INTEGER,
+  bonus       INTEGER,
+  signature   TEXT,
+  CHECK (referrer_id <> user_id)
+);
+CREATE INDEX IF NOT EXISTS referrals_referrer ON referrals(referrer_id, created_at);
 
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
@@ -65,9 +81,22 @@ function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   if (file !== ":memory:") db.exec("PRAGMA journal_mode = WAL;");
+  migrate(db);
   db.exec(SCHEMA);
   db._txDepth = 0;
   return db;
+}
+
+/** Eski veritabanları: activity tablosunun izin verilen işlem türlerine 'referral' eklenir. */
+function migrate(db) {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'activity'").get();
+  if (!row || row.sql.includes("'referral'")) return;
+  db.exec(`BEGIN;
+    ALTER TABLE activity RENAME TO activity_old;
+    DROP INDEX IF EXISTS activity_time;
+    DROP INDEX IF EXISTS activity_user;`);
+  db.exec(SCHEMA);
+  db.exec(`INSERT INTO activity SELECT * FROM activity_old; DROP TABLE activity_old; COMMIT;`);
 }
 
 /** fn'i tek bir veritabanı işlemi içinde çalıştırır; hata olursa hepsi geri alınır. İç içe çağrılabilir. */

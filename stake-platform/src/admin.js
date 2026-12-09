@@ -47,6 +47,10 @@ async function overview(ctx) {
     members: { count: accs.size, usdt: F(usdt), mst: F(mst) },
     staking: { stakers, staked: F(staked), dailyReward: F(daily), pendingRewards: F(pendingRewards) },
     pendingPayouts: count("SELECT COUNT(*) AS n FROM payouts WHERE status IN ('pending', 'sending')"),
+    referrals: (() => {
+      const r = ctx.db.prepare("SELECT COUNT(*) AS invited, COUNT(rewarded_at) AS rewarded, COALESCE(SUM(bonus), 0) AS bonus FROM referrals").get();
+      return { invited: r.invited, rewarded: r.rewarded, bonus: F(BigInt(r.bonus)) };
+    })(),
     trades24h: count("SELECT COUNT(*) AS n FROM activity WHERE kind IN ('buy', 'sell', 'claim_usdt') AND created_at >= ?", now - 86400),
     plans: st.plans.map(custody.fmtPlan),
   };
@@ -64,6 +68,8 @@ async function users(ctx) {
   const list = members(ctx);
   const accs = await memberAccounts(ctx, list);
   const now = ctx.chain.now();
+  const refBy = new Map(ctx.db.prepare("SELECT r.user_id, u.email FROM referrals r JOIN users u ON u.id = r.referrer_id").all().map((r) => [r.user_id, r.email]));
+  const invitedCount = new Map(ctx.db.prepare("SELECT referrer_id, COUNT(*) AS n FROM referrals GROUP BY referrer_id").all().map((r) => [r.referrer_id, r.n]));
   return list.map((u) => {
     const a = accs.get(u.id);
     let staked = 0n, daily = 0n, pending = 0n, claimed = 0n;
@@ -75,6 +81,8 @@ async function users(ctx) {
     }
     return {
       ...u,
+      referredBy: refBy.get(u.id) ?? null,
+      invited: invitedCount.get(u.id) ?? 0,
       address: a.address,
       usdt: F(a.usdt),
       mst: F(a.mst),

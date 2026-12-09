@@ -5,6 +5,9 @@ const { AppError } = require("./errors");
 const auth = require("./auth");
 const custody = require("./custody");
 const admin = require("./admin");
+const referrals = require("./referrals");
+const C = require("./chain/curve");
+const { tx } = require("./db");
 
 function createApp(ctx) {
   const app = express();
@@ -65,7 +68,12 @@ function createApp(ctx) {
   app.post("/api/auth/register", h((req, res) => {
     registerLimit.check(req.ip, ctx.now());
     const input = auth.validateRegistration(req.body ?? {});
-    const id = auth.createUser(ctx, input);
+    const referrerId = referrals.referrerByCode(ctx, req.body?.refCode); // geçersiz kodda hesap açılmaz
+    const id = tx(ctx.db, () => {
+      const uid = auth.createUser(ctx, input);
+      referrals.attach(ctx, uid, referrerId);
+      return uid;
+    });
     startSession(res, id);
     return { user: publicUser({ id, ...input, role: "user" }) };
   }));
@@ -86,6 +94,16 @@ function createApp(ctx) {
   // --- Hesap (bakiyeler ve stake'ler zincirden) ---
   app.get("/api/me/account", requireUser, h((req) => custody.account(ctx, req.user.id)));
   app.get("/api/me/history", requireUser, h((req) => custody.history(ctx, req.user.id)));
+  app.get("/api/me/referrals", requireUser, h((req) => {
+    const invited = referrals.list(ctx, req.user.id);
+    const total = invited.reduce((a, r) => a + BigInt(r.bonus ?? 0), 0n);
+    return {
+      code: referrals.codeOf(ctx, req.user.id),
+      bonusPct: Number(referrals.BONUS_BPS) / 100,
+      invited: invited.map((r) => ({ ...r, bonus: r.bonus === null ? null : C.fromUnits(BigInt(r.bonus)) })),
+      totalBonus: C.fromUnits(total),
+    };
+  }));
 
   // --- Al / Sat (Solana programı: alımda MST basılır, satımda yakılır) ---
   app.post("/api/trade/buy", requireUser, h((req) => custody.buy(ctx, req.user.id, req.body ?? {})));

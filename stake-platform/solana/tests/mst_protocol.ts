@@ -308,6 +308,57 @@ describe("MST protokolü", () => {
     expect(await tokenBalance(stakeVault)).to.be.closeTo(0, 1e-6);
   });
 
+  it("referans: davet edilenin ilk alımında basılan MST'nin %2'si davet edene kilitli stake olur", async () => {
+    const invited = Keypair.generate();
+    context.setAccount(invited.publicKey, { lamports: 10 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
+    setUsdtAccount(invited.publicKey, 2_000);
+    const referral = PublicKey.findProgramAddressSync([Buffer.from("referral"), invited.publicKey.toBuffer()], program.programId)[0];
+    const register = (ref: PublicKey) =>
+      program.methods.registerReferrer(ref).accountsPartial({ buyer: invited.publicKey, referral }).signers([invited]).rpc();
+    await expectError(register(invited.publicKey), "SelfReferral");
+    await register(other.publicKey);
+    await expectError(register(user.publicKey), "Error"); // ikinci kez kaydedilemez
+
+    const buyReferred = (usdt: number, nonce: number) =>
+      program.methods
+        .buyReferred(units(usdt), new BN(0), new BN(nonce))
+        .accountsPartial({
+          buyer: invited.publicKey,
+          reserveMint: usdtMint,
+          feeRecipient: usdtAta(admin.publicKey),
+          buyerReserve: usdtAta(invited.publicKey),
+          referral,
+          position: positionPda(other.publicKey, nonce),
+          reserveTokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .signers([invited])
+        .rpc();
+    const staked0 = await tokenBalance(stakeVault);
+    const supply0 = await supply();
+    await buyReferred(1_000, 42);
+    const minted = await tokenBalance(mstAta(invited.publicKey));
+    const pos = await program.account.position.fetch(positionPda(other.publicKey, 42));
+    expect(pos.owner.toBase58()).to.equal(other.publicKey.toBase58());
+    expect(pos.locked).to.equal(true);
+    expect(num(pos.amount)).to.be.closeTo(Math.floor(minted * U * 0.02) / U, 1e-6);
+    expect(Number(pos.unlockTs) - Number(pos.startTs)).to.equal(90 * DAY);
+    expect((await tokenBalance(stakeVault)) - staked0).to.be.closeTo(num(pos.amount), 1e-6);
+    expect((await supply()) - supply0).to.be.closeTo(minted + num(pos.amount), 1e-6);
+    await expectError(buyReferred(100, 43), "ReferralUsed"); // ödül bir kez verilir
+
+    const unstake = () =>
+      program.methods.unstake().accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 42) }).signers([other]).rpc();
+    await warp(DAY);
+    await expectError(unstake(), "StakeLocked"); // vadeden önce bozdurulamaz
+    const before = await tokenBalance(mstAta(other.publicKey));
+    await program.methods.claim(false).accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 42) }).signers([other]).rpc();
+    expect((await tokenBalance(mstAta(other.publicKey))) - before).to.be.closeTo(num(pos.amount) * 0.01, 1e-4); // ödülü çekilebilir
+    await warp(90 * DAY);
+    const before2 = await tokenBalance(mstAta(other.publicKey));
+    await unstake();
+    expect((await tokenBalance(mstAta(other.publicKey))) - before2).to.be.closeTo(num(pos.amount) * (1 + 0.01 * 89), 1e-3);
+  });
+
   it("kasa her zaman yeter: herkes her şeyini satsa bile ödeme kasayı aşmaz", async () => {
     await sell(user, await tokenBalance(mstAta(user.publicKey)));
     await sell(other, await tokenBalance(mstAta(other.publicKey)));

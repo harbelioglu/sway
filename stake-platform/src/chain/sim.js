@@ -1,7 +1,7 @@
 // Solana programının veritabanında çalışan taklidi: demo ve testler için.
 // Formüller ve kurallar programla aynıdır (curve.js): alımda %ücret + basım, satımda yakım,
 // stake ödülü saniye saniye birikir ve vade sonunda durur, vadesinden önce bitirilen stake'ten
-// cayma bedeli yakılır. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
+// cayma bedeli yakılır. Referanslı ilk alımda davet edene basılan MST'nin %2'si kilitli stake olur. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
 const crypto = require("crypto");
 const C = require("./curve");
 
@@ -23,14 +23,22 @@ CREATE TABLE IF NOT EXISTS sim_positions (
   start_ts    INTEGER NOT NULL,
   unlock_ts   INTEGER NOT NULL,
   last_ts     INTEGER NOT NULL,
-  claimed     INTEGER NOT NULL DEFAULT 0
+  claimed     INTEGER NOT NULL DEFAULT 0,
+  locked      INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sim_positions_owner ON sim_positions(owner);
+CREATE TABLE IF NOT EXISTS sim_referrals (
+  buyer    TEXT PRIMARY KEY,
+  referrer TEXT NOT NULL,
+  rewarded INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 const VAULT = "SimVau1tReserveUSDT11111111111111111111111";
 const FEES = "SimFeeRecipientUSDT1111111111111111111111";
 const STAKE_VAULT = "SimStakeVau1tMST111111111111111111111111";
+const REFERRAL_BPS = 200n; // programdaki REFERRAL_BPS ile aynı
+const REFERRAL_PLAN = 0;
 
 /** Programın kurulumdaki varsayılanları (devnet kurulumu ile aynı) */
 const DEFAULTS = {
@@ -117,11 +125,33 @@ function createSimChain(ctx, opts = {}) {
     unlockTs: r.unlock_ts,
     lastTs: r.last_ts,
     claimed: BigInt(r.claimed),
+    locked: !!r.locked,
   });
   const position = (owner, address) => {
     const r = db.prepare("SELECT * FROM sim_positions WHERE address = ? AND owner = ?").get(address, owner);
     if (!r) fail("Stake bulunamadı");
     return posRow(r);
+  };
+  const openPosition = (owner, planIndex, plan, amount, locked) => {
+    const t = now();
+    const address = "SimPos" + crypto.randomBytes(18).toString("hex").slice(0, 36);
+    db.prepare(`INSERT INTO sim_positions (address, owner, plan_index, amount, daily_bps, penalty_bps, start_ts, unlock_ts, last_ts, locked)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(address, owner, planIndex, Number(amount), plan.dailyBps, plan.penaltyBps, t, t + plan.lockDays * 86400, t, locked ? 1 : 0);
+    put("totalStaked", BigInt(get("totalStaked")) + amount);
+    return address;
+  };
+  const doBuy = (signer, usdt, minTokens) => {
+    const st = state();
+    if (st.paused) fail("Program duraklatıldı");
+    if (usdt <= 0n) fail("Tutar sıfır olamaz");
+    const q = C.quoteBuy(st, usdt);
+    if (q.tokens <= 0n) fail("Tutar sıfır olamaz");
+    if (q.tokens < minTokens) fail("Fiyat beklenenden fazla değişti");
+    sub(signer.address, "USDT", usdt);
+    add(VAULT, "USDT", usdt - q.fee);
+    add(FEES, "USDT", q.fee);
+    mint(signer.address, q.tokens);
+    return q.tokens;
   };
   const mint = (owner, v) => {
     add(owner, "MST", v);
@@ -154,16 +184,33 @@ function createSimChain(ctx, opts = {}) {
     },
     async buy(signer, usdt, minTokens) {
       return atomic(() => {
-        const st = state();
-        if (st.paused) fail("Program duraklatıldı");
-        if (usdt <= 0n) fail("Tutar sıfır olamaz");
-        const q = C.quoteBuy(st, usdt);
-        if (q.tokens <= 0n) fail("Tutar sıfır olamaz");
-        if (q.tokens < minTokens) fail("Fiyat beklenenden fazla değişti");
-        sub(signer.address, "USDT", usdt);
-        add(VAULT, "USDT", usdt - q.fee);
-        add(FEES, "USDT", q.fee);
-        mint(signer.address, q.tokens);
+        doBuy(signer, usdt, minTokens);
+        return sig();
+      });
+    },
+    async referral(owner) {
+      const r = db.prepare("SELECT * FROM sim_referrals WHERE buyer = ?").get(owner);
+      return r ? { referrer: r.referrer, rewarded: !!r.rewarded } : null;
+    },
+    /** Referanslı alım (programdaki register_referrer + buy_referred ile aynı kurallar) */
+    async buyReferred(signer, usdt, minTokens, referrer, register) {
+      return atomic(() => {
+        if (register) {
+          if (referrer === signer.address) fail("Kendinizi davet edemezsiniz");
+          if (db.prepare("SELECT 1 FROM sim_referrals WHERE buyer = ?").get(signer.address)) fail("Davet kaydı zaten var");
+          db.prepare("INSERT INTO sim_referrals (buyer, referrer) VALUES (?, ?)").run(signer.address, referrer);
+        }
+        const r = db.prepare("SELECT * FROM sim_referrals WHERE buyer = ?").get(signer.address);
+        if (!r) fail("Davet kaydı bulunamadı");
+        if (r.rewarded) fail("Bu üyenin referans ödülü zaten verildi");
+        const minted = doBuy(signer, usdt, minTokens);
+        const bonus = (minted * REFERRAL_BPS) / C.BPS;
+        db.prepare("UPDATE sim_referrals SET rewarded = 1 WHERE buyer = ?").run(signer.address);
+        if (bonus > 0n) {
+          add(STAKE_VAULT, "MST", bonus);
+          put("supply", BigInt(get("supply")) + bonus);
+          openPosition(r.referrer, REFERRAL_PLAN, state().plans[REFERRAL_PLAN], bonus, true);
+        }
         return sig();
       });
     },
@@ -190,11 +237,7 @@ function createSimChain(ctx, opts = {}) {
         if (amount <= 0n || amount < plan.minAmount) fail("Tutar planın en az tutarından küçük");
         sub(signer.address, "MST", amount);
         add(STAKE_VAULT, "MST", amount);
-        const t = now();
-        const address = "SimPos" + crypto.randomBytes(18).toString("hex").slice(0, 36);
-        db.prepare(`INSERT INTO sim_positions (address, owner, plan_index, amount, daily_bps, penalty_bps, start_ts, unlock_ts, last_ts)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(address, signer.address, planIndex, Number(amount), plan.dailyBps, plan.penaltyBps, t, t + plan.lockDays * 86400, t);
-        put("totalStaked", BigInt(get("totalStaked")) + amount);
+        openPosition(signer.address, planIndex, plan, amount, false);
         return sig();
       });
     },
@@ -241,6 +284,7 @@ function createSimChain(ctx, opts = {}) {
         const p = position(signer.address, address);
         const t = now();
         const early = t < p.unlockTs;
+        if (early && p.locked) fail("Bu stake vade dolmadan bozdurulamaz");
         const penalty = early ? (p.amount * BigInt(p.penaltyBps)) / C.BPS : 0n;
         const reward = early ? 0n : C.pendingReward(p, t);
         sub(STAKE_VAULT, "MST", p.amount);
