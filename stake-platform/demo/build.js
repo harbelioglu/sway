@@ -8,7 +8,7 @@ const here = (...p) => path.join(__dirname, ...p);
 const backend = esbuild.buildSync({
   entryPoints: [here("entry.js")], bundle: true, format: "iife", platform: "browser", target: "es2022",
   loader: { ".wasm": "binary" }, minify: true, write: false, inject: [here("shim/buffer-inject.js")],
-  alias: { "node:sqlite": here("shim/sqlite.js"), crypto: here("shim/crypto.js"), express: here("shim/express.js"), fs: here("shim/node.js"), path: here("shim/node.js") },
+  external: ["@solana/web3.js", "@solana/spl-token"], alias: { "node:sqlite": here("shim/sqlite.js"), crypto: here("shim/crypto.js"), express: here("shim/express.js"), fs: here("shim/node.js"), path: here("shim/node.js") },
   define: { __dirname: '"/"', "process.env.NODE_ENV": '"production"' },
 }).outputFiles[0].text;
 

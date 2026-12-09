@@ -47,6 +47,15 @@ module.exports = {
     end: env("PRESALE_END", ""),
   },
   siteUrl: env("SITE_URL", ""), // paylaşım kartı (Twitter/X) için tam adres, ör. https://mst.ornek.com
+  // Otomatik yatırma (Solana): her kullanıcıya ayrı USDT yatırma adresi. Ayrıntılar README'de.
+  deposit: {
+    mode: env("DEPOSIT_MODE", "manual"), // manual | solana
+    masterSeed: env("DEPOSIT_MASTER_SEED", ""), // 64 karakter hex, gizli tutun
+    usdtMint: env("DEPOSIT_USDT_MINT", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"), // Solana ana ağ USDT
+    treasury: env("DEPOSIT_TREASURY", ""), // paranın toplanacağı ana cüzdan adresi (anahtarı sunucuda olmaz)
+    minUsdt: env("DEPOSIT_MIN_USDT", "1"),
+    pollSec: Number(env("DEPOSIT_POLL_SEC", 15)),
+  },
   depositAddress: env("DEPOSIT_ADDRESS", ""),
   depositNetwork: env("DEPOSIT_NETWORK", "BNB Smart Chain (BEP20)"),
 };

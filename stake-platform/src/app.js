@@ -10,6 +10,7 @@ const exchange = require("./exchange");
 const staking = require("./staking");
 const wallet = require("./wallet");
 const admin = require("./admin");
+const solanaDeposits = require("./solana-deposits");
 
 const fmtBalances = (b) =>
   Object.fromEntries(Object.entries(b).map(([a, v]) => [a, { available: fromUnits(v.available), locked: fromUnits(v.locked) }]));
@@ -122,12 +123,17 @@ function createApp(ctx) {
   app.post("/api/staking/:id/unstake", requireUser, h((req) => staking.unstake(ctx, req.user.id, req.params.id)));
 
   // --- Cüzdan ---
-  app.get("/api/wallet", requireUser, h((req) => ({
-    ...wallet.listForUser(ctx, req.user.id),
-    depositAddress: ctx.config.depositAddress,
-    network: ctx.config.depositNetwork,
-    withdrawFees: ctx.config.fees.withdraw,
-  })));
+  app.get("/api/wallet", requireUser, h((req) => {
+    const auto = solanaDeposits.enabled(ctx);
+    return {
+      ...wallet.listForUser(ctx, req.user.id),
+      // Otomatik modda kullanıcıya özel USDT adresi; MST için elle bildirim ana cüzdana yapılır
+      autoDeposit: auto ? { address: solanaDeposits.depositAddress(ctx, req.user.id), network: "Solana", minUsdt: ctx.config.deposit.minUsdt } : null,
+      depositAddress: auto ? ctx.config.deposit.treasury : ctx.config.depositAddress,
+      network: auto ? "Solana" : ctx.config.depositNetwork,
+      withdrawFees: ctx.config.fees.withdraw,
+    };
+  }));
   app.post("/api/wallet/deposits", requireUser, h((req) => ({ id: wallet.createDeposit(ctx, req.user.id, req.body ?? {}) })));
   app.post("/api/wallet/withdrawals", requireUser, h((req) => ({ id: wallet.createWithdrawal(ctx, req.user.id, req.body ?? {}) })));
   app.post("/api/wallet/faucet", requireUser, h((req) => ({ amount: fromUnits(tx(ctx.db, () => wallet.faucet(ctx, req.user.id))) })));
@@ -137,6 +143,10 @@ function createApp(ctx) {
   app.get("/api/admin/overview", h(() => admin.overview(ctx)));
   app.get("/api/admin/requests", h(() => admin.pending(ctx)));
   app.get("/api/admin/users", h(() => admin.users(ctx)));
+  app.get("/api/admin/deposit-status", (req, res, next) => {
+    if (!solanaDeposits.enabled(ctx)) return res.json({ enabled: false });
+    solanaDeposits.status(ctx).then((s) => res.json({ enabled: true, ...s }), next);
+  });
   app.post("/api/admin/deposits/:id", h((req) => wallet.reviewDeposit(ctx, req.user.id, Number(req.params.id), !!req.body?.approve, req.body?.note ?? null)));
   app.post("/api/admin/withdrawals/:id", h((req) =>
     wallet.reviewWithdrawal(ctx, req.user.id, Number(req.params.id), !!req.body?.approve, { txHash: req.body?.txHash, note: req.body?.note ?? null })

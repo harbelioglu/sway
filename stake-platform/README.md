@@ -165,9 +165,30 @@ yetersizliği, yatırma/çekim akışı ve defter tutarlılığı test edilir.
    sınırının gerçek IP adresine göre çalışması için).
 4. `data/` klasörünü (veritabanı) düzenli olarak yedekleyin.
 
+## Otomatik USDT yatırma (Solana)
+
+`.env` içinde `DEPOSIT_MODE=solana` yapınca:
+
+1. Her üyeye kendine özel bir Solana yatırma adresi verilir (Cüzdan ekranında görünür).
+   Adresler `DEPOSIT_MASTER_SEED` gizli anahtarından türetilir; veritabanında anahtar tutulmaz.
+2. Sunucu bu adresleri `DEPOSIT_POLL_SEC` saniyede bir kontrol eder. `DEPOSIT_MIN_USDT` ve
+   üstü USDT gelince parayı `DEPOSIT_TREASURY` cüzdanına aktarır.
+3. Aktarım zincirde onaylanınca tutar üyenin bakiyesine **bir kez** yazılır (not: "Otomatik (Solana)").
+   Aktarım başarısız olursa para adreste kalır ve bir sonraki turda yeniden denenir.
+
+Ağ ücretlerini "ücret cüzdanı" öder; adresi yönetim panelinde görünür. İçinde biraz SOL
+(ör. 0,1 SOL ≈ birkaç bin aktarım) bulundurun, azalınca panel uyarır.
+
+Güvenlik:
+- `DEPOSIT_MASTER_SEED` bütün yatırma adreslerinin anahtarıdır. Gizli tutun ve yedekleyin;
+  kaybolursa adreslerde kalan paraya erişilemez, sızarsa adreslerdeki para çalınabilir.
+  Para birkaç saniye içinde ana cüzdana aktarıldığı için risk adreslerde bekleyen tutarla sınırlıdır.
+- Ana cüzdanın (`DEPOSIT_TREASURY`) anahtarı sunucuya hiç girmez.
+- Üyeler yalnızca **Solana ağında USDT** göndermeli. Başka ağdan veya başka token gönderilirse otomatik algılanmaz.
+
 ## Bu sürümde olmayanlar
 
-- Blokzincirden otomatik yatırma algılama ve otomatik çekim gönderimi (şimdilik yönetici elle onaylar)
+- Otomatik çekim gönderimi (çekimleri yönetici gönderir ve işlem imzasını girer); MST yatırma elle onaylanır
 - E-posta doğrulama, şifre sıfırlama, iki adımlı doğrulama (2FA), KYC
 
 ## Önemli uyarılar

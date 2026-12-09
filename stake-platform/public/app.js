@@ -752,15 +752,25 @@ async function viewWallet(app) {
 
   function renderForms() {
     const d = st.data;
-    $("#depositBox").innerHTML = d.depositAddress
+    const auto = d.autoDeposit;
+    const autoHtml = auto
+      ? `<p class="note">${L(`Bu adres size özeldir. Buraya yalnızca <b>Solana ağı</b> üzerinden <b>USDT</b> gönderin; birkaç dakika içinde bakiyenize kendiliğinden eklenir. İşlem kodu girmeniz gerekmez.`, `This address is yours alone. Send only <b>USDT</b> on the <b>Solana network</b> to it; it's added to your balance automatically within a few minutes. No transaction hash needed.`)}</p>
+        <div class="addr"><span id="autoAddr">${esc(auto.address)}</span><button class="btn ghost sm" id="copyAuto" type="button">${L("Kopyala", "Copy")}</button></div>
+        <div class="rows"><div><span>${L("Ağ", "Network")}</span><span>Solana (SPL)</span></div><div><span>${L("Varlık", "Asset")}</span><span>USDT</span></div>
+          <div><span>${L("En az", "Minimum")}</span><span class="num">${fmtAmt(auto.minUsdt)} USDT</span></div></div>
+        <p class="note warn">${L("Başka ağdan (BNB Chain, Tron, Ethereum) ya da başka bir token gönderirseniz bakiyenize eklenmez ve geri alınamayabilir. En az tutarın altındaki gönderimler adreste birikir, toplam en az tutara ulaşınca eklenir.", "Sending on another network (BNB Chain, Tron, Ethereum) or another token won't be credited and may be lost. Amounts below the minimum wait at the address and are credited once the total reaches it.")}</p>
+        ${d.depositAddress ? `<details class="manual-dep"><summary>${L(`${esc(sym())} yatırmak için`, `To deposit ${esc(sym())}`)}</summary>` : ""}`
+      : "";
+    $("#depositBox").innerHTML = autoHtml + (d.depositAddress
       ? `<p class="note">${L(`Yalnızca <b>${esc(d.network)}</b> ağından gönderin. Gönderdikten sonra işlem hash'ini aşağıya girin; kontrol edildikten sonra bakiyenize eklenir.`, `Send only on the <b>${esc(d.network)}</b> network. Then enter the transaction hash below; it's added to your balance once checked.`)}</p>
         <div class="addr"><span>${esc(d.depositAddress)}</span><button class="btn ghost sm" id="copyAddr" type="button">${L("Kopyala", "Copy")}</button></div>
         <form id="depForm" class="form-stack" novalidate>
-          <label class="field"><span>${L("Varlık", "Asset")}</span><div class="input"><select name="asset"><option value="USDT">USDT</option><option value="TOKEN">${esc(sym())}</option></select></div></label>
+          <label class="field"><span>${L("Varlık", "Asset")}</span><div class="input"><select name="asset">${auto ? "" : `<option value="USDT">USDT</option>`}<option value="TOKEN">${esc(sym())}</option></select></div></label>
           <label class="field"><span>${L("Gönderdiğiniz miktar", "Amount sent")}</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off"></div></label>
-          <label class="field"><span>${L("İşlem hash'i (tx hash)", "Transaction hash")}</span><div class="input"><input name="txHash" autocomplete="off" placeholder="0x…"></div></label>
-          <button class="btn block" type="submit">${L("Yatırmayı bildir", "Report deposit")}</button></form>`
-      : `<p class="note">${L("Yatırma adresi henüz tanımlanmadı. Yönetici <code>DEPOSIT_ADDRESS</code> ayarını yaptığında burada görünecek.", "No deposit address yet. It appears here once the admin sets <code>DEPOSIT_ADDRESS</code>.")}</p>`;
+          <label class="field"><span>${L("İşlem hash'i (tx hash)", "Transaction hash")}</span><div class="input"><input name="txHash" autocomplete="off" placeholder="${auto ? "5h…" : "0x…"}"></div></label>
+          <button class="btn block" type="submit">${L("Yatırmayı bildir", "Report deposit")}</button></form>${auto ? "</details>" : ""}`
+      : auto ? "" : `<p class="note">${L("Yatırma adresi henüz tanımlanmadı. Yönetici <code>DEPOSIT_ADDRESS</code> ayarını yaptığında burada görünecek.", "No deposit address yet. It appears here once the admin sets <code>DEPOSIT_ADDRESS</code>.")}</p>`);
+    $("#copyAuto")?.addEventListener("click", () => navigator.clipboard.writeText(auto.address).then(() => toast(L("Adres kopyalandı.", "Address copied.")), () => toast(L("Kopyalanamadı, adresi elle seçin.", "Couldn't copy; select the address manually."), true)));
     const depForm = $("#depForm");
     if (depForm) {
       $("#copyAddr").onclick = () => navigator.clipboard.writeText(d.depositAddress).then(() => toast(L("Adres kopyalandı.", "Address copied.")), () => toast(L("Kopyalanamadı, adresi elle seçin.", "Couldn't copy; select the address manually."), true));
@@ -778,7 +788,7 @@ async function viewWallet(app) {
     $("#withdrawBox").innerHTML = `<form id="wdForm" class="form-stack" novalidate>
       <label class="field"><span>${L("Varlık", "Asset")}</span><div class="input"><select name="asset"><option value="USDT">USDT</option><option value="TOKEN">${esc(sym())}</option></select></div></label>
       <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off"><button type="button" class="linkbtn" id="wdMax">${L("Tümü", "Max")}</button></div></label>
-      <label class="field"><span>${L("Alıcı cüzdan adresi", "Recipient wallet address")} (${esc(d.network)})</span><div class="input"><input name="address" autocomplete="off" placeholder="0x…"></div></label>
+      <label class="field"><span>${L("Alıcı cüzdan adresi", "Recipient wallet address")} (${esc(d.network)})</span><div class="input"><input name="address" autocomplete="off" placeholder="${auto ? L("Solana adresi", "Solana address") : "0x…"}"></div></label>
       <div class="rows" id="wdSum"></div>
       <button class="btn block" type="submit">${L("Çekim talebi oluştur", "Request withdrawal")}</button>
       <p class="note">${L("Talepler güvenlik kontrolünden sonra gönderilir. O sırada tutar bakiyenizde kilitli görünür.", "Requests are sent after a security check. Until then the amount shows as locked.")}</p></form>`;
@@ -829,7 +839,7 @@ async function viewWallet(app) {
     box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${st.tab === "deposits" ? L("İşlem hash'i", "Tx hash") : L("Adres", "Address")}</th><th>${L("Durum", "Status")}</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${fmtDate(r.created_at)}</td><td>${esc(assetName(r.asset))}</td><td class="r num">${fmtAmt(r.amount)}</td>
         <td><span class="mono-cut" title="${esc(r.tx_hash ?? r.address)}">${esc(st.tab === "deposits" ? r.tx_hash : r.address)}</span></td>
-        <td>${statusTag(r.status)}${r.note ? ` <span class="note">${esc(r.note)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+        <td>${statusTag(r.status)}${r.note ? ` <span class="note">${esc(I18N.tx(r.note))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
   async function load() {
@@ -866,6 +876,7 @@ async function viewAdmin(app) {
     <div class="stat-row" id="stats"></div>
     <div class="admin-grid">
       ${S.config.chain ? `<div class="panel wide" id="chainPool"><div class="panel-h"><h2>${L("Likidite havuzu (Solana programı)", "Liquidity pool (Solana program)")}</h2><span class="note" id="chainPoolTag"></span></div><div class="panel-b"><span class="note">${L("Yükleniyor…", "Loading\u2026")}</span></div></div>` : ""}
+      <div class="panel wide" id="autoDep" hidden></div>
       <div class="panel wide"><div class="panel-h"><h2>${L("Para özeti", "Money overview")}</h2><span class="note">${L("Sitenin yatırma adresine giren ve çıkan", "In and out of the site's deposit address")}</span></div><div id="money"></div></div>
       <div class="panel wide"><div class="panel-h"><h2>${L("Yatırma talepleri", "Deposit requests")}</h2></div><div id="deps"></div></div>
       <div class="panel wide"><div class="panel-h"><h2>${L("Çekim talepleri", "Withdrawal requests")}</h2></div><div id="wds"></div></div>
@@ -890,6 +901,7 @@ async function viewAdmin(app) {
 
     const statusTag = (s) => ({ pending: `<span class="tag warn">${L("Bekliyor", "Pending")}</span>`, approved: `<span class="tag ok">${L("Onaylandı", "Approved")}</span>`, sent: `<span class="tag ok">${L("Gönderildi", "Sent")}</span>`, rejected: `<span class="tag bad">${L("Reddedildi", "Rejected")}</span>` })[s];
     const m = ov.money, n = (v) => +v;
+    S.adminMoney = m;
     const moneyRow = (label, key, cls = "") => `<tr><td>${label}</td><td class="r num ${cls}">${fmtAmt(m[key].USDT)}</td><td class="r num ${cls}">${fmtAmt(m[key].TOKEN)}</td></tr>`;
     const held = { USDT: n(m.depositsApproved.USDT) - n(m.withdrawalsSent.USDT), TOKEN: n(m.depositsApproved.TOKEN) - n(m.withdrawalsSent.TOKEN) };
     $("#money").innerHTML = `<div class="table-wrap"><table><thead><tr><th></th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
@@ -1020,9 +1032,44 @@ async function viewAdmin(app) {
     }
   }
 
+  // Otomatik Solana yatırma: ana cüzdan bakiyesi, ücret cüzdanının SOL'u, son tarama
+  async function loadAutoDep() {
+    const box = $("#autoDep");
+    let d;
+    try {
+      d = await api("GET", "/api/admin/deposit-status");
+    } catch (e) {
+      if (live()) { box.hidden = false; box.innerHTML = `<div class="panel-h"><h2>${L("Otomatik yatırma (Solana)", "Automatic deposits (Solana)")}</h2></div><div class="empty">${esc(e.message)}</div>`; }
+      return;
+    }
+    if (!live() || !d.enabled) return;
+    box.hidden = false;
+    const ago = d.lastScanAt ? Math.max(0, Math.round(Date.now() / 1000 - d.lastScanAt)) : null;
+    const owed = +(S.adminMoney?.userHoldings.USDT ?? 0);
+    const lowSol = d.feePayerSol < 0.01;
+    const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+    const link = (a) => (S.config.chain ? `<a href="${explorerUrl("address", a)}" target="_blank" rel="noopener">${short(a)}</a>` : `<span class="mono-cut">${esc(a)}</span>`);
+    box.innerHTML = `<div class="panel-h"><h2>${L("Otomatik yatırma (Solana)", "Automatic deposits (Solana)")}</h2>
+        ${d.lastError ? `<span class="tag bad">${L("Hata", "Error")}</span>` : `<span class="tag ok">${L("Çalışıyor", "Running")}</span>`}</div>
+      <div class="panel-b"><div class="pool-grid">
+        <div class="pool-main"><span>${L("Ana cüzdandaki USDT", "USDT in the treasury")}</span><b>${fmt(+d.treasuryUsdt, 2, 2)}</b>
+          <small>${+d.treasuryUsdt + 1e-9 < owed ? L(`Kullanıcıların sitedeki bakiyesinden (${fmtAmt(owed)} USDT) az. Çekimleri karşılamak için eksik var.`, `Less than users' balances on the site (${fmtAmt(owed)} USDT). You're short for withdrawals.`) : L(`Kullanıcıların sitedeki bakiyesi: ${fmtAmt(owed)} USDT.`, `Users' balances on the site: ${fmtAmt(owed)} USDT.`)}</small></div>
+        <div class="rows">
+          <div><span>${L("Ana cüzdan", "Treasury")}</span>${link(d.treasury)}</div>
+          <div><span>${L("Ücret cüzdanı (SOL)", "Fee wallet (SOL)")}</span><span>${link(d.feePayer)} <span class="num ${lowSol ? "down" : ""}">${fmt(d.feePayerSol, 4)} SOL</span></span></div>
+          <div><span>${L("Son tarama", "Last scan")}</span><span>${ago === null ? L("Henüz yok", "Not yet") : L(`${ago} sn önce`, `${ago}s ago`)}</span></div>
+          <div><span>${L("Aktarımlar", "Transfers")}</span><span>${L(`${d.confirmed} tamam, ${d.pending} onay bekliyor, ${d.failed} yeniden denendi`, `${d.confirmed} done, ${d.pending} confirming, ${d.failed} retried`)}</span></div>
+          <div><span>${L("En az yatırma", "Minimum deposit")}</span><span class="num">${fmtAmt(d.minUsdt)} USDT</span></div>
+        </div></div>
+        ${lowSol ? `<p class="note warn">${L("Ücret cüzdanında SOL azaldı. Aktarımların işlem ücretini bu cüzdan öder; yukarıdaki adrese biraz SOL gönderin, yoksa yatırmalar bakiyeye geçmez.", "The fee wallet is low on SOL. It pays the network fee for transfers; send some SOL to the address above or deposits won't be credited.")}</p>` : ""}
+        ${d.lastError ? `<p class="note warn">${L("Son hata:", "Last error:")} ${esc(d.lastError)}</p>` : ""}
+        <p class="note">${L("Her kullanıcının kendi yatırma adresi var. Gelen USDT birkaç saniye içinde ana cüzdana aktarılır ve aktarım onaylanınca kullanıcının bakiyesine kendiliğinden yazılır; bu yatırmalar aşağıdaki listede “Onaylandı” olarak görünür.", "Every user has their own deposit address. Incoming USDT moves to the treasury within seconds and is credited to the user automatically once confirmed; these deposits show as “Approved” in the list below.")}</p></div>`;
+  }
+
   await load();
   loadChain();
-  every(15000, () => { load().catch(() => {}); loadChain(); });
+  loadAutoDep();
+  every(15000, () => { load().catch(() => {}); loadChain(); loadAutoDep(); });
 }
 
 // ---------------------------------------------------------------- Yönlendirme

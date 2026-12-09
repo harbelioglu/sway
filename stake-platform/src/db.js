@@ -135,6 +135,20 @@ CREATE TABLE IF NOT EXISTS withdrawals (
   reviewed_by INTEGER REFERENCES users(id)
 );
 
+-- Otomatik yatırma: kullanıcı adresinden ana cüzdana aktarımlar (onaylanınca bakiyeye yazılır)
+CREATE TABLE IF NOT EXISTS sweeps (
+  id                      INTEGER PRIMARY KEY,
+  user_id                 INTEGER NOT NULL REFERENCES users(id),
+  amount                  INTEGER NOT NULL CHECK (amount > 0),
+  signature               TEXT NOT NULL UNIQUE,
+  last_valid_block_height INTEGER NOT NULL,
+  status                  TEXT NOT NULL CHECK (status IN ('sent', 'confirmed', 'failed')),
+  error                   TEXT,
+  created_at              INTEGER NOT NULL,
+  settled_at              INTEGER
+);
+CREATE INDEX IF NOT EXISTS sweeps_status ON sweeps(status);
+
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

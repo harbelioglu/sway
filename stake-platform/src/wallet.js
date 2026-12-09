@@ -1,12 +1,20 @@
-// Yatırma / çekme talepleri. Blokzincir doğrulamasını şimdilik yönetici elle yapar.
+// Yatırma / çekme talepleri. Elle bildirilen yatırmaları yönetici onaylar; otomatik Solana yatırma
+// açıksa USDT yatırmaları solana-deposits.js tarafından kendiliğinden bakiyeye yazılır.
 const { tx } = require("./db");
 const { bad, notFound } = require("./errors");
 const { toUnits, fromUnits } = require("./money");
 const { move } = require("./ledger");
 const { systemIds } = require("./system");
 
-const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+// BNB Chain / Ethereum biçimi (0x…) ve Solana biçimi (base58) kabul edilir; hangisinin geçerli olduğu
+// DEPOSIT_MODE ayarına göre seçilir.
+const EVM_TX = /^0x[0-9a-fA-F]{64}$/;
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const SOL_TX = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const isSolana = (ctx) => ctx.config.deposit?.mode === "solana";
+const txHashOk = (ctx, h) => (isSolana(ctx) ? SOL_TX : EVM_TX).test(h);
+const addressOk = (ctx, a) => (isSolana(ctx) ? SOL_ADDRESS : EVM_ADDRESS).test(a);
 
 function parseAsset(asset) {
   if (asset !== "USDT" && asset !== "TOKEN") throw bad("Geçersiz varlık.");
@@ -18,7 +26,8 @@ function createDeposit(ctx, userId, { asset, amount, txHash }) {
   const units = toUnits(amount, "Miktar");
   if (units <= 0) throw bad("Miktar sıfırdan büyük olmalı.");
   txHash = String(txHash ?? "").trim();
-  if (!TX_HASH.test(txHash)) throw bad("İşlem hash'i 0x ile başlayan 66 karakter olmalı.");
+  if (!txHashOk(ctx, txHash))
+    throw bad(isSolana(ctx) ? "İşlem imzası geçersiz (Solana işlem imzası girin)." : "İşlem hash'i 0x ile başlayan 66 karakter olmalı.");
   if (ctx.db.prepare("SELECT 1 FROM deposits WHERE tx_hash = ?").get(txHash))
     throw bad("Bu işlem hash'i daha önce bildirilmiş.");
   const { lastInsertRowid } = ctx.db
@@ -48,7 +57,8 @@ function createWithdrawal(ctx, userId, { asset, amount, address }) {
   const units = toUnits(amount, "Miktar");
   if (units <= 0) throw bad("Miktar sıfırdan büyük olmalı.");
   address = String(address ?? "").trim();
-  if (!ADDRESS.test(address)) throw bad("Cüzdan adresi 0x ile başlayan 42 karakter olmalı.");
+  if (!addressOk(ctx, address))
+    throw bad(isSolana(ctx) ? "Geçerli bir Solana cüzdan adresi girin." : "Cüzdan adresi 0x ile başlayan 42 karakter olmalı.");
   const fee = withdrawFee(ctx, asset);
   return tx(ctx.db, () => {
     const { lastInsertRowid } = ctx.db
@@ -70,7 +80,7 @@ function reviewWithdrawal(ctx, adminId, withdrawalId, approve, { txHash = null, 
     if (w.status !== "pending") throw bad("Bu talep zaten sonuçlandırılmış.");
     const total = w.amount + w.fee;
     if (approve) {
-      if (!TX_HASH.test(String(txHash ?? ""))) throw bad("Gönderim işleminin hash'ini girin.");
+      if (!txHashOk(ctx, String(txHash ?? "").trim())) throw bad("Gönderim işleminin hash'ini girin.");
       move(ctx, w.user_id, w.asset, 0, -w.amount, "withdrawal_sent", "withdrawal", w.id);
       move(ctx, w.user_id, w.asset, 0, -w.fee, "withdrawal_fee", "withdrawal", w.id);
       move(ctx, systemIds(ctx).fees, w.asset, w.fee, 0, "withdrawal_fee", "withdrawal", w.id);

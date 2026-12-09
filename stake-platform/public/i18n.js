@@ -19,6 +19,7 @@
 
   // Sunucu / program hata mesajları: Türkçe metin -> İngilizce
   const ERR = {
+    "Otomatik (Solana)": "Automatic (Solana)",
     "Ad soyad 2–60 karakter olmalı.": "Full name must be 2–60 characters.",
     "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.": "Something went wrong. Please try again.",
     "Bu e-posta adresiyle kayıtlı bir hesap var.": "An account with this email already exists.",
@@ -45,6 +46,8 @@
     "Geçersiz varlık.": "Invalid asset.",
     "Geçersiz çekim şekli.": "Invalid claim type.",
     "Gönderim işleminin hash'ini girin.": "Enter the hash of the payout transaction.",
+    "İşlem imzası geçersiz (Solana işlem imzası girin).": "Invalid transaction signature (enter a Solana transaction signature).",
+    "Geçerli bir Solana cüzdan adresi girin.": "Enter a valid Solana wallet address.",
     "Günlük getiri %0 ile %10 arasında olmalı (en fazla 2 ondalık).": "The daily reward must be between 0% and 10% (at most 2 decimals).",
     "Harcanacak USDT tutarını girin.": "Enter the USDT amount to spend.",
     "Kayıt bulunamadı.": "Record not found.",
