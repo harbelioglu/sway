@@ -2,6 +2,7 @@ const { openDb } = require("../src/db");
 const { seed } = require("../src/seed");
 const { createApp } = require("../src/app");
 const baseConfig = require("../src/config");
+const custody = require("../src/custody");
 
 async function startApp(overrides = {}) {
   const clock = { t: 1_800_000_000 };
@@ -10,11 +11,12 @@ async function startApp(overrides = {}) {
     demoMode: true,
     sessionDays: 3650,
     admin: { email: "admin@test.dev", password: "AdminPass123" },
-    token: { ...baseConfig.token, supply: "1000000" },
-    rewardPoolInitial: "100000",
+    chain: { ...baseConfig.chain, mode: "sim" },
+    custody: { ...baseConfig.custody, masterSeed: "" },
     ...overrides,
   };
   const ctx = { db: openDb(":memory:"), config, now: () => clock.t };
+  custody.init(ctx);
   seed(ctx, () => {});
   const server = createApp(ctx).listen(0);
   await new Promise((r) => server.once("listening", r));

@@ -7,7 +7,7 @@ test("kayıt, oturum, çıkış ve tekrar giriş", async (t) => {
   t.after(app.close);
   const c = client(app.base);
 
-  assert.equal((await c.get("/api/me/balances")).status, 401);
+  assert.equal((await c.get("/api/me/account")).status, 401);
   const reg = await c.post("/api/auth/register", { email: "Ali@Test.dev", name: "Ali Veli", password: "Sifre12345" });
   assert.equal(reg.status, 200);
   assert.equal(reg.data.user.email, "ali@test.dev");
@@ -33,7 +33,7 @@ test("kayıt doğrulaması ve aynı e-postayla ikinci kayıt", async (t) => {
   assert.equal((await client(app.base).post("/api/auth/register", { email: "A@B.dev", name: "Ad", password: "Sifre12345" })).status, 409);
 });
 
-test("CSRF başlığı olmayan istek reddedilir, sistem hesabıyla giriş yapılamaz", async (t) => {
+test("CSRF başlığı olmayan istek reddedilir, olmayan hesapla giriş yapılamaz", async (t) => {
   const app = await startApp();
   t.after(app.close);
   const res = await fetch(app.base + "/api/auth/login", {
@@ -42,7 +42,7 @@ test("CSRF başlığı olmayan istek reddedilir, sistem hesabıyla giriş yapıl
     body: JSON.stringify({ email: "admin@test.dev", password: "AdminPass123" }),
   });
   assert.equal(res.status, 403);
-  const sys = await client(app.base).post("/api/auth/login", { email: "fees@system.local", password: "x" });
+  const sys = await client(app.base).post("/api/auth/login", { email: "yok@system.local", password: "x" });
   assert.equal(sys.status, 401);
 });
 
@@ -68,7 +68,7 @@ test("oturum süresi dolunca yeniden giriş gerekir", async (t) => {
   const app = await startApp({ sessionDays: 7 });
   t.after(app.close);
   const c = await registered(app.base, "s@s.dev");
-  assert.equal((await c.get("/api/me/balances")).status, 200);
+  assert.equal((await c.get("/api/me/account")).status, 200);
   app.clock.t += 8 * 86400;
-  assert.equal((await c.get("/api/me/balances")).status, 401);
+  assert.equal((await c.get("/api/me/account")).status, 401);
 });

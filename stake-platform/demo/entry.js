@@ -1,18 +1,13 @@
 import initSqlJs from "sql.js/dist/sql-wasm.js";
 import wasm from "sql.js/dist/sql-wasm.wasm";
 const config = require("../src/config.js");
-const { openDb, tx } = require("../src/db.js");
-const { seed, DEFAULT_PLANS } = require("../src/seed.js");
+const { openDb } = require("../src/db.js");
+const { seed } = require("../src/seed.js");
 const { createApp } = require("../src/app.js");
 const auth = require("../src/auth.js");
-const wallet = require("../src/wallet.js");
-const exchange = require("../src/exchange.js");
-const staking = require("../src/staking.js");
-const { balancesOf } = require("../src/ledger.js");
-const { fromUnits } = require("../src/money.js");
-const marketMaker = require("../src/marketmaker.js");
+const custody = require("../src/custody.js");
 
-const K = { db: "stakeDemo.db.v1", off: "stakeDemo.offset.v1", sid: "stakeDemo.sid.v1" };
+const K = { db: "stakeDemo.db.v3", off: "stakeDemo.offset.v3", sid: "stakeDemo.sid.v3" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -29,9 +24,8 @@ Object.assign(config, {
   demoMode: true,
   sessionDays: 3650,
   admin: { email: "admin@demo.dev", password: "Admin12345" },
-  depositAddress: "0x8f3a21c94b7e5d06a1f2c3b4d5e6f708192a3b4c",
-  // Tahtayı son fiyatın iki yanında dolu tutan piyasa yapıcı (yönetici hesabıyla)
-  marketMaker: { enabled: true, email: "", startPrice: "0.1", levels: 9, spreadBps: 50, stepBps: 35, levelQty: "4000", sizeGrowth: 0.45, intervalSec: 3 },
+  chain: { ...config.chain, mode: "sim", programId: "", cluster: "demo" },
+  custody: { ...config.custody, masterSeed: "" },
 });
 
 let ctx, app, sid = store.get(K.sid) || "";
@@ -47,112 +41,57 @@ function save() {
   store.set(K.off, String(offset));
 }
 
-function seedMarket() {
+const BOTS = ["alici1@demo.dev", "alici2@demo.dev", "alici3@demo.dev"];
+const botIds = () => BOTS.map((e) => ctx.db.prepare("SELECT id FROM users WHERE email = ?").get(e)?.id).filter(Boolean);
+
+async function seedMarket() {
   const now = Math.floor(Date.now() / 1000);
-  const adminId = ctx.db.prepare("SELECT id FROM users WHERE role = 'admin'").get().id;
-  const botId = auth.createUser(ctx, { email: "piyasa@demo.dev", name: "Piyasa Yapıcı", password: "Piyasa12345", role: "user" });
-  const ayseId = auth.createUser(ctx, { email: "ayse@demo.dev", name: "Ayşe Yılmaz", password: "Demo12345", role: "user" });
-  const plans = staking.listPlans(ctx);
-  const planId = (name) => plans.find((p) => p.name === name).id;
+  for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user" });
+  const ayse = auth.createUser(ctx, { email: "ayse@demo.dev", name: "Ayşe Yılmaz", password: "Demo12345", role: "user" });
+  const bots = botIds();
   let rnd = 20261209;
   const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
 
-  tx(ctx.db, () => {
-    for (let i = 0; i < 150; i++) wallet.faucet(ctx, adminId);
-    for (let i = 0; i < 150; i++) wallet.faucet(ctx, botId);
-
-    // Örnek üye: 10 gün önce MST almış ve stake etmiş.
-    seedClock = now - 10 * 86400;
-    wallet.faucet(ctx, ayseId); wallet.faucet(ctx, ayseId);
-    exchange.placeOrder(ctx, adminId, { side: "sell", type: "limit", price: "0.085", qty: "6000" });
-    exchange.placeOrder(ctx, ayseId, { side: "buy", type: "market", quote: "510" });
-    seedClock += 600;
-    staking.stake(ctx, ayseId, { planId: planId("90 gün"), amount: "4000" });
-    staking.stake(ctx, ayseId, { planId: planId("90 gün"), amount: "1000" });
-
-    // Son 24 saatin işlemleri (grafik için).
-    let p = 0.088;
-    for (let k = 0; k < 96; k++) {
-      for (let j = 0; j < 3; j++) {
-        seedClock = now - 86400 + k * 900 + j * 280 + Math.floor(r() * 240);
-        p += (0.1 - p) * 0.018 + (r() - 0.5) * 0.0013;
-        const last = k === 95 && j === 2;
-        if (last) p = 0.1;
-        const price = p.toFixed(4);
-        const qty = String(Math.round((800 + r() * 7200) / 10) * 10);
-        const botTok = balancesOf(ctx, botId).TOKEN.available / 1e6;
-        if (r() < 0.6 || botTok < Number(qty) || last) {
-          exchange.placeOrder(ctx, adminId, { side: "sell", type: "limit", price, qty });
-          exchange.placeOrder(ctx, botId, { side: "buy", type: "limit", price, qty });
-        } else {
-          exchange.placeOrder(ctx, adminId, { side: "buy", type: "limit", price, qty });
-          exchange.placeOrder(ctx, botId, { side: "sell", type: "limit", price, qty });
-        }
-      }
+  // Son 7 günün işlemleri (grafik için): simüle alıcılar eğriden alıp satar.
+  seedClock = now - 7 * 86400;
+  for (const id of bots) for (let k = 0; k < 6; k++) await custody.faucet(ctx, id);
+  for (let k = 0; k < 140; k++) {
+    seedClock = now - 7 * 86400 + Math.floor((k / 140) * (7 * 86400 - 3600)) + Math.floor(r() * 1200);
+    const id = bots[k % bots.length];
+    const acc = await custody.account(ctx, id);
+    try {
+      if (r() < 0.62 && +acc.balances.USDT.available > 40) await custody.buy(ctx, id, { usdt: (20 + r() ** 2 * 260).toFixed(2) });
+      else if (+acc.balances.MST.available > 300) await custody.sell(ctx, id, { mst: String(Math.round(200 + r() * 2000)) });
+    } catch {}
+    // Örnek üye: 10 gün önce değil, grafiğin ortasında alıp stake etmiş olsun.
+    if (k === 30) {
+      await custody.faucet(ctx, ayse);
+      await custody.buy(ctx, ayse, { usdt: "900" });
+      seedClock += 600;
+      const a = await custody.account(ctx, ayse);
+      await custody.stake(ctx, ayse, { planIndex: 0, amount: String(Math.floor(+a.balances.MST.available * 0.8)) });
     }
-    seedClock = now - 120;
-    marketMaker.tick(ctx);
-    seedClock = null;
-  });
+  }
+  seedClock = null;
 }
 
-// ---- Simülasyon: piyasadaki diğer alıcı ve satıcılar (yalnızca demo) ----
-let sentiment = 0;
+// ---- Simülasyon: diğer alıcı ve satıcılar (yalnızca demo) ----
 let lastSave = 0;
 function saveSoon() { if (realNow() - lastSave > 20000) { lastSave = realNow(); save(); } }
-
-function simStep() {
-  const bot = ctx.db.prepare("SELECT id FROM users WHERE email = 'piyasa@demo.dev'").get();
-  if (!bot) return;
-  const last = Number(exchange.ticker(ctx).last || 0.1);
-  // Yavaş değişen bir piyasa havası; fiyat çok uzaklaşırsa geri çeker
-  sentiment = Math.max(-1, Math.min(1, sentiment * 0.93 + (Math.random() - 0.5) * 0.5 + (0.1 - last) * 4));
-  const buyProb = 0.5 + sentiment * 0.3;
-  const bal = balancesOf(ctx, bot.id);
-  const tok = bal.TOKEN.available / 1e6;
-  const usdt = bal.USDT.available / 1e6;
+async function simStep() {
+  const bots = botIds();
+  if (!bots.length) return;
+  const id = bots[Math.floor(Math.random() * bots.length)];
+  const acc = await custody.account(ctx, id);
+  if (+acc.balances.USDT.available < 200) await custody.faucet(ctx, id);
   try {
-    const r = Math.random();
-    if (r < 0.7) {
-      // Piyasa emri
-      if (Math.random() < buyProb && usdt > 50) {
-        const quote = Math.min(usdt * 0.5, 40 + Math.random() ** 2 * 900).toFixed(2);
-        exchange.placeOrder(ctx, bot.id, { side: "buy", type: "market", quote });
-      } else if (tok > 500) {
-        const qty = String(Math.min(Math.floor(tok * 0.5), Math.round(400 + Math.random() ** 2 * 9000)));
-        exchange.placeOrder(ctx, bot.id, { side: "sell", type: "market", qty });
-      }
-    } else if (r < 0.9) {
-      // Fiyata yakın limit emir (bir kısmı hemen eşleşir, bir kısmı defterde bekler)
-      const side = Math.random() < buyProb ? "buy" : "sell";
-      const price = (last * (1 + (side === "buy" ? -1 : 1) * (Math.random() * 0.006 - 0.0015))).toFixed(4);
-      const qty = String(Math.round(300 + Math.random() * 5000));
-      if (side === "sell" ? tok > Number(qty) : usdt > Number(qty) * Number(price)) exchange.placeOrder(ctx, bot.id, { side, type: "limit", price, qty });
-    } else {
-      // Bekleyen eski emirlerden birini iptal et
-      const o = ctx.db.prepare("SELECT id FROM orders WHERE user_id = ? AND status = 'open' ORDER BY id LIMIT 1").get(bot.id);
-      if (o) exchange.cancelOrder(ctx, bot.id, o.id);
-    }
-  } catch { /* yetersiz bakiye veya karşı emir yoksa bu turu atla */ }
-  marketMaker.tick(ctx);
-  pruneOld();
+    if (Math.random() < 0.55 && +acc.balances.USDT.available > 30) await custody.buy(ctx, id, { usdt: (15 + Math.random() ** 2 * 220).toFixed(2) });
+    else if (+acc.balances.MST.available > 200) await custody.sell(ctx, id, { mst: String(Math.round(150 + Math.random() * 1800)) });
+  } catch {}
   saveSoon();
 }
-
-// Tarayıcı deposu dolmasın: eşleşmeden iptal edilmiş eski emirleri ve net sıfır defter kayıtlarını temizle
-function pruneOld() {
-  if (Math.random() > 0.05) return;
-  const cutoff = Math.floor(Date.now() / 1000) - 1800;
-  tx(ctx.db, () => {
-    ctx.db.prepare(`DELETE FROM ledger WHERE ref_type = 'order' AND ref_id IN
-      (SELECT id FROM orders WHERE status = 'cancelled' AND filled = 0 AND updated_at < ?)`).run(cutoff);
-    ctx.db.prepare("DELETE FROM orders WHERE status = 'cancelled' AND filled = 0 AND updated_at < ?").run(cutoff);
-  });
-}
-
 function simLoop() {
-  try { simStep(); } catch (e) { console.error(e); }
-  setTimeout(simLoop, 1200 + Math.random() * 2600);
+  simStep().catch(console.error).finally(() => setTimeout(simLoop, 4000 + Math.random() * 6000));
 }
 
 const ready = (async () => {
@@ -161,29 +100,10 @@ const ready = (async () => {
   const saved = store.get(K.db);
   if (saved) try { globalThis.__SAVED = fromB64(saved); } catch {}
   ctx = { db: openDb(":memory:"), config, now: () => seedClock ?? Math.floor(Date.now() / 1000) };
-  if (seed(ctx, () => {})) { seedMarket(); save(); }
-  // Önceki demo sürümünden kalan veride planları günlük oranlara güncelle (mevcut stake'ler kendi koşullarını korur).
-  if (!ctx.db.prepare("SELECT 1 FROM meta WHERE key = 'plans_daily_v2'").get()) {
-    for (const p of DEFAULT_PLANS) ctx.db.prepare("UPDATE plans SET apr_bps = ? WHERE name = ?").run(Math.round(p.dailyPct * 100) * 365, p.name);
-    ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('plans_daily_v2', '1')").run();
-    save();
-  }
-  // Yalnızca 90 günlük plan: diğerlerini kapat, cayma bedeli %45 (mevcut stake'ler kendi koşullarıyla sürer).
-  if (!ctx.db.prepare("SELECT 1 FROM meta WHERE key = 'only_90'").get()) {
-    ctx.db.prepare("UPDATE plans SET active = 0 WHERE lock_days <> 90").run();
-    ctx.db.prepare("UPDATE plans SET early_penalty_bps = 4500, apr_bps = 36500 WHERE lock_days = 90").run();
-    ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('only_90', '1')").run();
-    save();
-  }
-  // Esnek plan kaldırıldı: yeni stake'e kapat (mevcut esnek stake'ler kendi koşullarıyla sürer).
-  if (!ctx.db.prepare("SELECT 1 FROM meta WHERE key = 'no_flex'").get()) {
-    ctx.db.prepare("UPDATE plans SET active = 0 WHERE lock_days = 0").run();
-    ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('no_flex', '1')").run();
-    save();
-  }
+  custody.init(ctx);
+  if (seed(ctx, () => {})) { await seedMarket(); save(); }
   app = createApp(ctx);
-  marketMaker.tick(ctx);
-  setTimeout(simLoop, 1500);
+  setTimeout(simLoop, 3000);
 })();
 
 const origFetch = window.fetch.bind(window);

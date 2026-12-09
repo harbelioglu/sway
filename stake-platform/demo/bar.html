@@ -13,8 +13,8 @@
 {
   const creds = " · <code>ayse@demo.dev</code> / <code>Demo12345</code> · ";
   document.getElementById("demoText").innerHTML = L(
-    `<b>Demo</b><span class="demobar-note"> · Veriler bu tarayıcıda tutulur; tahtadaki diğer alım-satımlar simülasyondur.</span> · Üye:${creds}Yönetici: <code>admin@demo.dev</code> / <code>Admin12345</code>`,
-    `<b>Demo</b><span class="demobar-note"> · Data stays in this browser; other trades on the board are simulated.</span> · Member:${creds}Admin: <code>admin@demo.dev</code> / <code>Admin12345</code>`
+    `<b>Demo</b><span class="demobar-note"> · Veriler bu tarayıcıda tutulur; “Simüle alıcı” hesaplarının alım-satımları simülasyondur.</span> · Üye:${creds}Yönetici: <code>admin@demo.dev</code> / <code>Admin12345</code>`,
+    `<b>Demo</b><span class="demobar-note"> · Data stays in this browser; trades by the “simulated buyer” accounts are simulated.</span> · Member:${creds}Admin: <code>admin@demo.dev</code> / <code>Admin12345</code>`
   );
   const resetLabel = L("Sıfırla", "Reset");
   document.querySelector('[data-adv="1"]').textContent = L("+1 gün", "+1 day");

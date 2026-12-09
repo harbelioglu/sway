@@ -424,3 +424,28 @@ table.adm-stakes th { font-size: 12px; }
 .adm-act input.cell:focus { border-color: var(--brand); outline: none; }
 .adm-sec .inline-form { max-width: 640px; }
 .adm-line + .adm-more { border-top: 0; }
+
+/* Piyasa: emanet adresiyle alım-satım */
+.ticker .t-main { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.ticker .t-pair { font-size: 22px; font-weight: 650; font-stretch: 78%; color: var(--ink-2); }
+.ticker .t-last { font-size: 44px; font-weight: 650; font-stretch: 75%; letter-spacing: -0.03em; line-height: 1; }
+.ticker .t-stat { display: grid; gap: 2px; }
+.ticker .t-stat span { font-size: 12px; color: var(--ink-3); }
+.ticker .t-stat b { font-size: 14px; font-weight: 500; }
+.mk-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; align-items: start; }
+.mk-grid .col { display: grid; gap: 12px; min-width: 0; }
+.seg.mini { width: auto; }
+.seg.mini button { padding: 5px 12px; font-size: 13px; }
+.trades-list .tr { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 3px 14px; }
+.trades-list .tr span:not(:first-of-type) { text-align: right; }
+.trades-list .tr.buy span:first-of-type { color: var(--buy); }
+.trades-list .tr.sell span:first-of-type { color: var(--sell); }
+.addr.big { font-size: 14px; padding: 14px; }
+code.wrap { overflow-wrap: anywhere; font-size: 12.5px; text-align: right; }
+.panel-b > .rows:empty, #fSummary:empty, #sEst:empty { display: none; }
+@media (max-width: 900px) {
+  .mk-grid { grid-template-columns: minmax(0, 1fr); }
+  .mk-grid .col.form-col { display: contents; }
+  .mk-grid .col.form-col > .panel:first-child { order: -2; }
+  .ticker .t-last { font-size: 36px; }
+}

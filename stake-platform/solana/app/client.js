@@ -11,74 +11,19 @@ import {
 } from "@solana/spl-token";
 import IDL from "../target/idl/mst_protocol.json";
 
-const U = 1_000_000n;
-const BPS = 10_000n;
-const DAY = 86_400n;
+import Curve from "../../src/chain/curve.js";
 
-/** "12,5" ya da "12.5" -> 12500000n (6 ondalık). Geçersizse null. */
-export function toUnits(text) {
-  const s = String(text ?? "").trim().replace(",", ".");
-  if (!/^\d+(\.\d{0,6})?$/.test(s)) return null;
-  const [i, f = ""] = s.split(".");
-  return BigInt(i) * U + BigInt((f + "000000").slice(0, 6));
-}
+const { toUnits, tokensForReserve, reserveForTokens, spotPrice, quoteBuy, quoteSell, pendingReward } = Curve;
+const { BPS, DAY } = Curve;
+export { toUnits, tokensForReserve, reserveForTokens, spotPrice, quoteBuy, quoteSell, pendingReward };
 export const fromUnits = (u) => Number(u) / 1e6;
 
-function isqrt(n) {
-  if (n < 2n) return n;
-  let x = 1n << BigInt(Math.ceil((n.toString(2).length + 1) / 2));
-  for (;;) {
-    const y = (x + n / x) / 2n;
-    if (y >= x) return x;
-    x = y;
-  }
-}
-const divUp = (a, c) => (a + c - 1n) / c;
-
-const area = (s, v) => s * (s + 2n * v);
-
-/** Programdaki tokens_for_reserve: (S'+V)² = (S+V)² + net × S(S+2V) / R */
-export function tokensForReserve(r, s, v, net) {
-  if (r <= 0n || s <= 0n) return 0n;
-  const w = s + v;
-  return isqrt(w * w + (net * area(s, v)) / r) - w;
-}
-/** Programdaki reserve_for_tokens: R' = R × S'(S'+2V) / (S(S+2V)), R' yukarı yuvarlanır */
-export function reserveForTokens(r, s, v, tokens) {
-  if (r <= 0n || s <= 0n || tokens >= s) return null;
-  let newR = divUp(r * area(s - tokens, v), area(s, v));
-  if (newR > r) newR = r;
-  if (newR <= 0n) return null;
-  return r - newR;
-}
-/** Anlık fiyat (USDT / MST): 2R(S+V) / (S(S+2V)) */
-export function spotPrice(r, s, v) {
-  if (s <= 0n) return 0;
-  const [R, S, V] = [Number(r), Number(s), Number(v)];
-  return (2 * R * (S + V)) / (S * (S + 2 * V));
-}
-export function quoteBuy(st, usdt) {
-  const fee = (usdt * BigInt(st.feeBps)) / BPS;
-  const tokens = tokensForReserve(st.reserve, st.supply, st.virtualSupply ?? 0n, usdt - fee);
-  return { fee, tokens };
-}
-export function quoteSell(st, tokens) {
-  const gross = reserveForTokens(st.reserve, st.supply, st.virtualSupply ?? 0n, tokens);
-  if (gross === null) return null;
-  const fee = (gross * BigInt(st.feeBps)) / BPS;
-  return { fee, out: gross - fee };
-}
 /** Kurucu payı: kilit boyunca biriken ödül ve kilit açılınca basılacak toplam (programdaki formül) */
 function founderInfo(f) {
   const amount = BigInt(f.amount.toString());
   const startTs = f.startTs.toNumber(), unlockTs = f.unlockTs.toNumber();
   const reward = (amount * BigInt(f.dailyBps) * BigInt(Math.max(0, unlockTs - startTs))) / (BPS * DAY);
   return { beneficiary: f.beneficiary.toBase58(), amount, dailyBps: f.dailyBps, startTs, unlockTs, released: f.released, reward, total: amount + reward };
-}
-export function pendingReward(p, nowSec) {
-  const end = p.unlockTs > p.startTs ? (nowSec < p.unlockTs ? nowSec : p.unlockTs) : nowSec;
-  if (end <= p.lastTs) return 0n;
-  return (p.amount * BigInt(p.dailyBps) * BigInt(end - p.lastTs)) / (BPS * DAY);
 }
 
 const big = (bn) => BigInt(bn.toString());
@@ -87,6 +32,7 @@ const pk = (wallet) => new PublicKey(wallet.publicKey.toString());
 
 /** Cüzdan eklentisini bulur (Phantom, Solflare ya da Solana standardını izleyen başka bir cüzdan). */
 export function findWallet() {
+  if (typeof window === "undefined") return null;
   const w = window.phantom?.solana ?? window.solflare ?? window.solana;
   return w && typeof w.connect === "function" ? w : null;
 }
@@ -195,9 +141,19 @@ export function createClient({ rpcUrl, programId }) {
     } catch (e) {
       throw new Error(explain(e));
     }
-    const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-    if (res.value.err) throw new Error(explain(res.value.err));
+    await confirm(sig, lastValidBlockHeight);
     return sig;
+  }
+
+  /** İşlemin onayını sorgulayarak bekler; süresi dolarsa ya da başarısızsa hata verir. */
+  async function confirm(sig, lastValidBlockHeight) {
+    for (let i = 0; ; i++) {
+      const st = (await connection.getSignatureStatuses([sig])).value[0];
+      if (st?.err) throw new Error(explain(st.err));
+      if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return;
+      if (i % 5 === 4 && (await connection.getBlockHeight("confirmed")) > lastValidBlockHeight) throw new Error("İşlem zaman aşımına uğradı, tekrar deneyin");
+      await new Promise((r) => setTimeout(r, 700));
+    }
   }
 
   function explain(e) {
@@ -216,6 +172,13 @@ export function createClient({ rpcUrl, programId }) {
 
   return {
     connection,
+    program,
+    mintAddress: mint,
+    mstAta,
+    reserveAta,
+    reserveMint: () => cfg?.reserveMint,
+    send,
+    confirm,
     state,
     user,
     explain,

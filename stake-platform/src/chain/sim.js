@@ -1,0 +1,275 @@
+// Solana programının veritabanında çalışan taklidi: demo ve testler için.
+// Formüller ve kurallar programla aynıdır (curve.js): alımda %ücret + basım, satımda yakım,
+// stake ödülü saniye saniye birikir ve vade sonunda durur, vadesinden önce bitirilen stake'ten
+// cayma bedeli yakılır. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
+const crypto = require("crypto");
+const C = require("./curve");
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS sim_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sim_tokens (
+  owner  TEXT NOT NULL,
+  asset  TEXT NOT NULL CHECK (asset IN ('USDT', 'MST', 'SOL')),
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  PRIMARY KEY (owner, asset)
+);
+CREATE TABLE IF NOT EXISTS sim_positions (
+  address     TEXT PRIMARY KEY,
+  owner       TEXT NOT NULL,
+  plan_index  INTEGER NOT NULL,
+  amount      INTEGER NOT NULL,
+  daily_bps   INTEGER NOT NULL,
+  penalty_bps INTEGER NOT NULL,
+  start_ts    INTEGER NOT NULL,
+  unlock_ts   INTEGER NOT NULL,
+  last_ts     INTEGER NOT NULL,
+  claimed     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS sim_positions_owner ON sim_positions(owner);
+`;
+
+const VAULT = "SimVau1tReserveUSDT11111111111111111111111";
+const FEES = "SimFeeRecipientUSDT1111111111111111111111";
+const STAKE_VAULT = "SimStakeVau1tMST111111111111111111111111";
+
+/** Programın kurulumdaki varsayılanları (devnet kurulumu ile aynı) */
+const DEFAULTS = {
+  reserve: 9_900_000_000n, // 9.900 USDT
+  supply: 100_000_000_000n, // 100.000 MST
+  virtualSupply: 4_900_000_000_000n,
+  feeBps: 100,
+  plans: [{ lockDays: 90, dailyBps: 100, penaltyBps: 4500, minAmount: "100000000", active: true }],
+};
+
+class ChainError extends Error {}
+const fail = (msg) => {
+  throw new ChainError(msg);
+};
+
+function createSimChain(ctx, opts = {}) {
+  const db = ctx.db;
+  db.exec(SCHEMA);
+  const get = (k) => db.prepare("SELECT v FROM sim_state WHERE k = ?").get(k)?.v;
+  const put = (k, v) => db.prepare("INSERT INTO sim_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(k, String(v));
+  const bal = (owner, asset) => BigInt(db.prepare("SELECT amount FROM sim_tokens WHERE owner = ? AND asset = ?").get(owner, asset)?.amount ?? 0);
+  const setBal = (owner, asset, v) => {
+    if (v < 0n) fail("Bakiye yetersiz");
+    db.prepare("INSERT INTO sim_tokens (owner, asset, amount) VALUES (?, ?, ?) ON CONFLICT(owner, asset) DO UPDATE SET amount = excluded.amount").run(owner, asset, Number(v));
+  };
+  const add = (owner, asset, v) => setBal(owner, asset, bal(owner, asset) + v);
+  const sub = (owner, asset, v) => {
+    const b = bal(owner, asset);
+    if (b < v) fail("Bakiye yetersiz");
+    setBal(owner, asset, b - v);
+  };
+
+  if (get("supply") === undefined) {
+    const d = { ...DEFAULTS, ...(opts.initial ?? {}) };
+    put("supply", d.supply);
+    put("virtualSupply", d.virtualSupply);
+    put("feeBps", d.feeBps);
+    put("paused", 0);
+    put("totalStaked", 0);
+    put("plans", JSON.stringify(d.plans));
+    setBal(VAULT, "USDT", d.reserve);
+  }
+
+  const now = () => ctx.now();
+  const sig = () => "sim" + crypto.randomBytes(30).toString("hex").slice(0, 60);
+  const atomic = (fn) => {
+    db.exec("SAVEPOINT sim");
+    try {
+      const r = fn();
+      db.exec("RELEASE sim");
+      return r;
+    } catch (e) {
+      db.exec("ROLLBACK TO sim; RELEASE sim");
+      throw e;
+    }
+  };
+
+  function state() {
+    const reserve = bal(VAULT, "USDT");
+    const supply = BigInt(get("supply"));
+    const virtualSupply = BigInt(get("virtualSupply"));
+    return {
+      kind: "sim",
+      reserve,
+      supply,
+      virtualSupply,
+      feeBps: Number(get("feeBps")),
+      paused: get("paused") === "1",
+      totalStaked: BigInt(get("totalStaked")),
+      price: C.spotPrice(reserve, supply, virtualSupply),
+      feeRecipient: FEES,
+      reserveVault: VAULT,
+      plans: JSON.parse(get("plans")).map((p, index) => ({ index, ...p, minAmount: BigInt(p.minAmount) })),
+    };
+  }
+  const posRow = (r) => ({
+    address: r.address,
+    owner: r.owner,
+    planIndex: r.plan_index,
+    amount: BigInt(r.amount),
+    dailyBps: r.daily_bps,
+    penaltyBps: r.penalty_bps,
+    startTs: r.start_ts,
+    unlockTs: r.unlock_ts,
+    lastTs: r.last_ts,
+    claimed: BigInt(r.claimed),
+  });
+  const position = (owner, address) => {
+    const r = db.prepare("SELECT * FROM sim_positions WHERE address = ? AND owner = ?").get(address, owner);
+    if (!r) fail("Stake bulunamadı");
+    return posRow(r);
+  };
+  const mint = (owner, v) => {
+    add(owner, "MST", v);
+    put("supply", BigInt(get("supply")) + v);
+  };
+
+  return {
+    kind: "sim",
+    now,
+    async state() {
+      return state();
+    },
+    async accounts(owners) {
+      const out = new Map();
+      for (const o of owners) out.set(o, { usdt: bal(o, "USDT"), mst: bal(o, "MST"), sol: Number(bal(o, "SOL")) / 1e9, positions: [] });
+      const rows = db.prepare("SELECT * FROM sim_positions ORDER BY start_ts").all();
+      for (const r of rows) out.get(r.owner)?.positions.push(posRow(r));
+      return out;
+    },
+    async allPositions() {
+      return db.prepare("SELECT * FROM sim_positions ORDER BY start_ts").all().map(posRow);
+    },
+    async feeIncome() {
+      return bal(FEES, "USDT");
+    },
+    /** Demo: adrese test USDT basar */
+    async faucet(owner, usdt) {
+      add(owner, "USDT", usdt);
+      return sig();
+    },
+    async buy(signer, usdt, minTokens) {
+      return atomic(() => {
+        const st = state();
+        if (st.paused) fail("Program duraklatıldı");
+        if (usdt <= 0n) fail("Tutar sıfır olamaz");
+        const q = C.quoteBuy(st, usdt);
+        if (q.tokens <= 0n) fail("Tutar sıfır olamaz");
+        if (q.tokens < minTokens) fail("Fiyat beklenenden fazla değişti");
+        sub(signer.address, "USDT", usdt);
+        add(VAULT, "USDT", usdt - q.fee);
+        add(FEES, "USDT", q.fee);
+        mint(signer.address, q.tokens);
+        return sig();
+      });
+    },
+    async sell(signer, tokens, minUsdt) {
+      return atomic(() => {
+        if (tokens <= 0n) fail("Tutar sıfır olamaz");
+        const q = C.quoteSell(state(), tokens);
+        if (!q || q.out <= 0n) fail("Tutar sıfır olamaz");
+        if (q.out < minUsdt) fail("Fiyat beklenenden fazla değişti");
+        sub(signer.address, "MST", tokens);
+        put("supply", BigInt(get("supply")) - tokens);
+        sub(VAULT, "USDT", q.gross);
+        add(signer.address, "USDT", q.out);
+        add(FEES, "USDT", q.fee);
+        return sig();
+      });
+    },
+    async stake(signer, planIndex, amount) {
+      return atomic(() => {
+        const st = state();
+        if (st.paused) fail("Program duraklatıldı");
+        const plan = st.plans[planIndex];
+        if (!plan || !plan.active) fail("Plan bulunamadı");
+        if (amount <= 0n || amount < plan.minAmount) fail("Tutar planın en az tutarından küçük");
+        sub(signer.address, "MST", amount);
+        add(STAKE_VAULT, "MST", amount);
+        const t = now();
+        const address = "SimPos" + crypto.randomBytes(18).toString("hex").slice(0, 36);
+        db.prepare(`INSERT INTO sim_positions (address, owner, plan_index, amount, daily_bps, penalty_bps, start_ts, unlock_ts, last_ts)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(address, signer.address, planIndex, Number(amount), plan.dailyBps, plan.penaltyBps, t, t + plan.lockDays * 86400, t);
+        put("totalStaked", BigInt(get("totalStaked")) + amount);
+        return sig();
+      });
+    },
+    async claim(signer, address, compound) {
+      return atomic(() => {
+        const p = position(signer.address, address);
+        const t = now();
+        const reward = C.pendingReward(p, t);
+        if (reward <= 0n) fail("Çekilecek ödül yok");
+        const lastTs = p.unlockTs > p.startTs ? Math.min(t, p.unlockTs) : t;
+        if (compound) {
+          add(STAKE_VAULT, "MST", reward);
+          put("supply", BigInt(get("supply")) + reward);
+          put("totalStaked", BigInt(get("totalStaked")) + reward);
+        } else mint(signer.address, reward);
+        db.prepare("UPDATE sim_positions SET last_ts = ?, claimed = claimed + ?, amount = amount + ? WHERE address = ?")
+          .run(lastTs, Number(reward), compound ? Number(reward) : 0, address);
+        return { signature: sig(), reward };
+      }).signature;
+    },
+    /** Ödülü bas ve aynı işlemde USDT'ye çevir (programda tek işlem). */
+    async claimToUsdt(signer, address, tokens, minUsdt) {
+      return atomic(() => {
+        const p = position(signer.address, address);
+        const reward = C.pendingReward(p, now());
+        if (reward <= 0n) fail("Çekilecek ödül yok");
+        if (tokens > reward) tokens = reward;
+        const lastTs = p.unlockTs > p.startTs ? Math.min(now(), p.unlockTs) : now();
+        mint(signer.address, reward);
+        db.prepare("UPDATE sim_positions SET last_ts = ?, claimed = claimed + ? WHERE address = ?").run(lastTs, Number(reward), address);
+        const q = C.quoteSell(state(), tokens);
+        if (!q || q.out <= 0n) fail("Tutar sıfır olamaz");
+        if (q.out < minUsdt) fail("Fiyat beklenenden fazla değişti");
+        sub(signer.address, "MST", tokens);
+        put("supply", BigInt(get("supply")) - tokens);
+        sub(VAULT, "USDT", q.gross);
+        add(signer.address, "USDT", q.out);
+        add(FEES, "USDT", q.fee);
+        return sig();
+      });
+    },
+    async unstake(signer, address) {
+      return atomic(() => {
+        const p = position(signer.address, address);
+        const t = now();
+        const early = t < p.unlockTs;
+        const penalty = early ? (p.amount * BigInt(p.penaltyBps)) / C.BPS : 0n;
+        const reward = early ? 0n : C.pendingReward(p, t);
+        sub(STAKE_VAULT, "MST", p.amount);
+        if (penalty > 0n) put("supply", BigInt(get("supply")) - penalty);
+        add(signer.address, "MST", p.amount - penalty);
+        if (reward > 0n) mint(signer.address, reward);
+        put("totalStaked", BigInt(get("totalStaked")) - p.amount);
+        db.prepare("DELETE FROM sim_positions WHERE address = ?").run(address);
+        return sig();
+      });
+    },
+    async transfer(signer, asset, to, amount) {
+      return atomic(() => {
+        if (!["USDT", "MST"].includes(asset)) fail("Geçersiz varlık");
+        sub(signer.address, asset, amount);
+        add(to, asset, amount);
+        return sig();
+      });
+    },
+    /** Programdaki yönetici ayarları (yalnızca taklitte; gerçekte program yöneticisi cüzdanıyla yapılır) */
+    async setPlan(index, plan) {
+      const plans = JSON.parse(get("plans"));
+      plans[index] = { ...plan, minAmount: String(plan.minAmount) };
+      put("plans", JSON.stringify(plans));
+    },
+    async setPaused(paused) {
+      put("paused", paused ? 1 : 0);
+    },
+  };
+}
+
+module.exports = { createSimChain, ChainError, VAULT, FEES };

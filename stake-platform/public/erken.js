@@ -215,13 +215,13 @@
         <div><dt>${L("Erken çıkış", "Early exit")}</dt><dd>${pct(plan.penaltyBps / 100, 2)} ${L("bedel", "fee")}</dd></div>`;
       $("#stakeExample").textContent = L(`Vade sonunda ${fmt((1000 * plan.dailyBps * plan.lockDays) / 10000, 0)} MST ödül birikir. Ödülü dilediğiniz an çekebilir, stake'inize ekleyebilir ya da aynı işlemde USDT'ye çevirebilirsiniz.`, `By maturity ${fmt((1000 * plan.dailyBps * plan.lockDays) / 10000, 0)} MST of rewards accrue. Claim them anytime, add them to your stake, or swap them to USDT in the same transaction.`);
     }
-    if (!S.preview) {
+    if (!S.preview && st.programId && S.cfg.chain?.kind === "solana") {
       const ex = (kind, id) => {
         const ch = S.cfg.chain;
         const q = ch.cluster === "mainnet-beta" ? "" : ch.cluster === "localnet" ? `?cluster=custom&customUrl=${encodeURIComponent(ch.rpcUrl)}` : `?cluster=${encodeURIComponent(ch.cluster)}`;
         return `https://explorer.solana.com/${kind}/${id}${q}`;
       };
-      const links = `Program: <a href="${ex("address", st.programId)}" target="_blank" rel="noopener">${esc(st.programId)}</a><br>Token: <a href="${ex("address", st.mint)}" target="_blank" rel="noopener">${esc(st.mint)}</a>`;
+      const links = `Program: <a href="${ex("address", st.programId)}" target="_blank" rel="noopener">${esc(st.programId)}</a>`;
       $("#addrs").innerHTML = `${L("Kasa ve arz herkes tarafından görülebilir.", "Anyone can see the vault and the supply.")}<br>${links}`;
       $("#footAddrs").innerHTML = links;
     }
@@ -345,10 +345,21 @@
     return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.append(s); });
   }
 
+  // Sitenin /api/market yanıtını programın durum biçimine çevirir (gerçek ağda ve demoda aynı).
+  async function fetchState() {
+    const m = await (await fetch("/api/market", { headers: { "X-Requested-With": "fetch" } })).json();
+    if (!m.curve) throw new Error("no market");
+    return {
+      reserve: BigInt(m.curve.reserve), supply: BigInt(m.curve.supply), virtualSupply: BigInt(m.curve.virtualSupply), feeBps: m.curve.feeBps,
+      price: m.price, totalStaked: S.M.toUnits(String(m.totalStaked)) ?? 0n, programId: S.cfg.chain?.programId || null,
+      plans: m.plans.map((p) => ({ active: p.active, lockDays: p.lockDays, dailyBps: Math.round(p.dailyPct * 100), penaltyBps: Math.round(p.earlyPenaltyPct * 100) })),
+    };
+  }
+
   async function refresh() {
     if (S.preview) return;
     try {
-      S.state = await S.client.state();
+      S.state = await fetchState();
       renderStats(false); calc(); fillMarquee(); drawHeroCurve();
     } catch { /* geçici ağ hatası: bir sonraki yenilemede tekrar denenir */ }
   }
@@ -357,14 +368,11 @@
     try { S.cfg = window.__LP_CONFIG ?? (await (await fetch("/api/config")).json()); } catch { S.cfg = {}; }
     clock();
     setInterval(clock, 1000);
-    if (S.cfg.chain) {
-      try {
-        await loadScript("/chain.js");
-        S.M = window.MstChain;
-        S.client = S.M.createClient(S.cfg.chain);
-        S.state = await S.client.state();
-      } catch { S.state = null; }
-    }
+    try {
+      if (!window.MstCurve) await loadScript("/curve.js");
+      S.M = window.MstCurve;
+      S.state = await fetchState();
+    } catch { S.state = null; }
     if (!S.state) {
       S.preview = true;
       S.state = { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,

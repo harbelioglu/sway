@@ -1,11 +1,26 @@
 # Stake Platformu
 
-Kendi tokeniniz için üyelikli bir **alım-satım tahtası** ve **stake** sitesi.
+Kendi tokeniniz (MST) için üyelikli bir **alım-satım** ve **stake** sitesi. Bütün para hareketleri
+`solana/` klasöründeki Solana programında yürür.
 
-Kullanıcı kayıt olur, USDT yatırır, tahtadan token alır. Alımdan sonra tek tıkla stake
-ekranına geçer, bir plan seçip stake eder. Ödülünü token veya USDT olarak çekebilir ya da
-stake'ine ekleyebilir. Yönetici yatırma ve çekim taleplerini onaylar, ödül havuzunu ve
-planları yönetir.
+## Nasıl çalışır
+
+1. **Kayıt:** Her üyeye kendine ait bir Solana adresi verilir (Cüzdan ekranında görünür).
+   Adresin anahtarı sunucudaki ana anahtardan (`CUSTODY_MASTER_SEED`) türetilir; veritabanında anahtar tutulmaz.
+2. **Para yatırma:** Üye bu adrese Solana ağında USDT gönderir. Bakiye doğrudan adresten okunur;
+   onay beklemez, kimsenin kontrol etmesi gerekmez.
+3. **Alım:** USDT üyenin adresinden programın likidite kasasına gider, program karşılığında yeni MST
+   basıp üyenin adresine gönderir. Fiyat eğriyle yükselir.
+4. **Satım:** MST yakılır, karşılığı USDT kasadan üyenin adresine ödenir. Fiyat eğriyle düşer.
+5. **Stake:** MST programa kilitlenir. Ödül saniye saniye birikir ve program tarafından basılır;
+   ödül deposu yoktur, stok bitmez. **Ödülü çek**, **USDT olarak çek** (ödül basılıp aynı işlemde satılır),
+   **Stake'e ekle** ve **Stake'i bitir** (vadeden önce cayma bedeli yakılır, ödül ödenmez).
+6. **Çekim:** Üye kendi dış adresini (Phantom, borsa vb.) ve tutarı yazar. Tutar bakiyesinde ayrılır.
+   Yönetici **Onayla ve gönder** deyince sunucu tutarı üyenin adresinden o adrese Solana'da gönderir.
+   Reddedilirse ya da üye iptal ederse tutar bakiyede kalır.
+
+Üyelerin işlem ücretlerini (SOL) sunucunun **ağ ücreti cüzdanı** öder; gerekince üye adresine az miktarda
+SOL aktarır. Adresi yönetim panelinde görünür, SOL azalınca panel uyarır.
 
 ## Özellikler
 
@@ -14,34 +29,19 @@ planları yönetir.
 - Şifreler scrypt ile hash'lenir; oturumlar HttpOnly ve SameSite=Strict çerezde tutulur
 - Hatalı giriş denemesi sınırı, CSRF koruması, güvenlik başlıkları (CSP vb.)
 
-**Alım-satım tahtası (TOKEN/USDT)**
-- Limit ve piyasa emirleri; piyasa alışta harcanacak USDT tutarı girilir
-- Fiyat-zaman öncelikli eşleştirme motoru; kullanıcının kendi emriyle eşleşmesi engellenir
-- Maker / taker işlem ücretleri ayrı ücret hesabında toplanır
-- Emir defteri, son işlemler, 15 dakikalık mum grafiği, 24 saatlik özet
-- Açık emirler, emir geçmişi, işlem geçmişi ve emir iptali
-- Alım sonrası "Stake ekranına geç" kısayolu (alınan miktar hazır gelir)
+**Piyasa:** fiyat grafiği (24 saat / 7 gün), al-sat formu (alınacak miktar, ortalama fiyat, işlemden sonraki
+fiyat ve ücret programın formülüyle birebir hesaplanır), fiyat kayması sınırı, son işlemler.
 
-**Stake**
-- Oranlar günlük tanımlanır. Varsayılan tek plan: 90 gün kilit, günlük %1, vadeden önce çıkışta %45 cayma bedeli
-- Ödül saniye bazında birikir, ekranda canlı sayar
-- **Ödülü çek** (token), **USDT olarak çek** (ödül tahtada otomatik satılır), **Stake'e ekle** (compound)
-- Kilitli planda erken çıkış cezası; vade sonunda ana para ve ödül birlikte iade edilir
-- Ödüller ayrı bir ödül havuzundan ödenir. Kullanıcıların stake ettiği tokenler ayrı bir
-  emanet hesabında durur ve asla ödül olarak dağıtılmaz.
-- Plan değişiklikleri yalnızca yeni stake'lere uygulanır
+**Stake:** planlar programdan okunur (varsayılan: 90 gün kilit, günlük %1, vadeden önce %45 cayma bedeli).
+Ödül ekranda canlı sayar.
 
-**Cüzdan**
-- Bakiyeler (kullanılabilir / kilitli), tüm hesap hareketleri
-- Yatırma: kullanıcı platform adresine gönderir ve tx hash'ini bildirir, yönetici onaylar
-- Çekim: kullanıcı talep oluşturur, tutar kilitlenir; yönetici gönderip tx hash'ini girer ya da reddeder
+**Cüzdan:** size özel Solana adresi, bakiyeler (kullanılabilir / çekim bekleyen), çekim talebi ve iptali, hareketler.
 
 **Yönetim paneli**
-- Bekleyen yatırma ve çekim talepleri
-- Ödül havuzuna ekleme ve havuzdan çekme
-- Stake planı ekleme, düzenleme, açma/kapatma
-- Kullanıcı listesi ve bakiyeleri
-- **Defter denetimi:** tüm bakiyelerin toplamı her an defter kayıtlarıyla karşılaştırılır ("Defter tutarlı")
+- **Çekim talepleri:** onayla ve gönder / reddet
+- **Üyeler ve stake:** her üyenin adresi, stake miktarı, günlük ödülü, birikmiş ve çektiği ödül, bakiyeleri
+- **Kasa ve gelir:** likidite kasası, ücret geliri, fiyat, arz, ağ ücreti cüzdanının SOL bakiyesi
+- **Planlar:** programdaki planlar (yalnızca programın yönetici cüzdanı değiştirebilir)
 
 **Dil ve tema**
 - Türkçe ve İngilizce. İlk açılışta tarayıcı dili Türkçe ise Türkçe, değilse İngilizce gelir;
@@ -66,8 +66,23 @@ npm start                 # http://localhost:3000
 `.env` dosyasını okutmak için Node'un yerleşik desteğini kullanabilirsiniz:
 `node --env-file=.env --disable-warning=ExperimentalWarning src/server.js`
 
-İlk çalıştırmada yönetici hesabı, token arzı, ödül havuzu ve varsayılan planlar oluşturulur.
-`ADMIN_PASSWORD` boşsa geçici bir şifre üretilir ve konsola yazılır.
+İlk çalıştırmada yönetici hesabı oluşturulur. `ADMIN_PASSWORD` boşsa geçici bir şifre üretilir ve
+konsola yazılır.
+
+### Solana ayarları
+
+`solana/` klasöründeki program yüklenip başlatıldıktan sonra (bkz. `solana/README.md`) `.env` içinde:
+
+```bash
+CHAIN_MODE=solana
+SOLANA_PROGRAM_ID=<program adresi>
+SOLANA_RPC_URL=https://api.devnet.solana.com   # ana ağda kendi RPC sağlayıcınızın adresi
+SOLANA_CLUSTER=devnet                          # devnet | mainnet-beta
+CUSTODY_MASTER_SEED=<openssl rand -hex 32 çıktısı>
+```
+
+Sunucu açılırken ağ ücreti cüzdanının adresini konsola yazar; o adrese biraz SOL gönderin
+(0,1 SOL birkaç yüz üye işlemine yeter).
 
 ### Hızlı deneme (demo modu)
 
@@ -75,8 +90,8 @@ npm start                 # http://localhost:3000
 npm run dev
 ```
 
-Demo modunda Cüzdan ekranında **"Test USDT al"** düğmesi çıkar; gerçek para yatırmadan her şeyi
-deneyebilirsiniz.
+`DEMO_MODE=true` ile Solana programının veritabanında çalışan bir taklidi kullanılır (`CHAIN_MODE=sim`).
+Aynı formüller ve kurallar geçerlidir; Cüzdan ekranında **"Test USDT al"** düğmesi çıkar. Gerçek para yoktur.
 
 ### Tek dosyalık tarayıcı demosu
 
@@ -84,49 +99,8 @@ deneyebilirsiniz.
 npm run demo     # demo/dist/stake-demo.html
 ```
 
-Sunucu gerektirmeyen, tarayıcıda açılan bir gösterim sürümü üretir. Aynı kodu kullanır; veritabanı
-tarayıcının içinde (SQLite/WebAssembly) çalışır ve veriler yalnızca o tarayıcıda tutulur. Örnek
-hesaplar, son 24 saatin işlemleri, simüle edilmiş alıcı-satıcılar ve zamanı ileri alma düğmeleri içerir. Gerçek kullanım için değildir.
-
-### Tahtaya likidite: piyasa yapıcı
-
-Tüm token arzı ilk kurulumda yönetici hesabına yazılır. `.env` içinde `MM_ENABLED=true` yaparsanız
-**piyasa yapıcı** yönetici hesabıyla (veya `MM_EMAIL` hesabıyla) tahtayı son işlem fiyatının iki
-yanında kademeli alış ve satış emirleriyle sürekli dolu tutar:
-
-- Kullanıcılar aldıkça satış kademeleri tükenir, son fiyat yükselir; birkaç saniye içinde kademeler
-  yeni fiyatın etrafına taşınır. Satışlarda fiyat aynı şekilde düşer. Yani fiyat arz ve talebe göre hareket eder.
-- Ayarlar: `MM_START_PRICE` (ilk fiyat), `MM_LEVELS` (kademe sayısı), `MM_SPREAD_BPS` (alış-satış farkı),
-  `MM_STEP_BPS` (kademe aralığı), `MM_LEVEL_QTY` (kademe miktarı), `MM_SIZE_GROWTH`, `MM_INTERVAL_SEC`.
-- Alış kademeleri için piyasa yapıcı hesabında USDT bulunmalıdır; bakiyesi yetmeyen kademe atlanır.
-- Piyasa yapıcı **sahte işlem üretmez**, yalnızca emir koyar. Kendi hesaplarınız arasında işlem yaparak
-  hacim veya fiyat oluşturmak (wash trading) kullanıcıları yanıltır ve hukuken piyasa dolandırıcılığı sayılır.
-
-İsterseniz piyasa yapıcıyı kapatıp yönetici hesabıyla **Piyasa → Sat → Limit** üzerinden emirleri elle de girebilirsiniz.
-
-### Zincir ekranı (Solana programına bağlanma)
-
-`solana/` klasöründeki program yüklenip başlatıldıktan sonra `.env` içine program adresini yazın:
-
-```bash
-SOLANA_PROGRAM_ID=<program adresi>
-SOLANA_RPC_URL=https://api.devnet.solana.com   # ana ağda kendi RPC sağlayıcınızın adresi
-SOLANA_CLUSTER=devnet                          # devnet | mainnet-beta | localnet
-```
-
-Menüde **Zincir** ekranı açılır. Kullanıcı Phantom veya Solflare cüzdanını bağlar ve işlemleri
-doğrudan programla yapar; site kullanıcının parasına dokunmaz:
-
-- **Al:** USDT programın kasasına girer, program fiyat eğrisine göre yeni MST basar. **Sat:** MST yakılır,
-  USDT kasadan ödenir. Teklif ekranındaki miktar programın formülüyle birebir aynı hesaplanır; fiyat
-  kayması sınırı (%0,5 / %1 / %3) aşılırsa işlem zincirde reddedilir.
-- **Stake:** plan seçilir, MST programa kilitlenir. **Ödülü çek** (cüzdana basılır), **Stake'e ekle**,
-  **USDT olarak çek** (ödül basılıp aynı işlemde satılır) ve **Stake'i bitir** (vadeden önce cayma bedeli yakılır).
-- İşlem ücreti için kullanıcının cüzdanında biraz SOL bulunmalıdır.
-
-Ekranın kullandığı tarayıcı kütüphanesi `public/chain.js` dosyasıdır. Program değişirse
-`cd solana && npm run build:web` ile yeniden üretin. Sitenin kendi bakiyeleri (Piyasa, Stake, Cüzdan
-ekranları) ile Zincir ekranındaki cüzdan bakiyeleri birbirinden ayrıdır.
+Sunucu gerektirmeyen, tarayıcıda açılan bir gösterim sürümü üretir. Taklit zincirle çalışır; veriler yalnızca
+o tarayıcıda tutulur. Örnek hesaplar, "Simüle alıcı" hesaplarının alım-satımları ve zamanı ileri alma düğmeleri içerir.
 
 ### Erken alım haftası sayfası (Twitter/X tanıtımı için)
 
@@ -144,7 +118,7 @@ SITE_URL=https://alanadiniz.com     # paylaşım kartının görseli bu adresten
   Dönem bitince alım-satım aynı kurallarla sürer.
 - Link Twitter/X'te paylaşıldığında `public/og-erken.png` büyük kart görseli olarak görünür.
 - Giriş sayfasında dönem bitene kadar "Erken alım haftası" bağlantısı çıkar.
-- Program adresi (`SOLANA_PROGRAM_ID`) girilmemişse sayfa örnek rakamlarla "önizleme" olarak açılır.
+- Sunucuya ulaşılamazsa sayfa örnek rakamlarla "önizleme" olarak açılır.
 
 ## Testler
 
@@ -152,49 +126,37 @@ SITE_URL=https://alanadiniz.com     # paylaşım kartının görseli bu adresten
 npm test
 ```
 
-Üyelik, yetkilendirme, eşleştirme motoru, ücretler, stake ödülleri, erken çıkış, ödül havuzu
-yetersizliği, yatırma/çekim akışı ve defter tutarlılığı test edilir.
+Taklit zincirle: üye adresleri, alım (basım), satım (yakım), stake, ödülün üç şekilde çekilmesi, erken ve vadeli
+çıkış, çekim talebi / onay / ret / iptal, aynı çekimin iki kez gönderilememesi, yetkilendirme ve yönetim paneli.
+Programın kendi testleri `solana/` klasöründedir.
 
 ## Yayına alma
 
 1. Bir sunucu (VPS) kiralayın, Node.js 22 kurun.
-2. `.env` içinde `DEMO_MODE=false`, `SECURE_COOKIES=true`, güçlü bir `ADMIN_PASSWORD` ve
-   `DEPOSIT_ADDRESS` ayarlayın.
+2. `.env` içinde `DEMO_MODE=false`, `SECURE_COOKIES=true`, güçlü bir `ADMIN_PASSWORD` ve yukarıdaki Solana ayarlarını yapın.
 3. Uygulamayı bir süreç yöneticisiyle (pm2 veya systemd) çalıştırın, önüne HTTPS'li bir ters
-   vekil (Nginx veya Caddy) koyun ve `.env` içinde `TRUST_PROXY=true` yapın (deneme
-   sınırının gerçek IP adresine göre çalışması için).
-4. `data/` klasörünü (veritabanı) düzenli olarak yedekleyin.
+   vekil (Nginx veya Caddy) koyun ve `.env` içinde `TRUST_PROXY=true` yapın.
+4. `data/` klasörünü (veritabanı) ve `CUSTODY_MASTER_SEED` değerini ayrı ve güvenli yerlerde yedekleyin.
 
-## Otomatik USDT yatırma (Solana)
+## Güvenlik
 
-`.env` içinde `DEPOSIT_MODE=solana` yapınca:
-
-1. Her üyeye kendine özel bir Solana yatırma adresi verilir (Cüzdan ekranında görünür).
-   Adresler `DEPOSIT_MASTER_SEED` gizli anahtarından türetilir; veritabanında anahtar tutulmaz.
-2. Sunucu bu adresleri `DEPOSIT_POLL_SEC` saniyede bir kontrol eder. `DEPOSIT_MIN_USDT` ve
-   üstü USDT gelince parayı `DEPOSIT_TREASURY` cüzdanına aktarır.
-3. Aktarım zincirde onaylanınca tutar üyenin bakiyesine **bir kez** yazılır (not: "Otomatik (Solana)").
-   Aktarım başarısız olursa para adreste kalır ve bir sonraki turda yeniden denenir.
-
-Ağ ücretlerini "ücret cüzdanı" öder; adresi yönetim panelinde görünür. İçinde biraz SOL
-(ör. 0,1 SOL ≈ birkaç bin aktarım) bulundurun, azalınca panel uyarır.
-
-Güvenlik:
-- `DEPOSIT_MASTER_SEED` bütün yatırma adreslerinin anahtarıdır. Gizli tutun ve yedekleyin;
-  kaybolursa adreslerde kalan paraya erişilemez, sızarsa adreslerdeki para çalınabilir.
-  Para birkaç saniye içinde ana cüzdana aktarıldığı için risk adreslerde bekleyen tutarla sınırlıdır.
-- Ana cüzdanın (`DEPOSIT_TREASURY`) anahtarı sunucuya hiç girmez.
-- Üyeler yalnızca **Solana ağında USDT** göndermeli. Başka ağdan veya başka token gönderilirse otomatik algılanmaz.
+- `CUSTODY_MASTER_SEED` bütün üye adreslerinin anahtarıdır. Kaybolursa adreslerdeki paraya erişilemez,
+  sızarsa çalınabilir. Sunucuya erişimi sıkı tutun, değeri şifreli bir yerde yedekleyin.
+- Likidite kasasına sunucu da yönetici de dokunamaz; kasadan yalnızca satış yapan üyelere ödeme yapılır.
+- Çekimler yalnızca yönetici onayıyla gönderilir. Gönderim sırasında talep "Gönderiliyor" durumuna geçer;
+  aynı talep iki kez gönderilemez. Sunucu tam gönderim anında kapanırsa talep bu durumda kalır: işlem
+  imzasını Solana gezgininde kontrol edip veritabanında elle düzeltin.
+- Üyeler yalnızca **Solana ağında USDT** göndermeli; başka ağdan gönderilen para adrese ulaşmaz.
 
 ## Bu sürümde olmayanlar
 
-- Otomatik çekim gönderimi (çekimleri yönetici gönderir ve işlem imzasını girer); MST yatırma elle onaylanır
 - E-posta doğrulama, şifre sıfırlama, iki adımlı doğrulama (2FA), KYC
+- Çekimlerde otomatik risk kontrolü (her çekim yönetici onayından geçer)
 
 ## Önemli uyarılar
 
-- Bu sistem kullanıcı parasını **sizin** cüzdanınızda tutan merkezi bir platformdur. Yatırma
-  adresinin özel anahtarının güvenliği tamamen sizin sorumluluğunuzdadır.
+- Üyelerin parası, anahtarı sizin sunucunuzda duran adreslerde durur. Yani bu, kullanıcı parasını
+  sizin tuttuğunuz (emanetçi) bir platformdur; anahtarın güvenliği tamamen sizin sorumluluğunuzdadır.
 - Gerçek kullanıcılara açmadan önce bağımsız bir güvenlik denetimi yaptırın.
 - Kullanıcılardan para toplayan, alım-satım ve getiri hizmeti sunan platformlar Türkiye'de
   SPK'nın kripto varlık hizmet sağlayıcı düzenlemelerine ve MASAK yükümlülüklerine tabidir.

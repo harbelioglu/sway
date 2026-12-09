@@ -2,15 +2,18 @@ const config = require("./config");
 const { openDb } = require("./db");
 const { seed } = require("./seed");
 const { createApp } = require("./app");
-const marketMaker = require("./marketmaker");
-const solanaDeposits = require("./solana-deposits");
+const custody = require("./custody");
 
 const ctx = { db: openDb(config.dbPath), config, now: () => Math.floor(Date.now() / 1000) };
+try {
+  custody.init(ctx);
+} catch (e) {
+  console.error(`Ayar hatası: ${e.message}`);
+  process.exit(1);
+}
 seed(ctx);
-const app = createApp(ctx);
-if (marketMaker.start(ctx)) console.log("Piyasa yapıcı açık.");
-if (solanaDeposits.start(ctx)) console.log("Otomatik Solana yatırma açık.");
-else if (config.deposit.mode === "solana") console.warn("DEPOSIT_MODE=solana ama DEPOSIT_MASTER_SEED / DEPOSIT_TREASURY eksik; otomatik yatırma kapalı.");
-app.listen(config.port, () => {
-  console.log(`Stake platformu çalışıyor: http://localhost:${config.port}${config.demoMode ? "  (DEMO MODU)" : ""}`);
+createApp(ctx).listen(config.port, () => {
+  const mode = ctx.chain.kind === "sim" ? "DEMO: Solana programının taklidi, gerçek para yok" : `Solana ${config.chain.cluster}, program ${config.chain.programId}`;
+  console.log(`Stake platformu çalışıyor: http://localhost:${config.port}  (${mode})`);
+  if (ctx.chain.feePayer) console.log(`Ücret cüzdanı (SOL gönderin): ${ctx.chain.feePayer}`);
 });

@@ -16,3 +16,18 @@ await build({
   logLevel: "warning",
 });
 console.log("public/chain.js hazır");
+
+// Sunucu paketi: ../src/chain/mst-client.cjs (sitenin sunucusu üyeler adına programla bunun üzerinden konuşur)
+await build({
+  entryPoints: [here("./client.js")],
+  outfile: here("../../src/chain/mst-client.cjs"),
+  bundle: true,
+  format: "cjs",
+  platform: "node",
+  target: "node22",
+  minify: true,
+  external: ["@solana/web3.js", "@solana/spl-token"],
+  legalComments: "none",
+  logLevel: "warning",
+});
+console.log("src/chain/mst-client.cjs hazır");
