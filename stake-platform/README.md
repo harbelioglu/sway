@@ -70,6 +70,16 @@ npm run dev
 Demo modunda Cüzdan ekranında **"Test USDT al"** düğmesi çıkar; gerçek para yatırmadan her şeyi
 deneyebilirsiniz.
 
+### Tek dosyalık tarayıcı demosu
+
+```bash
+npm run demo     # demo/dist/stake-demo.html
+```
+
+Sunucu gerektirmeyen, tarayıcıda açılan bir gösterim sürümü üretir. Aynı kodu kullanır; veritabanı
+tarayıcının içinde (SQLite/WebAssembly) çalışır ve veriler yalnızca o tarayıcıda tutulur. Örnek
+hesaplar, son 24 saatin işlemleri ve zamanı ileri alma düğmeleri içerir. Gerçek kullanım için değildir.
+
 ### Tahtaya ilk likiditeyi koymak
 
 Tüm token arzı ilk kurulumda yönetici hesabına yazılır. Kullanıcıların alım yapabilmesi için
