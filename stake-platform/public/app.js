@@ -11,21 +11,23 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const pct = (v, d = 2) => (I18N.en ? `${fmt(v, d)}%` : `%${fmt(v, d)}`);
+const inNum = (x) => (I18N.en ? String(x) : String(x).replace(".", ","));
 const sym = () => S.config?.token.symbol ?? "TOKEN";
 const assetName = (a) => (a === "TOKEN" ? sym() : a);
 
 function fmt(v, max = 6, min = 0) {
   const n = Number(v);
   if (v === null || v === undefined || Number.isNaN(n)) return "–";
-  return n.toLocaleString("tr-TR", { minimumFractionDigits: min, maximumFractionDigits: max });
+  return n.toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max });
 }
 const fmtPrice = (v) => fmt(v, 6, 4);
 const fmtAmt = (v) => fmt(v, 4, 2);
-const fmtDate = (t) => new Date(t * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
-const fmtDay = (t) => new Date(t * 1000).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
+const fmtDate = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "short", timeStyle: "short" });
+const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(I18N.locale, { day: "numeric", month: "long", year: "numeric" });
 /** Ondalık sayıyı API'nin beklediği "12.5" biçimine getirir (virgülü noktaya çevirir, 6 basamağa kısaltır). */
 const toApi = (n, d = 6) => {
-  const s = String(n).trim().replace(",", ".");
+  const s = (I18N.en ? String(n).replace(/,/g, "") : String(n).replace(",", ".")).trim();
   if (!s) return "";
   const x = Number(s);
   if (!Number.isFinite(x)) return s;
@@ -44,14 +46,14 @@ async function api(method, path, body) {
     S.me = null;
     location.hash = "#/giris";
   }
-  if (!res.ok) throw new Error(data.error || "Bir hata oluştu. Lütfen tekrar deneyin.");
+  if (!res.ok) throw new Error(I18N.tx(data.error) || L("Bir hata oluştu. Lütfen tekrar deneyin.", "Something went wrong. Please try again."));
   return data;
 }
 
 function toast(msg, err = false) {
   const el = document.createElement("div");
   el.className = "toast" + (err ? " err" : "");
-  el.textContent = msg;
+  el.textContent = I18N.tx(msg);
   $("#toasts").append(el);
   setTimeout(() => el.remove(), err ? 6000 : 4000);
 }
@@ -61,7 +63,7 @@ function confirmDialog({ title, body, confirm, danger = false }) {
   const d = $("#dialog");
   d.innerHTML = `<form method="dialog" class="dlg">
     <h2>${esc(title)}</h2>${body}
-    <div class="dlg-actions"><button class="btn ghost" value="no">Vazgeç</button>
+    <div class="dlg-actions"><button class="btn ghost" value="no">${L("Vazgeç", "Cancel")}</button>
     <button class="btn ${danger ? "sell" : ""}" value="yes">${esc(confirm)}</button></div></form>`;
   d.showModal();
   return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true }));
@@ -72,7 +74,7 @@ async function busy(btn, fn) {
   if (btn.disabled) return;
   const label = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "İşleniyor…";
+  btn.textContent = L("İşleniyor…", "Working\u2026");
   try {
     return await fn();
   } catch (e) {
@@ -124,7 +126,7 @@ function applyTheme(t) {
 applyTheme(savedTheme());
 function themeButton() {
   const dark = isDark();
-  return `<button type="button" class="theme-btn" data-theme-toggle aria-label="${dark ? "Aydınlık temaya geç" : "Koyu temaya geç"}" title="${dark ? "Aydınlık tema" : "Koyu tema"}">${dark ? SUN : MOON}</button>`;
+  return `<button type="button" class="theme-btn" data-theme-toggle aria-label="${dark ? L("Aydınlık temaya geç", "Switch to light theme") : L("Koyu temaya geç", "Switch to dark theme")}" title="${dark ? L("Aydınlık tema", "Light theme") : L("Koyu tema", "Dark theme")}">${dark ? SUN : MOON}</button>`;
 }
 document.addEventListener("click", (e) => {
   if (!e.target.closest("[data-theme-toggle]")) return;
@@ -146,19 +148,19 @@ function renderTopbar(route) {
   if (!S.me) return (bar.hidden = true);
   bar.hidden = false;
   const links = [
-    ["piyasa", "Piyasa"],
+    ["piyasa", L("Piyasa", "Market")],
     ["stake", "Stake"],
-    ...(S.config.chain ? [["zincir", "Zincir"]] : []),
-    ["cuzdan", "Cüzdan"],
-    ...(S.me.role === "admin" ? [["yonetim", "Yönetim"]] : []),
+    ...(S.config.chain ? [["zincir", L("Zincir", "On-chain")]] : []),
+    ["cuzdan", L("Cüzdan", "Wallet")],
+    ...(S.me.role === "admin" ? [["yonetim", L("Yönetim", "Admin")]] : []),
   ];
   bar.innerHTML = `<div class="topbar-in">
     <a class="brand" href="#/piyasa">${LOGO}<span>${esc(sym())}</span></a>
     <nav class="nav">${links.map(([r, l]) => `<a href="#/${r}" ${r === route ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
     <div class="top-right">
       <div class="top-bal" id="topBal" ${route === "zincir" ? "hidden" : ""}></div>
-      ${themeButton()}
-      <div class="user-menu"><span class="name">${esc(S.me.name)}</span><button class="linkbtn" id="logout">Çıkış</button></div>
+      ${I18N.button()}${themeButton()}
+      <div class="user-menu"><span class="name">${esc(I18N.tx(S.me.name))}</span><button class="linkbtn" id="logout">${L("Çıkış", "Log out")}</button></div>
     </div></div>`;
   $("#logout").onclick = async () => {
     await api("POST", "/api/auth/logout").catch(() => {});
@@ -174,31 +176,41 @@ async function viewAuth(app, params) {
   const mode = params.get("mod") === "kayit" ? "kayit" : "giris";
   const ps = S.config.presale;
   const psOpen = ps && Date.now() < Date.parse(ps.end);
-  app.innerHTML = `<div class="auth-top"><span class="brand">${LOGO}<span>${esc(sym())}</span></span>
-    <span class="auth-links">${psOpen ? `<a href="/erken-alim">Erken alım haftası</a>` : ""}${themeButton()}</span></div>
-    <section class="auth">
-    <div class="auth-intro">
-      <h1>${esc(sym())} alın, stake edin, ödülünüzü USDT olarak çekin.</h1>
-      <p>${esc(S.config.token.name)} tahtadan alınır ve stake edilir. Ödül saniye saniye birikir; dilediğiniz an USDT olarak çekebilir ya da stake'inize ekleyebilirsiniz.</p>
-      <div class="quote" id="authTicker"></div>
-      <dl class="terms" id="authTerms"></dl>
+  app.innerHTML = `<section class="auth">
+    <div class="auth-hero"><div class="auth-spot" aria-hidden="true"></div>
+      <div class="auth-top"><span class="brand">${LOGO}<span>${esc(sym())}</span></span>
+        <span class="auth-links">${psOpen ? `<a href="/erken-alim">${L("Erken alım haftası", "Early buy week")}</a>` : ""}${I18N.button()}${themeButton()}</span></div>
+      <div class="auth-intro">
+        <h1>${L(`${esc(sym())} alın, stake edin, ödülünüzü USDT olarak çekin.`, `Buy ${esc(sym())}, stake it, take your rewards in USDT.`)}</h1>
+        <p>${L(`${esc(S.config.token.name)} tahtadan alınır ve stake edilir. Ödül saniye saniye birikir; dilediğiniz an USDT olarak çekebilir ya da stake'inize ekleyebilirsiniz.`, `Buy ${esc(S.config.token.name)} on the order book and stake it. Rewards accrue every second; take them in USDT whenever you like, or add them to your stake.`)}</p>
+        <div class="quote" id="authTicker"></div>
+        <dl class="terms" id="authTerms"></dl>
+      </div>
     </div>
+    <div class="auth-side">
     <div class="panel auth-card">
-      <div class="seg" role="group" aria-label="Giriş veya kayıt">
-        <button type="button" data-mode="giris" aria-pressed="${mode === "giris"}">Giriş yap</button>
-        <button type="button" data-mode="kayit" aria-pressed="${mode === "kayit"}">Kayıt ol</button>
+      <div class="seg" role="group" aria-label="${L("Giriş veya kayıt", "Log in or sign up")}">
+        <button type="button" data-mode="giris" aria-pressed="${mode === "giris"}">${L(L("Giriş yap", "Log in"), "Log in")}</button>
+        <button type="button" data-mode="kayit" aria-pressed="${mode === "kayit"}">${L("Kayıt ol", "Sign up")}</button>
       </div>
       <div class="panel-b">
         <form id="authForm" novalidate>
-          ${mode === "kayit" ? `<label class="field"><span>Ad soyad</span><div class="input"><input class="text" name="name" autocomplete="name" required></div></label>` : ""}
-          <label class="field"><span>E-posta</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>
-          <label class="field"><span>Şifre</span><div class="input"><input class="text" name="password" type="password" autocomplete="${mode === "kayit" ? "new-password" : "current-password"}" required></div></label>
-          ${mode === "kayit" ? `<p class="note">En az 8 karakter; en az bir harf ve bir rakam.</p>` : ""}
+          ${mode === "kayit" ? `<label class="field"><span>${L("Ad soyad", "Full name")}</span><div class="input"><input class="text" name="name" autocomplete="name" required></div></label>` : ""}
+          <label class="field"><span>${L("E-posta", "Email")}</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>
+          <label class="field"><span>${L("Şifre", "Password")}</span><div class="input"><input class="text" name="password" type="password" autocomplete="${mode === "kayit" ? "new-password" : "current-password"}" required></div></label>
+          ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>` : ""}
           <p class="error-text" id="authErr" hidden></p>
-          <button class="btn block" type="submit">${mode === "kayit" ? "Hesap oluştur" : "Giriş yap"}</button>
+          <button class="btn block" type="submit">${mode === "kayit" ? L("Hesap oluştur", "Create account") : L("Giriş yap", "Log in")}</button>
         </form>
       </div>
-    </div></section>`;
+    </div></div></section>`;
+  const hero = $(".auth-hero", app);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+    hero.onpointermove = (e) => {
+      const r = hero.getBoundingClientRect();
+      hero.style.setProperty("--mx", `${e.clientX - r.left}px`);
+      hero.style.setProperty("--my", `${e.clientY - r.top}px`);
+    };
   $$("[data-mode]", app).forEach((b) => (b.onclick = () => (location.hash = b.dataset.mode === "kayit" ? "#/giris?mod=kayit" : "#/giris")));
   $("#authForm").onsubmit = async (e) => {
     e.preventDefault();
@@ -223,17 +235,17 @@ async function viewAuth(app, params) {
     if (!$("#authTicker")) return;
     const maxDaily = Math.max(0, ...plans.map((p) => p.dailyPct));
     $("#authTicker").innerHTML = `
-      <span class="q-label">${esc(sym())}/USDT son fiyat</span>
+      <span class="q-label">${esc(sym())}/USDT ${L("son fiyat", "last price")}</span>
       <b class="q-price">${ticker.last ? fmtPrice(ticker.last) : "–"}</b>
-      <span class="q-chg ${ticker.changePct >= 0 ? "up" : "down"}">${ticker.changePct >= 0 ? "+" : ""}${fmt(ticker.changePct, 2)}%<small>son 24 saat</small></span>`;
+      <span class="q-chg ${ticker.changePct >= 0 ? "up" : "down"}">${ticker.changePct >= 0 ? "+" : ""}${fmt(ticker.changePct, 2)}%<small>${L("son 24 saat", "last 24 hours")}</small></span>`;
     const p = plans.length === 1 ? plans[0] : null;
     $("#authTerms").innerHTML = p
-      ? `<div><dt>Kilit süresi</dt><dd>${p.lockDays} gün</dd></div>
-         <div><dt>Günlük ödül</dt><dd class="up">%${fmt(p.dailyPct, 2)}</dd></div>
-         <div><dt>Erken çıkış</dt><dd>%${fmt(p.earlyPenaltyPct, 2)} bedel</dd></div>`
+      ? `<div><dt>${L("Kilit süresi", "Lock period")}</dt><dd>${p.lockDays} ${L("gün", "days")}</dd></div>
+         <div><dt>${L("Günlük ödül", "Daily reward")}</dt><dd class="up">${pct(p.dailyPct, 2)}</dd></div>
+         <div><dt>${L("Erken çıkış", "Early exit")}</dt><dd>${pct(p.earlyPenaltyPct, 2)} ${L("bedel", "fee")}</dd></div>`
       : plans.length
-        ? `<div><dt>Plan sayısı</dt><dd>${plans.length}</dd></div>
-           <div><dt>En yüksek günlük ödül</dt><dd class="up">%${fmt(maxDaily, 2)}</dd></div>`
+        ? `<div><dt>${L("Plan sayısı", "Plans")}</dt><dd>${plans.length}</dd></div>
+           <div><dt>${L("En yüksek günlük ödül", "Highest daily reward")}</dt><dd class="up">${pct(maxDaily, 2)}</dd></div>`
         : "";
   } catch {
     /* tahta verisi yoksa bu alan boş kalır */
@@ -265,7 +277,7 @@ function drawChart(canvas, candles) {
   g.fillStyle = color("--ink-3");
   g.strokeStyle = color("--line");
   g.lineWidth = 1;
-  const tick = (p) => p.toLocaleString("tr-TR", { minimumFractionDigits: p < 1 ? 4 : 2, maximumFractionDigits: p < 1 ? 4 : 2 });
+  const tick = (p) => p.toLocaleString(I18N.locale, { minimumFractionDigits: p < 1 ? 4 : 2, maximumFractionDigits: p < 1 ? 4 : 2 });
   const last = +candles[candles.length - 1].c;
   const ly = Math.round(y(last)) + 0.5;
   for (let i = 0; i <= 4; i++) {
@@ -277,7 +289,7 @@ function drawChart(canvas, candles) {
   }
   for (let i = 0; i < candles.length; i += Math.ceil(candles.length / 6)) {
     const d = new Date(candles[i].t * 1000);
-    g.fillText(d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }), i * step + 2, h - 6);
+    g.fillText(d.toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" }), i * step + 2, h - 6);
   }
   candles.forEach((c, i) => {
     const up = +c.c >= +c.o;
@@ -300,26 +312,26 @@ async function viewMarket(app) {
     <div class="ticker" id="ticker"></div>
     <div class="trade-grid">
       <div class="col">
-        <div class="panel"><div class="panel-h"><h2>Fiyat grafiği</h2><span class="note">15 dakikalık mumlar, son 24 saat</span></div>
-          <div class="chart-box"><canvas id="chart"></canvas><div class="empty" id="chartEmpty" hidden>Henüz işlem yok. İlk işlem gerçekleştiğinde grafik burada görünecek.</div></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Fiyat grafiği", "Price chart")}</h2><span class="note">${L("15 dakikalık mumlar, son 24 saat", "15-minute candles, last 24 hours")}</span></div>
+          <div class="chart-box"><canvas id="chart"></canvas><div class="empty" id="chartEmpty" hidden>${L("Henüz işlem yok. İlk işlem gerçekleştiğinde grafik burada görünecek.", "No trades yet. The chart appears after the first trade.")}</div></div></div>
         <div class="panel">
           <div class="tabs" role="tablist">
-            <button role="tab" data-tab="open" aria-selected="true">Açık emirlerim</button>
-            <button role="tab" data-tab="closed" aria-selected="false">Emir geçmişim</button>
-            <button role="tab" data-tab="trades" aria-selected="false">İşlemlerim</button>
+            <button role="tab" data-tab="open" aria-selected="true">${L("Açık emirlerim", "Open orders")}</button>
+            <button role="tab" data-tab="closed" aria-selected="false">${L("Emir geçmişim", "Order history")}</button>
+            <button role="tab" data-tab="trades" aria-selected="false">${L("İşlemlerim", "My trades")}</button>
           </div>
           <div id="myTable"></div>
         </div>
       </div>
       <div class="col book-col">
-        <div class="panel book"><div class="panel-h"><h2>Emir defteri</h2></div>
-          <div class="book-h"><span>Fiyat (USDT)</span><span>Miktar</span><span>Toplam</span></div>
+        <div class="panel book"><div class="panel-h"><h2>${L("Emir defteri", "Order book")}</h2></div>
+          <div class="book-h"><span>${L("Fiyat (USDT)", "Price (USDT)")}</span><span>${L("Miktar", "Amount")}</span><span>${L("Toplam", "Total")}</span></div>
           <div id="asks"></div><div class="spread" id="spread"></div><div id="bids"></div></div>
       </div>
       <div class="col form-col">
         <div class="panel"><div class="panel-b" id="orderForm"></div></div>
-        <div class="panel"><div class="panel-h"><h2>Son işlemler</h2></div>
-          <div class="book"><div class="book-h"><span>Fiyat</span><span>Miktar</span><span>Saat</span></div><div class="trades-list" id="trades"></div></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Son işlemler", "Recent trades")}</h2></div>
+          <div class="book"><div class="book-h"><span>${L("Fiyat", "Price")}</span><span>${L("Miktar", "Amount")}</span><span>${L("Saat", "Time")}</span></div><div class="trades-list" id="trades"></div></div></div>
       </div>
     </div>`;
 
@@ -331,22 +343,22 @@ async function viewMarket(app) {
     const avail = buy ? bal().USDT.available : bal().TOKEN.available;
     const marketBuy = buy && !limit;
     $("#orderForm").innerHTML = `
-      <div class="seg side" role="group" aria-label="Al veya sat">
-        <button type="button" data-side="buy" aria-pressed="${buy}">Al</button>
-        <button type="button" data-side="sell" aria-pressed="${!buy}">Sat</button>
+      <div class="seg side" role="group" aria-label="${L("Al veya sat", "Buy or sell")}">
+        <button type="button" data-side="buy" aria-pressed="${buy}">${L(L("Al", "Buy"), "Buy")}</button>
+        <button type="button" data-side="sell" aria-pressed="${!buy}">${L(L("Sat", "Sell"), "Sell")}</button>
       </div>
-      <div class="seg" role="group" aria-label="Emir tipi">
+      <div class="seg" role="group" aria-label="${L("Emir tipi", "Order type")}">
         <button type="button" data-type="limit" aria-pressed="${limit}">Limit</button>
-        <button type="button" data-type="market" aria-pressed="${!limit}">Piyasa</button>
+        <button type="button" data-type="market" aria-pressed="${!limit}">${L("Piyasa", "Market")}</button>
       </div>
-      <div class="rows"><div><span>Kullanılabilir</span><span class="num">${fmtAmt(avail)} ${buy ? "USDT" : esc(sym())}</span></div></div>
-      ${limit ? `<label class="field"><span>Fiyat</span><div class="input"><input id="fPrice" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unit">USDT</span></div></label>` : ""}
+      <div class="rows"><div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(avail)} ${buy ? "USDT" : esc(sym())}</span></div></div>
+      ${limit ? `<label class="field"><span>${L("Fiyat", "Price")}</span><div class="input"><input id="fPrice" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">USDT</span></div></label>` : ""}
       ${marketBuy
-        ? `<label class="field"><span>Harcanacak tutar</span><div class="input"><input id="fQuote" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unit">USDT</span></div></label>`
-        : `<label class="field"><span>Miktar</span><div class="input"><input id="fQty" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unit">${esc(sym())}</span></div></label>`}
-      <div class="pcts">${[25, 50, 75, 100].map((p) => `<button type="button" data-pct="${p}">%${p}</button>`).join("")}</div>
+        ? `<label class="field"><span>${L("Harcanacak tutar", "Amount to spend")}</span><div class="input"><input id="fQuote" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">USDT</span></div></label>`
+        : `<label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input id="fQty" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">${esc(sym())}</span></div></label>`}
+      <div class="pcts">${[25, 50, 75, 100].map((p) => `<button type="button" data-pct="${p}">${pct(p, 0)}</button>`).join("")}</div>
       <div class="rows" id="fSummary"></div>
-      <button class="btn block ${buy ? "buy" : "sell"}" id="fSubmit">${buy ? "Al" : "Sat"} ${esc(sym())}</button>
+      <button class="btn block ${buy ? "buy" : "sell"}" id="fSubmit">${buy ? L("Al", "Buy") : L("Sat", "Sell")} ${esc(sym())}</button>
       <div id="fResult"></div>`;
     $$("[data-side]", $("#orderForm")).forEach((b) => (b.onclick = () => { st.side = b.dataset.side; renderForm(); }));
     $$("[data-type]", $("#orderForm")).forEach((b) => (b.onclick = () => { st.type = b.dataset.type; renderForm(); }));
@@ -386,22 +398,22 @@ async function viewMarket(app) {
     if (buy && st.type === "market") {
       const quote = Number(toApi($("#fQuote").value || "0"));
       const est = price > 0 ? quote / price : 0;
-      rows = `<div><span>Tahmini alınacak</span><span class="num">≈ ${fmtAmt(est * (1 - takerPct / 100))} ${esc(sym())}</span></div>`;
+      rows = `<div><span>${L("Tahmini alınacak", "Estimated amount")}</span><span class="num">≈ ${fmtAmt(est * (1 - takerPct / 100))} ${esc(sym())}</span></div>`;
     } else {
       const qty = Number(toApi($("#fQty").value || "0"));
       const total = qty * price;
-      rows = `<div><span>Toplam</span><span class="num">${price ? "≈ " : ""}${fmtAmt(total)} USDT</span></div>
-        <div><span>${buy ? "Alacağınız" : "Eline geçecek"}</span><span class="num">≈ ${buy ? `${fmtAmt(qty * (1 - takerPct / 100))} ${esc(sym())}` : `${fmtAmt(total * (1 - takerPct / 100))} USDT`}</span></div>`;
+      rows = `<div><span>${L("Toplam", "Total")}</span><span class="num">${price ? "≈ " : ""}${fmtAmt(total)} USDT</span></div>
+        <div><span>${buy ? L("Alacağınız", "You receive") : L("Eline geçecek", "You get")}</span><span class="num">≈ ${buy ? `${fmtAmt(qty * (1 - takerPct / 100))} ${esc(sym())}` : `${fmtAmt(total * (1 - takerPct / 100))} USDT`}</span></div>`;
     }
-    rows += `<div><span>İşlem ücreti</span><span>%${fmt(feePct, 2)}${st.type === "limit" ? ` (hemen eşleşirse %${fmt(takerPct, 2)})` : ""}</span></div>`;
+    rows += `<div><span>${L(L("İşlem ücreti", "Trading fee"), "Trading fee")}</span><span>${pct(feePct, 2)}${st.type === "limit" ? ` (${L("hemen eşleşirse", "if filled at once")} ${pct(takerPct, 2)})` : ""}</span></div>`;
     $("#fSummary").innerHTML = rows;
   }
 
   function showBuySuccess(r) {
     $("#fResult").innerHTML = `<div class="success">
-      <div><b class="num">${fmtAmt(r.qty)} ${esc(sym())}</b> aldınız. Ortalama fiyat <span class="num">${fmtPrice(r.avg)}</span> USDT.</div>
-      <div class="note">Stake ederek her gün getiri kazanmaya başlayabilirsiniz.</div>
-      <a class="btn buy block" href="#/stake?miktar=${encodeURIComponent(r.received)}">Stake ekranına geç</a></div>`;
+      <div>${L("", "You bought ")}<b class="num">${fmtAmt(r.qty)} ${esc(sym())}</b>${L(" aldınız. Ortalama fiyat ", " at an average price of ")}<span class="num">${fmtPrice(r.avg)}</span> USDT.</div>
+      <div class="note">${L("Stake ederek her gün getiri kazanmaya başlayabilirsiniz.", "Stake it to start earning rewards every day.")}</div>
+      <a class="btn buy block" href="#/stake?miktar=${encodeURIComponent(r.received)}">${L("Stake ekranına geç", "Go to staking")}</a></div>`;
   }
 
   async function submit() {
@@ -415,9 +427,9 @@ async function viewMarket(app) {
       const o = r.order;
       const filled = Number(o.filled);
       if (filled > 0) {
-        toast(`${st.side === "buy" ? "Alındı" : "Satıldı"}: ${fmtAmt(o.filled)} ${sym()}, ortalama ${fmtPrice(o.avgPrice)} USDT`);
+        toast(`${st.side === "buy" ? L("Alındı", "Bought") : L("Satıldı", "Sold")}: ${fmtAmt(o.filled)} ${sym()}, ${L("ortalama", "avg.")} ${fmtPrice(o.avgPrice)} USDT`);
       }
-      if (o.status === "open") toast(filled > 0 ? "Emrin kalanı deftere yazıldı." : "Emriniz deftere yazıldı. Eşleştiğinde gerçekleşecek.");
+      if (o.status === "open") toast(filled > 0 ? L("Emrin kalanı deftere yazıldı.", "The rest of your order was placed in the book.") : L("Emriniz deftere yazıldı. Eşleştiğinde gerçekleşecek.", "Your order is in the book. It fills when matched."));
       if (st.side === "buy" && filled > 0) {
         const fee = S.config.fees.takerBps / 10000;
         st.lastBuy = { qty: o.filled, avg: o.avgPrice, received: toApi(filled * (1 - fee)) };
@@ -435,13 +447,13 @@ async function viewMarket(app) {
     const max = Math.max(1, ...asks.map((a) => +a.qty), ...bids.map((b) => +b.qty));
     const row = (l, cls) => `<div class="book-row ${cls}" data-price="${esc(l.price)}"><i class="bar" data-w="${(+l.qty / max) * 100}"></i>
       <span>${fmtPrice(l.price)}</span><span>${fmtAmt(l.qty)}</span><span>${fmtAmt(+l.qty * +l.price)}</span></div>`;
-    $("#asks").innerHTML = asks.length ? asks.slice().reverse().map((a) => row(a, "ask")).join("") : `<div class="empty">Satış emri yok</div>`;
-    $("#bids").innerHTML = bids.length ? bids.map((b) => row(b, "bid")).join("") : `<div class="empty">Alış emri yok</div>`;
+    $("#asks").innerHTML = asks.length ? asks.slice().reverse().map((a) => row(a, "ask")).join("") : `<div class="empty">${L("Satış emri yok", "No sell orders")}</div>`;
+    $("#bids").innerHTML = bids.length ? bids.map((b) => row(b, "bid")).join("") : `<div class="empty">${L("Alış emri yok", "No buy orders")}</div>`;
     $$(".bar", app).forEach((b) => (b.style.width = b.dataset.w + "%"));
     const t = m.ticker;
     const spread = t.bestAsk && t.bestBid ? +t.bestAsk - +t.bestBid : null;
     $("#spread").innerHTML = `<span class="num ${t.changePct >= 0 ? "up" : "down"}">${t.last ? fmtPrice(t.last) : "–"}</span>
-      <small>${spread !== null ? `Fark ${fmtPrice(spread)}` : ""}</small>`;
+      <small>${spread !== null ? `${L("Fark", "Spread")} ${fmtPrice(spread)}` : ""}</small>`;
     $$(".book-row", app).forEach((r) => (r.onclick = () => {
       if (st.type !== "limit") { st.type = "limit"; renderForm(); }
       $("#fPrice").value = r.dataset.price;
@@ -454,11 +466,11 @@ async function viewMarket(app) {
       <div class="pair">${esc(sym())}<small> / USDT</small></div>
       <div class="last ${t.changePct >= 0 ? "up" : "down"}">${t.last ? fmtPrice(t.last) : "–"}</div>
       <dl>
-        <div><dt>24s değişim</dt><dd class="${t.changePct >= 0 ? "up" : "down"}">${t.changePct >= 0 ? "+" : ""}${fmt(t.changePct, 2)}%</dd></div>
-        <div><dt>24s en yüksek</dt><dd>${t.high24h ? fmtPrice(t.high24h) : "–"}</dd></div>
-        <div><dt>24s en düşük</dt><dd>${t.low24h ? fmtPrice(t.low24h) : "–"}</dd></div>
-        <div><dt>24s hacim (${esc(sym())})</dt><dd>${fmt(t.volume24h, 0)}</dd></div>
-        <div><dt>24s hacim (USDT)</dt><dd>${fmt(t.quoteVolume24h, 2)}</dd></div>
+        <div><dt>${L("24s değişim", "24h change")}</dt><dd class="${t.changePct >= 0 ? "up" : "down"}">${t.changePct >= 0 ? "+" : ""}${fmt(t.changePct, 2)}%</dd></div>
+        <div><dt>${L("24s en yüksek", "24h high")}</dt><dd>${t.high24h ? fmtPrice(t.high24h) : "–"}</dd></div>
+        <div><dt>${L("24s en düşük", "24h low")}</dt><dd>${t.low24h ? fmtPrice(t.low24h) : "–"}</dd></div>
+        <div><dt>${L("24s hacim", "24h volume")} (${esc(sym())})</dt><dd>${fmt(t.volume24h, 0)}</dd></div>
+        <div><dt>${L("24s hacim (USDT)", "24h volume (USDT)")}</dt><dd>${fmt(t.quoteVolume24h, 2)}</dd></div>
       </dl>`;
   }
 
@@ -480,8 +492,8 @@ async function viewMarket(app) {
     const newTrade = st.topTrade !== undefined && topTrade !== st.topTrade;
     st.topTrade = topTrade;
     $("#trades").innerHTML = m.trades.length
-      ? m.trades.map((t) => `<div class="book-row ${t.side === "buy" ? "bid" : "ask"}"><span>${fmtPrice(t.price)}</span><span>${fmtAmt(t.qty)}</span><span class="muted">${new Date(t.createdAt * 1000).toLocaleTimeString("tr-TR")}</span></div>`).join("")
-      : `<div class="empty">Henüz işlem yok</div>`;
+      ? m.trades.map((t) => `<div class="book-row ${t.side === "buy" ? "bid" : "ask"}"><span>${fmtPrice(t.price)}</span><span>${fmtAmt(t.qty)}</span><span class="muted">${new Date(t.createdAt * 1000).toLocaleTimeString(I18N.locale)}</span></div>`).join("")
+      : `<div class="empty">${L("Henüz işlem yok", "No trades yet")}</div>`;
     if (newTrade) $("#trades .book-row")?.classList.add("flash-row");
     $("#chartEmpty").hidden = candles.length > 0;
     drawChart($("#chart"), candles);
@@ -494,29 +506,29 @@ async function viewMarket(app) {
       const rows = await api("GET", "/api/me/trades");
       if (!live()) return;
       box.innerHTML = rows.length
-        ? `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>Yön</th><th class="r">Fiyat</th><th class="r">Miktar</th><th class="r">Tutar</th><th class="r">Ücret</th></tr></thead><tbody>
-          ${rows.map((t) => `<tr><td>${fmtDate(t.createdAt)}</td><td class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "Alış" : "Satış"}</td>
+        ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Yön", "Side")}</th><th class="r">${L("Fiyat", "Price")}</th><th class="r">${L("Miktar", "Amount")}</th><th class="r">${L("Tutar", "Value")}</th><th class="r">${L("Ücret", "Fee")}</th></tr></thead><tbody>
+          ${rows.map((t) => `<tr><td>${fmtDate(t.createdAt)}</td><td class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? L("Alış", "Buy") : L("Satış", "Sell")}</td>
             <td class="r num">${fmtPrice(t.price)}</td><td class="r num">${fmtAmt(t.qty)}</td><td class="r num">${fmtAmt(t.quote)}</td><td class="r num">${fmt(t.fee)} ${esc(assetName(t.feeAsset))}</td></tr>`).join("")}
           </tbody></table></div>`
-        : `<div class="empty">Henüz işleminiz yok.</div>`;
+        : `<div class="empty">${L("Henüz işleminiz yok.", "You have no trades yet.")}</div>`;
       return;
     }
     const rows = await api("GET", `/api/orders?status=${st.tab}`);
     if (!live()) return;
     if (!rows.length) {
-      box.innerHTML = `<div class="empty">${st.tab === "open" ? "Açık emriniz yok." : "Kapanmış emriniz yok."}</div>`;
+      box.innerHTML = `<div class="empty">${st.tab === "open" ? L("Açık emriniz yok.", "You have no open orders.") : L("Kapanmış emriniz yok.", "You have no closed orders.")}</div>`;
       return;
     }
-    const statusTag = { open: `<span class="tag">Açık</span>`, filled: `<span class="tag ok">Gerçekleşti</span>`, cancelled: `<span class="tag">İptal</span>` };
-    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>Yön</th><th>Tip</th><th class="r">Fiyat</th><th class="r">Miktar</th><th class="r">Gerçekleşen</th><th>Durum</th><th></th></tr></thead><tbody>
-      ${rows.map((o) => `<tr><td>${fmtDate(o.createdAt)}</td><td class="${o.side === "buy" ? "up" : "down"}">${o.side === "buy" ? "Alış" : "Satış"}</td>
-        <td>${o.type === "limit" ? "Limit" : "Piyasa"}</td><td class="r num">${o.price ? fmtPrice(o.price) : o.avgPrice ? fmtPrice(o.avgPrice) : "–"}</td>
+    const statusTag = { open: `<span class="tag">${L("Açık", "Open")}</span>`, filled: `<span class="tag ok">${L("Gerçekleşti", "Filled")}</span>`, cancelled: `<span class="tag">${L("İptal", "Cancelled")}</span>` };
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Yön", "Side")}</th><th>${L("Tip", "Type")}</th><th class="r">${L("Fiyat", "Price")}</th><th class="r">${L("Miktar", "Amount")}</th><th class="r">${L("Gerçekleşen", "Filled")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
+      ${rows.map((o) => `<tr><td>${fmtDate(o.createdAt)}</td><td class="${o.side === "buy" ? "up" : "down"}">${o.side === "buy" ? L("Alış", "Buy") : L("Satış", "Sell")}</td>
+        <td>${o.type === "limit" ? "Limit" : L("Piyasa", "Market")}</td><td class="r num">${o.price ? fmtPrice(o.price) : o.avgPrice ? fmtPrice(o.avgPrice) : "–"}</td>
         <td class="r num">${o.qty ? fmtAmt(o.qty) : `${fmtAmt(o.quoteBudget)} USDT`}</td><td class="r num">${fmtAmt(o.filled)}</td>
-        <td>${statusTag[o.status]}</td><td class="r">${o.status === "open" ? `<button class="btn ghost sm" data-cancel="${o.id}">İptal et</button>` : ""}</td></tr>`).join("")}
+        <td>${statusTag[o.status]}</td><td class="r">${o.status === "open" ? `<button class="btn ghost sm" data-cancel="${o.id}">${L("İptal et", "Cancel")}</button>` : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
     $$("[data-cancel]", box).forEach((b) => (b.onclick = () => busy(b, async () => {
       await api("DELETE", `/api/orders/${b.dataset.cancel}`);
-      toast("Emir iptal edildi, kilitli bakiye serbest bırakıldı.");
+      toast(L("Emir iptal edildi, kilitli bakiye serbest bırakıldı.", "Order cancelled; the locked balance was released."));
       await Promise.all([refreshBalances(), loadMarket(), loadMine()]);
       renderForm();
     })));
@@ -544,11 +556,11 @@ async function viewStake(app, params) {
   const st = { planId: null, data: null, plans: [], fetchedAt: 0 };
   const live = viewGuard();
   app.innerHTML = `
-    <div class="page-head"><div><h1>Stake</h1><p>${esc(sym())} stake edin, ödülünüz her saniye birikir.</p></div></div>
+    <div class="page-head"><div><h1>Stake</h1><p>${L(`${esc(sym())} stake edin, ödülünüz her saniye birikir.`, `Stake ${esc(sym())} and your reward grows every second.`)}</p></div></div>
     <div class="panel stake-sum" id="sum"></div>
     <div class="stake-grid">
-      <div class="panel"><div class="panel-h"><h2>Yeni stake</h2></div><div class="panel-b" id="newStake"></div></div>
-      <div class="panel"><div class="panel-h"><h2>Stake'lerim</h2><span class="note" id="activeCount"></span></div><div id="myStakes"></div></div>
+      <div class="panel"><div class="panel-h"><h2>${L("Yeni stake", "New stake")}</h2></div><div class="panel-b" id="newStake"></div></div>
+      <div class="panel"><div class="panel-h"><h2>${L("Stake'lerim", "My stakes")}</h2><span class="note" id="activeCount"></span></div><div id="myStakes"></div></div>
     </div>`;
 
   const liveAccrued = (s) => {
@@ -561,40 +573,40 @@ async function viewStake(app, params) {
     const d = st.data;
     const dt = (Date.now() - st.fetchedAt) / 1000;
     $("#sum").innerHTML = `
-      <div><span>Toplam stake</span><b>${fmtAmt(d.totalStaked)}</b></div>
-      <div><span>Biriken ödül</span><b class="up" id="liveTotal">${fmt(+d.totalAccrued + d.rewardPerSecond * dt, 6, 6)}</b></div>
-      <div><span>Cüzdandaki ${esc(sym())}</span><b>${fmtAmt(S.balances?.TOKEN.available ?? 0)}</b></div>
-      <div><span>Platform ödül havuzu</span><b>${fmt(d.pool.rewards, 0)}</b></div>`;
+      <div><span>${L("Toplam stake", "Total staked")}</span><b>${fmtAmt(d.totalStaked)}</b></div>
+      <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="up" id="liveTotal">${fmt(+d.totalAccrued + d.rewardPerSecond * dt, 6, 6)}</b></div>
+      <div><span>${L("Cüzdandaki", "Wallet")} ${esc(sym())}</span><b>${fmtAmt(S.balances?.TOKEN.available ?? 0)}</b></div>
+      <div><span>${L("Platform ödül havuzu", "Platform reward pool")}</span><b>${fmt(d.pool.rewards, 0)}</b></div>`;
   }
 
   function renderNew() {
     const box = $("#newStake");
     const avail = S.balances?.TOKEN.available ?? "0";
     if (!st.plans.length) {
-      box.innerHTML = `<div class="empty">Şu an açık stake planı yok.</div>`;
+      box.innerHTML = `<div class="empty">${L("Şu an açık stake planı yok.", "There are no open staking plans right now.")}</div>`;
       return;
     }
     if (!st.planId) st.planId = st.plans[0].id;
     const plan = st.plans.find((p) => p.id === st.planId) ?? st.plans[0];
     box.innerHTML = `
-      <div class="plans" role="group" aria-label="Plan seçin">
+      <div class="plans" role="group" aria-label="${L("Plan seçin", "Choose a plan")}">
         ${st.plans.map((p) => `<button type="button" class="plan" data-plan="${p.id}" aria-pressed="${p.id === plan.id}">
-          <b>${esc(p.name)}</b><span class="apr">%${fmt(p.dailyPct, 2)}<i>/gün</i></span>
-          <small>${p.lockDays ? `${p.lockDays} gün kilit, erken çıkışta %${fmt(p.earlyPenaltyPct, 2)} cayma bedeli` : "Kilitsiz, istediğiniz zaman çıkın"}. En az ${fmtAmt(p.minAmount)} ${esc(sym())}</small>
+          <b>${esc(I18N.tx(p.name))}</b><span class="apr">${pct(p.dailyPct, 2)}<i>${L("/gün", "/day")}</i></span>
+          <small>${p.lockDays ? L(`${p.lockDays} gün kilit, erken çıkışta ${pct(p.earlyPenaltyPct, 2)} cayma bedeli`, `${p.lockDays}-day lock, ${pct(p.earlyPenaltyPct, 2)} fee on early exit`) : L("Kilitsiz, istediğiniz zaman çıkın", "No lock, exit anytime")}. ${L("En az", "Min.")} ${fmtAmt(p.minAmount)} ${esc(sym())}</small>
         </button>`).join("")}
       </div>
-      <label class="field"><span>Miktar</span><div class="input"><input id="sAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(params.get("miktar") ?? "")}"><span class="unit">${esc(sym())}</span>
-        <button type="button" class="linkbtn" id="sMax">Tümü</button></div></label>
-      <div class="rows"><div><span>Kullanılabilir</span><span class="num">${fmtAmt(avail)} ${esc(sym())}</span></div></div>
+      <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input id="sAmount" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}" value="${esc(params.get("miktar") ?? "")}"><span class="unit">${esc(sym())}</span>
+        <button type="button" class="linkbtn" id="sMax">${L("Tümü", "Max")}</button></div></label>
+      <div class="rows"><div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(avail)} ${esc(sym())}</span></div></div>
       <div class="rows" id="sEst"></div>
-      <button class="btn block" id="sSubmit">Stake et</button>
-      ${+avail === 0 ? `<p class="note">Cüzdanınızda ${esc(sym())} yok. <a href="#/piyasa">Piyasa ekranından satın alın.</a></p>` : ""}`;
+      <button class="btn block" id="sSubmit">${L(L("Stake et", "Stake"), "Stake")}</button>
+      ${+avail === 0 ? `<p class="note">${L(`Cüzdanınızda ${esc(sym())} yok.`, `You have no ${esc(sym())}.`)} <a href="#/piyasa">${L("Piyasa ekranından satın alın.", "Buy some on the Market page.")}</a></p>` : ""}`;
     $$("[data-plan]", box).forEach((b) => (b.onclick = () => { st.planId = +b.dataset.plan; const v = $("#sAmount").value; renderNew(); $("#sAmount").value = v; est(); }));
     $("#sMax").onclick = () => { $("#sAmount").value = toApi(avail); est(); };
     $("#sAmount").oninput = est;
     $("#sSubmit").onclick = () => busy($("#sSubmit"), async () => {
       await api("POST", "/api/staking", { planId: plan.id, amount: toApi($("#sAmount").value) });
-      toast(`${fmtAmt(toApi($("#sAmount").value))} ${sym()} stake edildi.`);
+      toast(`${fmtAmt(toApi($("#sAmount").value))} ${sym()} ${L("stake edildi.", "staked.")}`);
       params.delete("miktar");
       history.replaceState(null, "", "#/stake");
       await reload();
@@ -608,18 +620,18 @@ async function viewStake(app, params) {
     const daily = (amt * plan.dailyPct) / 100;
     const unlock = plan.lockDays ? Date.now() / 1000 + plan.lockDays * 86400 : null;
     $("#sEst").innerHTML = `
-      <div><span>Günlük kazanç</span><span class="num up">${fmt(daily, 4, 2)} ${esc(sym())}</span></div>
-      ${plan.lockDays ? `<div><span>Vade sonunda kazanç (${plan.lockDays} gün)</span><span class="num">${fmtAmt(daily * plan.lockDays)} ${esc(sym())}</span></div>
-      <div><span>Kilit bitişi</span><span>${fmtDay(unlock)}</span></div>` : `<div><span>30 günde kazanç</span><span class="num">${fmtAmt(daily * 30)} ${esc(sym())}</span></div>`}`;
+      <div><span>${L("Günlük kazanç", "Daily earnings")}</span><span class="num up">${fmt(daily, 4, 2)} ${esc(sym())}</span></div>
+      ${plan.lockDays ? `<div><span>${L("Vade sonunda kazanç", "Earnings at maturity")} (${plan.lockDays} ${L("gün", "days")})</span><span class="num">${fmtAmt(daily * plan.lockDays)} ${esc(sym())}</span></div>
+      <div><span>${L(L("Kilit bitişi", "Lock ends"), "Lock ends")}</span><span>${fmtDay(unlock)}</span></div>` : `<div><span>${L("30 günde kazanç", "Earnings in 30 days")}</span><span class="num">${fmtAmt(daily * 30)} ${esc(sym())}</span></div>`}`;
   }
 
   function renderStakes() {
     const box = $("#myStakes");
     const active = st.data.stakes.filter((s) => s.status === "active");
     const closed = st.data.stakes.filter((s) => s.status !== "active");
-    $("#activeCount").textContent = active.length ? `${active.length} aktif` : "";
+    $("#activeCount").textContent = active.length ? `${active.length} ${L("aktif", "active")}` : "";
     if (!st.data.stakes.length) {
-      box.innerHTML = `<div class="empty">Henüz stake'iniz yok. Soldan bir plan seçip başlayın.</div>`;
+      box.innerHTML = `<div class="empty">${L("Henüz stake'iniz yok. Soldan bir plan seçip başlayın.", "You have no stakes yet. Pick a plan to start.")}</div>`;
       return;
     }
     box.innerHTML =
@@ -627,48 +639,48 @@ async function viewStake(app, params) {
         const remaining = s.unlockAt - Date.now() / 1000;
         return `<div class="stake-card">
           <div class="stake-top"><div><div class="amt">${fmtAmt(s.amount)} ${esc(sym())}</div>
-            <span class="note">${esc(s.planName)}, günlük %${fmt(s.dailyPct, 2)}. ${fmtDay(s.startedAt)} tarihinde başladı</span></div>
-            ${s.locked ? `<span class="tag warn">${Math.ceil(remaining / 86400)} gün kilitli</span>` : `<span class="tag ok">${s.lockDays ? "Vade doldu" : "Esnek"}</span>`}</div>
+            <span class="note">${esc(I18N.tx(s.planName))}, ${L("günlük", "daily")} ${pct(s.dailyPct, 2)}. ${L(`${fmtDay(s.startedAt)} tarihinde başladı`, `Started ${fmtDay(s.startedAt)}`)}</span></div>
+            ${s.locked ? `<span class="tag warn">${Math.ceil(remaining / 86400)} ${L("gün kilitli", "days locked")}</span>` : `<span class="tag ok">${s.lockDays ? L("Vade doldu", "Matured") : L("Esnek", "Flexible")}</span>`}</div>
           <div class="stake-meta">
-            <div><span>Biriken ödül</span><b class="live" data-live="${s.id}">${fmt(liveAccrued(s), 6, 6)}</b></div>
-            <div><span>Çekilen ödül</span><b>${fmtAmt(s.claimed)}</b></div>
-            <div><span>${s.lockDays ? "Kilit bitişi" : "Kilit"}</span><b>${s.lockDays ? fmtDay(s.unlockAt) : "Yok"}</b></div>
+            <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="live" data-live="${s.id}">${fmt(liveAccrued(s), 6, 6)}</b></div>
+            <div><span>${L("Çekilen ödül", "Claimed reward")}</span><b>${fmtAmt(s.claimed)}</b></div>
+            <div><span>${s.lockDays ? L("Kilit bitişi", "Lock ends") : L("Kilit", "Lock")}</span><b>${s.lockDays ? fmtDay(s.unlockAt) : L("Yok", "None")}</b></div>
           </div>
           <div class="stake-actions">
-            <button class="btn sm" data-claim="token" data-id="${s.id}">Ödülü çek</button>
-            <button class="btn ghost sm" data-claim="usdt" data-id="${s.id}">USDT olarak çek</button>
-            <button class="btn ghost sm" data-claim="compound" data-id="${s.id}">Stake'e ekle</button>
-            <button class="btn ghost sm" data-unstake="${s.id}">Stake'i bitir</button>
+            <button class="btn sm" data-claim="token" data-id="${s.id}">${L("Ödülü çek", "Claim reward")}</button>
+            <button class="btn ghost sm" data-claim="usdt" data-id="${s.id}">${L("USDT olarak çek", "Claim as USDT")}</button>
+            <button class="btn ghost sm" data-claim="compound" data-id="${s.id}">${L("Stake'e ekle", "Add to stake")}</button>
+            <button class="btn ghost sm" data-unstake="${s.id}">${L(L("Stake'i bitir", "End stake"), "End stake")}</button>
           </div></div>`;
       }).join("") +
       (closed.length
-        ? `<div class="panel-h"><h2>Kapanmış</h2></div><div class="table-wrap"><table><thead><tr><th>Plan</th><th class="r">Miktar</th><th class="r">Toplam ödül</th><th>Kapanış</th></tr></thead><tbody>
-          ${closed.map((s) => `<tr><td>${esc(s.planName)}</td><td class="r num">${fmtAmt(s.amount)}</td><td class="r num">${fmtAmt(s.claimed)}</td><td>${fmtDate(s.closedAt)}</td></tr>`).join("")}</tbody></table></div>`
+        ? `<div class="panel-h"><h2>${L("Kapanmış", "Closed")}</h2></div><div class="table-wrap"><table><thead><tr><th>Plan</th><th class="r">${L("Miktar", "Amount")}</th><th class="r">${L("Toplam ödül", "Total reward")}</th><th>${L("Kapanış", "Closed at")}</th></tr></thead><tbody>
+          ${closed.map((s) => `<tr><td>${esc(I18N.tx(s.planName))}</td><td class="r num">${fmtAmt(s.amount)}</td><td class="r num">${fmtAmt(s.claimed)}</td><td>${fmtDate(s.closedAt)}</td></tr>`).join("")}</tbody></table></div>`
         : "");
 
     $$("[data-claim]", box).forEach((b) => (b.onclick = () => busy(b, async () => {
       const r = await api("POST", `/api/staking/${b.dataset.id}/claim`, { mode: b.dataset.claim });
-      if (r.mode === "usdt") toast(`${fmtAmt(r.paid)} ${sym()} ödül satıldı: ${fmtAmt(r.sold.usdt)} USDT cüzdanınıza geçti.`);
-      else if (r.mode === "compound") toast(`${fmtAmt(r.paid)} ${sym()} ödül stake'inize eklendi.`);
-      else toast(`${fmtAmt(r.paid)} ${sym()} ödül cüzdanınıza geçti.`);
+      if (r.mode === "usdt") toast(`${fmtAmt(r.paid)} ${sym()} ${L("ödül satıldı:", "reward sold:")} ${fmtAmt(r.sold.usdt)} USDT ${L("cüzdanınıza geçti.", "sent to your wallet.")}`);
+      else if (r.mode === "compound") toast(`${fmtAmt(r.paid)} ${sym()} ${L("ödül stake'inize eklendi.", "reward added to your stake.")}`);
+      else toast(`${fmtAmt(r.paid)} ${sym()} ${L("ödül cüzdanınıza geçti.", "reward sent to your wallet.")}`);
       await reload();
     })));
     $$("[data-unstake]", box).forEach((b) => (b.onclick = async () => {
       const s = active.find((x) => x.id === +b.dataset.unstake);
       const penalty = s.locked ? (+s.amount * s.earlyPenaltyPct) / 100 : 0;
       const body = s.locked
-        ? `<p>Kilit süresi dolmadı. Şimdi çıkarsanız <b class="num">%${fmt(s.earlyPenaltyPct, 2)}</b> cayma bedeli kesilir ve biriken ödül yanar.</p>
-           <div class="rows"><div><span>Cayma bedeli</span><span class="num down">${fmtAmt(penalty)} ${esc(sym())}</span></div>
-           <div><span>Yanacak ödül</span><span class="num down">${fmt(liveAccrued(s), 6)} ${esc(sym())}</span></div>
-           <div><span>Cüzdanınıza geçecek</span><span class="num">${fmtAmt(+s.amount - penalty)} ${esc(sym())}</span></div></div>`
-        : `<p>Ana paranız ve biriken ödülünüz cüzdanınıza geçecek.</p>
-           <div class="rows"><div><span>Ana para</span><span class="num">${fmtAmt(s.amount)} ${esc(sym())}</span></div>
-           <div><span>Ödül</span><span class="num up">${fmt(liveAccrued(s), 6)} ${esc(sym())}</span></div></div>`;
-      const ok = await confirmDialog({ title: "Stake'i bitir", body, confirm: s.locked ? "Cayma bedelini öde ve çık" : "Stake'i bitir", danger: s.locked });
+        ? `<p>${L("Kilit süresi dolmadı. Şimdi çıkarsanız ", "The lock hasn't ended. If you exit now, a ")}<b class="num">${pct(s.earlyPenaltyPct, 2)}</b>${L(" cayma bedeli kesilir ve biriken ödül yanar.", " early-exit fee is taken and the accrued reward is forfeited.")}</p>
+           <div class="rows"><div><span>${L(L("Cayma bedeli", "Early-exit fee"), "Early-exit fee")}</span><span class="num down">${fmtAmt(penalty)} ${esc(sym())}</span></div>
+           <div><span>${L("Yanacak ödül", "Forfeited reward")}</span><span class="num down">${fmt(liveAccrued(s), 6)} ${esc(sym())}</span></div>
+           <div><span>${L("Cüzdanınıza geçecek", "To your wallet")}</span><span class="num">${fmtAmt(+s.amount - penalty)} ${esc(sym())}</span></div></div>`
+        : `<p>${L("Ana paranız ve biriken ödülünüz cüzdanınıza geçecek.", "Your principal and accrued reward go to your wallet.")}</p>
+           <div class="rows"><div><span>${L("Ana para", "Principal")}</span><span class="num">${fmtAmt(s.amount)} ${esc(sym())}</span></div>
+           <div><span>${L("Ödül", "Reward")}</span><span class="num up">${fmt(liveAccrued(s), 6)} ${esc(sym())}</span></div></div>`;
+      const ok = await confirmDialog({ title: L("Stake'i bitir", "End stake"), body, confirm: s.locked ? L("Cayma bedelini öde ve çık", "Pay the fee and exit") : L("Stake'i bitir", "End stake"), danger: s.locked });
       if (!ok) return;
       await busy(b, async () => {
         const r = await api("POST", `/api/staking/${s.id}/unstake`);
-        toast(`${fmtAmt(r.returned)} ${sym()} cüzdanınıza geçti${+r.reward ? `, ${fmtAmt(r.reward)} ödülle birlikte` : ""}.`);
+        toast(`${fmtAmt(r.returned)} ${sym()} ${L("cüzdanınıza geçti", "sent to your wallet")}${+r.reward ? `, ${fmtAmt(r.reward)} ${L("ödülle birlikte", "including reward")}` : ""}.`);
         await reload();
       });
     }));
@@ -702,37 +714,37 @@ async function viewStake(app, params) {
 // ---------------------------------------------------------------- Cüzdan
 
 const REASONS = {
-  deposit: "Yatırma", faucet: "Test USDT", mint: "Token basımı", withdrawal_lock: "Çekim talebi (kilit)",
-  withdrawal_sent: "Çekim gönderildi", withdrawal_fee: "Çekim ücreti", withdrawal_rejected: "Çekim iadesi",
-  order_lock: "Emir (kilit)", order_release: "Emir (kilit çözüldü)", trade: "Alım-satım", trade_fee: "İşlem ücreti",
-  stake: "Stake", unstake: "Stake bitti", reward: "Stake ödülü", reward_compound: "Ödül stake'e eklendi",
-  early_penalty: "Cayma bedeli", reward_fund: "Ödül havuzuna aktarım", reward_withdraw: "Ödül havuzundan çekim",
+  deposit: L("Yatırma", "Deposit"), faucet: "Test USDT", mint: L("Token basımı", "Token mint"), withdrawal_lock: L("Çekim talebi (kilit)", "Withdrawal request (locked)"),
+  withdrawal_sent: L("Çekim gönderildi", "Withdrawal sent"), withdrawal_fee: L("Çekim ücreti", "Withdrawal fee"), withdrawal_rejected: L("Çekim iadesi", "Withdrawal refund"),
+  order_lock: L("Emir (kilit)", "Order (locked)"), order_release: L("Emir (kilit çözüldü)", "Order (released)"), trade: L("Alım-satım", "Trade"), trade_fee: L("İşlem ücreti", "Trading fee"),
+  stake: "Stake", unstake: L("Stake bitti", "Stake ended"), reward: L("Stake ödülü", "Staking reward"), reward_compound: L("Ödül stake'e eklendi", "Reward added to stake"),
+  early_penalty: L("Cayma bedeli", "Early-exit fee"), reward_fund: L("Ödül havuzuna aktarım", "Transfer to reward pool"), reward_withdraw: L("Ödül havuzundan çekim", "Withdrawal from reward pool"),
 };
 
 async function viewWallet(app) {
   const st = { tab: "deposits", data: null };
   const live = viewGuard();
   app.innerHTML = `
-    <div class="page-head"><div><h1>Cüzdan</h1><p>Bakiyeleriniz, yatırma ve çekme işlemleriniz.</p></div><div id="faucetBox"></div></div>
+    <div class="page-head"><div><h1>${L("Cüzdan", "Wallet")}</h1><p>${L("Bakiyeleriniz, yatırma ve çekme işlemleriniz.", "Your balances, deposits and withdrawals.")}</p></div><div id="faucetBox"></div></div>
     <div class="wallet-grid">
       <div class="stack">
         <div class="panel"><div class="table-wrap" id="balTable"></div></div>
         <div class="panel">
           <div class="tabs" role="tablist">
-            <button role="tab" data-tab="deposits" aria-selected="true">Yatırmalar</button>
-            <button role="tab" data-tab="withdrawals" aria-selected="false">Çekimler</button>
-            <button role="tab" data-tab="ledger" aria-selected="false">Hesap hareketleri</button>
+            <button role="tab" data-tab="deposits" aria-selected="true">${L("Yatırmalar", "Deposits")}</button>
+            <button role="tab" data-tab="withdrawals" aria-selected="false">${L("Çekimler", "Withdrawals")}</button>
+            <button role="tab" data-tab="ledger" aria-selected="false">${L("Hesap hareketleri", "Account activity")}</button>
           </div><div id="history"></div></div>
       </div>
       <div class="stack">
-        <div class="panel"><div class="panel-h"><h2>Yatır</h2></div><div class="panel-b" id="depositBox"></div></div>
-        <div class="panel"><div class="panel-h"><h2>Çek</h2></div><div class="panel-b" id="withdrawBox"></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Yatır", "Deposit")}</h2></div><div class="panel-b" id="depositBox"></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Çek", "Withdraw")}</h2></div><div class="panel-b" id="withdrawBox"></div></div>
       </div>
     </div>`;
 
   function renderBalances() {
     const b = S.balances;
-    $("#balTable").innerHTML = `<table><thead><tr><th>Varlık</th><th class="r">Kullanılabilir</th><th class="r">Kilitli</th><th class="r">Toplam</th></tr></thead><tbody>
+    $("#balTable").innerHTML = `<table><thead><tr><th>${L("Varlık", "Asset")}</th><th class="r">${L("Kullanılabilir", "Available")}</th><th class="r">${L("Kilitli", "Locked")}</th><th class="r">${L("Toplam", "Total")}</th></tr></thead><tbody>
       ${["USDT", "TOKEN"].map((a) => `<tr><td><b>${esc(assetName(a))}</b></td><td class="r num">${fmtAmt(b[a].available)}</td>
         <td class="r num">${fmtAmt(b[a].locked)}</td><td class="r num">${fmtAmt(+b[a].available + +b[a].locked)}</td></tr>`).join("")}
       </tbody></table>`;
@@ -741,43 +753,43 @@ async function viewWallet(app) {
   function renderForms() {
     const d = st.data;
     $("#depositBox").innerHTML = d.depositAddress
-      ? `<p class="note">Yalnızca <b>${esc(d.network)}</b> ağından gönderin. Gönderdikten sonra işlem hash'ini aşağıya girin; kontrol edildikten sonra bakiyenize eklenir.</p>
-        <div class="addr"><span>${esc(d.depositAddress)}</span><button class="btn ghost sm" id="copyAddr" type="button">Kopyala</button></div>
+      ? `<p class="note">${L(`Yalnızca <b>${esc(d.network)}</b> ağından gönderin. Gönderdikten sonra işlem hash'ini aşağıya girin; kontrol edildikten sonra bakiyenize eklenir.`, `Send only on the <b>${esc(d.network)}</b> network. Then enter the transaction hash below; it's added to your balance once checked.`)}</p>
+        <div class="addr"><span>${esc(d.depositAddress)}</span><button class="btn ghost sm" id="copyAddr" type="button">${L("Kopyala", "Copy")}</button></div>
         <form id="depForm" class="form-stack" novalidate>
-          <label class="field"><span>Varlık</span><div class="input"><select name="asset"><option value="USDT">USDT</option><option value="TOKEN">${esc(sym())}</option></select></div></label>
-          <label class="field"><span>Gönderdiğiniz miktar</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off"></div></label>
-          <label class="field"><span>İşlem hash'i (tx hash)</span><div class="input"><input name="txHash" autocomplete="off" placeholder="0x…"></div></label>
-          <button class="btn block" type="submit">Yatırmayı bildir</button></form>`
-      : `<p class="note">Yatırma adresi henüz tanımlanmadı. Yönetici <code>DEPOSIT_ADDRESS</code> ayarını yaptığında burada görünecek.</p>`;
+          <label class="field"><span>${L("Varlık", "Asset")}</span><div class="input"><select name="asset"><option value="USDT">USDT</option><option value="TOKEN">${esc(sym())}</option></select></div></label>
+          <label class="field"><span>${L("Gönderdiğiniz miktar", "Amount sent")}</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off"></div></label>
+          <label class="field"><span>${L("İşlem hash'i (tx hash)", "Transaction hash")}</span><div class="input"><input name="txHash" autocomplete="off" placeholder="0x…"></div></label>
+          <button class="btn block" type="submit">${L("Yatırmayı bildir", "Report deposit")}</button></form>`
+      : `<p class="note">${L("Yatırma adresi henüz tanımlanmadı. Yönetici <code>DEPOSIT_ADDRESS</code> ayarını yaptığında burada görünecek.", "No deposit address yet. It appears here once the admin sets <code>DEPOSIT_ADDRESS</code>.")}</p>`;
     const depForm = $("#depForm");
     if (depForm) {
-      $("#copyAddr").onclick = () => navigator.clipboard.writeText(d.depositAddress).then(() => toast("Adres kopyalandı."), () => toast("Kopyalanamadı, adresi elle seçin.", true));
+      $("#copyAddr").onclick = () => navigator.clipboard.writeText(d.depositAddress).then(() => toast(L("Adres kopyalandı.", "Address copied.")), () => toast(L("Kopyalanamadı, adresi elle seçin.", "Couldn't copy; select the address manually."), true));
       depForm.onsubmit = (e) => {
         e.preventDefault();
         const f = Object.fromEntries(new FormData(depForm));
         busy($("button[type=submit]", depForm), async () => {
           await api("POST", "/api/wallet/deposits", { ...f, amount: toApi(f.amount) });
-          toast("Yatırma bildiriminiz alındı. Onaylandığında bakiyenize eklenecek.");
+          toast(L("Yatırma bildiriminiz alındı. Onaylandığında bakiyenize eklenecek.", "Deposit reported. It's added to your balance once approved."));
           depForm.reset();
           await load();
         });
       };
     }
     $("#withdrawBox").innerHTML = `<form id="wdForm" class="form-stack" novalidate>
-      <label class="field"><span>Varlık</span><div class="input"><select name="asset"><option value="USDT">USDT</option><option value="TOKEN">${esc(sym())}</option></select></div></label>
-      <label class="field"><span>Miktar</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off"><button type="button" class="linkbtn" id="wdMax">Tümü</button></div></label>
-      <label class="field"><span>Alıcı cüzdan adresi (${esc(d.network)})</span><div class="input"><input name="address" autocomplete="off" placeholder="0x…"></div></label>
+      <label class="field"><span>${L("Varlık", "Asset")}</span><div class="input"><select name="asset"><option value="USDT">USDT</option><option value="TOKEN">${esc(sym())}</option></select></div></label>
+      <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off"><button type="button" class="linkbtn" id="wdMax">${L("Tümü", "Max")}</button></div></label>
+      <label class="field"><span>${L("Alıcı cüzdan adresi", "Recipient wallet address")} (${esc(d.network)})</span><div class="input"><input name="address" autocomplete="off" placeholder="0x…"></div></label>
       <div class="rows" id="wdSum"></div>
-      <button class="btn block" type="submit">Çekim talebi oluştur</button>
-      <p class="note">Talepler güvenlik kontrolünden sonra gönderilir. O sırada tutar bakiyenizde kilitli görünür.</p></form>`;
+      <button class="btn block" type="submit">${L("Çekim talebi oluştur", "Request withdrawal")}</button>
+      <p class="note">${L("Talepler güvenlik kontrolünden sonra gönderilir. O sırada tutar bakiyenizde kilitli görünür.", "Requests are sent after a security check. Until then the amount shows as locked.")}</p></form>`;
     const wd = $("#wdForm");
     const sum = () => {
       const asset = wd.asset.value;
       const fee = +d.withdrawFees[asset];
       const amt = Number(toApi(wd.amount.value || "0"));
-      $("#wdSum").innerHTML = `<div><span>Kullanılabilir</span><span class="num">${fmtAmt(S.balances[asset].available)} ${esc(assetName(asset))}</span></div>
-        <div><span>Ağ ücreti</span><span class="num">${fmtAmt(fee)} ${esc(assetName(asset))}</span></div>
-        <div><span>Bakiyeden düşecek</span><span class="num">${fmtAmt(amt + fee)} ${esc(assetName(asset))}</span></div>`;
+      $("#wdSum").innerHTML = `<div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(S.balances[asset].available)} ${esc(assetName(asset))}</span></div>
+        <div><span>${L("Ağ ücreti", "Network fee")}</span><span class="num">${fmtAmt(fee)} ${esc(assetName(asset))}</span></div>
+        <div><span>${L("Bakiyeden düşecek", "Deducted from balance")}</span><span class="num">${fmtAmt(amt + fee)} ${esc(assetName(asset))}</span></div>`;
     };
     wd.asset.onchange = sum;
     wd.amount.oninput = sum;
@@ -788,7 +800,7 @@ async function viewWallet(app) {
       const f = Object.fromEntries(new FormData(wd));
       busy($("button[type=submit]", wd), async () => {
         await api("POST", "/api/wallet/withdrawals", { ...f, amount: toApi(f.amount) });
-        toast("Çekim talebiniz alındı.");
+        toast(L("Çekim talebiniz alındı.", "Withdrawal request received."));
         wd.reset();
         await load();
       });
@@ -797,24 +809,24 @@ async function viewWallet(app) {
 
   async function renderHistory() {
     const box = $("#history");
-    const statusTag = (s) => ({ pending: `<span class="tag warn">Bekliyor</span>`, approved: `<span class="tag ok">Onaylandı</span>`, sent: `<span class="tag ok">Gönderildi</span>`, rejected: `<span class="tag bad">Reddedildi</span>` })[s];
+    const statusTag = (s) => ({ pending: `<span class="tag warn">${L("Bekliyor", "Pending")}</span>`, approved: `<span class="tag ok">${L("Onaylandı", "Approved")}</span>`, sent: `<span class="tag ok">${L("Gönderildi", "Sent")}</span>`, rejected: `<span class="tag bad">${L("Reddedildi", "Rejected")}</span>` })[s];
     if (st.tab === "ledger") {
       const rows = await api("GET", "/api/me/ledger");
       if (!live()) return;
       box.innerHTML = rows.length
-        ? `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>İşlem</th><th>Varlık</th><th class="r">Kullanılabilir</th><th class="r">Kilitli</th></tr></thead><tbody>
+        ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("İşlem", "Type")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Kullanılabilir", "Available")}</th><th class="r">${L("Kilitli", "Locked")}</th></tr></thead><tbody>
           ${rows.map((l) => `<tr><td>${fmtDate(l.created_at)}</td><td>${esc(REASONS[l.reason] ?? l.reason)}</td><td>${esc(assetName(l.asset))}</td>
             <td class="r num ${+l.d_available > 0 ? "up" : +l.d_available < 0 ? "down" : "muted"}">${+l.d_available > 0 ? "+" : ""}${fmt(l.d_available)}</td>
             <td class="r num muted">${+l.d_locked ? (+l.d_locked > 0 ? "+" : "") + fmt(l.d_locked) : ""}</td></tr>`).join("")}</tbody></table></div>`
-        : `<div class="empty">Henüz hesap hareketi yok.</div>`;
+        : `<div class="empty">${L("Henüz hesap hareketi yok.", "No account activity yet.")}</div>`;
       return;
     }
     const rows = st.data[st.tab];
     if (!rows.length) {
-      box.innerHTML = `<div class="empty">${st.tab === "deposits" ? "Henüz yatırma işleminiz yok." : "Henüz çekim talebiniz yok."}</div>`;
+      box.innerHTML = `<div class="empty">${st.tab === "deposits" ? L("Henüz yatırma işleminiz yok.", "You have no deposits yet.") : L("Henüz çekim talebiniz yok.", "You have no withdrawals yet.")}</div>`;
       return;
     }
-    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>Varlık</th><th class="r">Miktar</th><th>${st.tab === "deposits" ? "İşlem hash'i" : "Adres"}</th><th>Durum</th></tr></thead><tbody>
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${st.tab === "deposits" ? L("İşlem hash'i", "Tx hash") : L("Adres", "Address")}</th><th>${L("Durum", "Status")}</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${fmtDate(r.created_at)}</td><td>${esc(assetName(r.asset))}</td><td class="r num">${fmtAmt(r.amount)}</td>
         <td><span class="mono-cut" title="${esc(r.tx_hash ?? r.address)}">${esc(st.tab === "deposits" ? r.tx_hash : r.address)}</span></td>
         <td>${statusTag(r.status)}${r.note ? ` <span class="note">${esc(r.note)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
@@ -830,10 +842,10 @@ async function viewWallet(app) {
   }
 
   if (S.config.demoMode) {
-    $("#faucetBox").innerHTML = `<button class="btn ghost" id="faucet">Test USDT al (demo)</button>`;
+    $("#faucetBox").innerHTML = `<button class="btn ghost" id="faucet">${L("Test USDT al (demo)", "Get test USDT (demo)")}</button>`;
     $("#faucet").onclick = () => busy($("#faucet"), async () => {
       const r = await api("POST", "/api/wallet/faucet");
-      toast(`${fmtAmt(r.amount)} test USDT hesabınıza eklendi.`);
+      toast(`${fmtAmt(r.amount)} ${L("test USDT hesabınıza eklendi.", "test USDT added to your account.")}`);
       await load();
     });
   }
@@ -848,17 +860,17 @@ async function viewWallet(app) {
 // ---------------------------------------------------------------- Yönetim
 
 async function viewAdmin(app) {
-  if (S.me.role !== "admin") return (app.innerHTML = `<div class="empty">Bu sayfa için yetkiniz yok.</div>`);
+  if (S.me.role !== "admin") return (app.innerHTML = `<div class="empty">${L("Bu sayfa için yetkiniz yok.", "You don't have access to this page.")}</div>`);
   app.innerHTML = `
-    <div class="page-head"><div><h1>Yönetim</h1><p>Talepler, ödül havuzu, stake planları ve kullanıcılar.</p></div><div id="auditTag"></div></div>
+    <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1><p>${L("Talepler, ödül havuzu, stake planları ve kullanıcılar.", "Requests, reward pool, staking plans and users.")}</p></div><div id="auditTag"></div></div>
     <div class="stat-row" id="stats"></div>
     <div class="admin-grid">
-      <div class="panel wide"><div class="panel-h"><h2>Yatırma talepleri</h2></div><div id="deps"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>Çekim talepleri</h2></div><div id="wds"></div></div>
-      <div class="panel"><div class="panel-h"><h2>Ödül havuzu</h2></div><div class="panel-b" id="pool"></div></div>
-      <div class="panel"><div class="panel-h"><h2>Platform hesapları</h2></div><div id="accounts"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>Stake planları</h2><span class="note">Değişiklikler yalnızca yeni stake'lere uygulanır.</span></div><div id="plans"></div></div>
-      <div class="panel wide"><div class="panel-h"><h2>Kullanıcılar</h2></div><div id="users"></div></div>
+      <div class="panel wide"><div class="panel-h"><h2>${L("Yatırma talepleri", "Deposit requests")}</h2></div><div id="deps"></div></div>
+      <div class="panel wide"><div class="panel-h"><h2>${L("Çekim talepleri", "Withdrawal requests")}</h2></div><div id="wds"></div></div>
+      <div class="panel"><div class="panel-h"><h2>${L("Ödül havuzu", "Reward pool")}</h2></div><div class="panel-b" id="pool"></div></div>
+      <div class="panel"><div class="panel-h"><h2>${L("Platform hesapları", "Platform accounts")}</h2></div><div id="accounts"></div></div>
+      <div class="panel wide"><div class="panel-h"><h2>${L("Stake planları", "Staking plans")}</h2><span class="note">${L("Değişiklikler yalnızca yeni stake'lere uygulanır.", "Changes apply to new stakes only.")}</span></div><div id="plans"></div></div>
+      <div class="panel wide"><div class="panel-h"><h2>${L("Kullanıcılar", "Users")}</h2></div><div id="users"></div></div>
     </div>`;
 
   const live = viewGuard();
@@ -868,56 +880,56 @@ async function viewAdmin(app) {
     ]);
     if (!live()) return;
     const auditOk = Object.values(ov.audit).every((a) => a.ok);
-    $("#auditTag").innerHTML = auditOk ? `<span class="tag ok">Defter tutarlı</span>` : `<span class="tag bad">Defter tutarsız, kontrol edin</span>`;
+    $("#auditTag").innerHTML = auditOk ? `<span class="tag ok">${L("Defter tutarlı", "Ledger balanced")}</span>` : `<span class="tag bad">${L("Defter tutarsız, kontrol edin", "Ledger mismatch, check it")}</span>`;
     $("#stats").innerHTML = [
-      ["Kullanıcı", ov.users], ["Bekleyen yatırma", ov.pendingDeposits], ["Bekleyen çekim", ov.pendingWithdrawals],
-      ["Aktif stake", ov.activeStakes], ["24s işlem", ov.trades24h],
+      [L("Kullanıcı", "Users"), ov.users], [L("Bekleyen yatırma", "Pending deposits"), ov.pendingDeposits], [L("Bekleyen çekim", "Pending withdrawals"), ov.pendingWithdrawals],
+      [L("Aktif stake", "Active stakes"), ov.activeStakes], [L("24s işlem", "24h trades"), ov.trades24h],
     ].map(([l, v]) => `<div class="panel stat"><span>${l}</span><b>${fmt(v, 0)}</b></div>`).join("");
 
-    const statusTag = (s) => ({ pending: `<span class="tag warn">Bekliyor</span>`, approved: `<span class="tag ok">Onaylandı</span>`, sent: `<span class="tag ok">Gönderildi</span>`, rejected: `<span class="tag bad">Reddedildi</span>` })[s];
+    const statusTag = (s) => ({ pending: `<span class="tag warn">${L("Bekliyor", "Pending")}</span>`, approved: `<span class="tag ok">${L("Onaylandı", "Approved")}</span>`, sent: `<span class="tag ok">${L("Gönderildi", "Sent")}</span>`, rejected: `<span class="tag bad">${L("Reddedildi", "Rejected")}</span>` })[s];
     $("#deps").innerHTML = req.deposits.length
-      ? `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>Varlık</th><th class="r">Miktar</th><th>İşlem hash'i</th><th>Durum</th><th></th></tr></thead><tbody>
+      ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("İşlem hash'i", "Tx hash")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
         ${req.deposits.map((d) => `<tr><td>${fmtDate(d.created_at)}</td><td>${esc(d.email)}</td><td>${esc(assetName(d.asset))}</td><td class="r num">${fmtAmt(d.amount)}</td>
           <td><span class="mono-cut" title="${esc(d.tx_hash)}">${esc(d.tx_hash)}</span></td><td>${statusTag(d.status)}</td>
-          <td class="r">${d.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">Onayla</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">Reddet</button></div>` : ""}</td></tr>`).join("")}
-        </tbody></table></div><p class="note pad">Onaylamadan önce işlemi blokzincir gezgininde (ör. BscScan) kontrol edin: alıcı adres, miktar ve onay durumu.</p>`
-      : `<div class="empty">Yatırma talebi yok.</div>`;
+          <td class="r">${d.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla", "Approve")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>` : ""}</td></tr>`).join("")}
+        </tbody></table></div><p class="note pad">${L("Onaylamadan önce işlemi blokzincir gezgininde (ör. BscScan) kontrol edin: alıcı adres, miktar ve onay durumu.", "Before approving, check the transaction in a block explorer (e.g. BscScan): recipient, amount and confirmations.")}</p>`
+      : `<div class="empty">${L("Yatırma talebi yok.", "No deposit requests.")}</div>`;
     $("#wds").innerHTML = req.withdrawals.length
-      ? `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>Varlık</th><th class="r">Miktar</th><th>Adres</th><th>Durum</th><th>Gönderim hash'i</th><th></th></tr></thead><tbody>
+      ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("Adres", "Address")}</th><th>${L("Durum", "Status")}</th><th>${L("Gönderim hash'i", "Payout hash")}</th><th></th></tr></thead><tbody>
         ${req.withdrawals.map((w) => `<tr><td>${fmtDate(w.created_at)}</td><td>${esc(w.email)}</td><td>${esc(assetName(w.asset))}</td><td class="r num">${fmtAmt(w.amount)}</td>
           <td><span class="mono-cut" title="${esc(w.address)}">${esc(w.address)}</span></td><td>${statusTag(w.status)}</td>
-          <td>${w.status === "pending" ? `<input class="cell wide" data-txh="${w.id}" placeholder="0x… (gönderdikten sonra)" aria-label="Gönderim hash'i">` : `<span class="mono-cut">${esc(w.tx_hash ?? "")}</span>`}</td>
-          <td class="r">${w.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-wd="${w.id}" data-ok="1">Gönderildi</button><button class="btn ghost sm" data-wd="${w.id}" data-ok="0">Reddet</button></div>` : ""}</td></tr>`).join("")}
+          <td>${w.status === "pending" ? `<input class="cell wide" data-txh="${w.id}" placeholder="${L("0x… (gönderdikten sonra)", "0x\u2026 (after sending)")}" aria-label="${L("Gönderim hash'i", "Payout hash")}">` : `<span class="mono-cut">${esc(w.tx_hash ?? "")}</span>`}</td>
+          <td class="r">${w.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-wd="${w.id}" data-ok="1">${L("Gönderildi", "Sent")}</button><button class="btn ghost sm" data-wd="${w.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>` : ""}</td></tr>`).join("")}
         </tbody></table></div>`
-      : `<div class="empty">Çekim talebi yok.</div>`;
+      : `<div class="empty">${L("Çekim talebi yok.", "No withdrawal requests.")}</div>`;
 
     const a = ov.accounts;
     $("#pool").innerHTML = `
-      <div class="rows"><div><span>Havuzdaki ödül</span><span class="num">${fmtAmt(a.rewardPool.TOKEN.available)} ${esc(sym())}</span></div>
-        <div><span>Kullanıcıların stake ettiği</span><span class="num">${fmtAmt(a.stakingCustody.TOKEN.available)} ${esc(sym())}</span></div>
-        <div><span>Sizin bakiyeniz</span><span class="num">${fmtAmt(S.balances?.TOKEN.available ?? 0)} ${esc(sym())}</span></div></div>
-      <div class="inline-form"><label class="field"><span>Miktar (${esc(sym())})</span><div class="input"><input id="poolAmt" inputmode="decimal"></div></label>
-        <button class="btn" id="poolFund">Havuza ekle</button><button class="btn ghost" id="poolTake">Havuzdan çek</button></div>
-      <p class="note">Havuzdan yalnızca ödül bakiyesi çekilebilir; kullanıcıların stake ettiği tokenler ayrı hesapta tutulur.</p>`;
-    $("#accounts").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Hesap</th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
-      <tr><td>İşlem ve çekim ücretleri</td><td class="r num">${fmtAmt(a.fees.USDT.available)}</td><td class="r num">${fmtAmt(a.fees.TOKEN.available)}</td></tr>
-      <tr><td>Ödül havuzu</td><td class="r num">${fmtAmt(a.rewardPool.USDT.available)}</td><td class="r num">${fmtAmt(a.rewardPool.TOKEN.available)}</td></tr>
-      <tr><td>Stake emaneti</td><td class="r num">${fmtAmt(a.stakingCustody.USDT.available)}</td><td class="r num">${fmtAmt(a.stakingCustody.TOKEN.available)}</td></tr>
+      <div class="rows"><div><span>${L("Havuzdaki ödül", "Rewards in pool")}</span><span class="num">${fmtAmt(a.rewardPool.TOKEN.available)} ${esc(sym())}</span></div>
+        <div><span>${L("Kullanıcıların stake ettiği", "Staked by users")}</span><span class="num">${fmtAmt(a.stakingCustody.TOKEN.available)} ${esc(sym())}</span></div>
+        <div><span>${L("Sizin bakiyeniz", "Your balance")}</span><span class="num">${fmtAmt(S.balances?.TOKEN.available ?? 0)} ${esc(sym())}</span></div></div>
+      <div class="inline-form"><label class="field"><span>${L("Miktar", "Amount")} (${esc(sym())})</span><div class="input"><input id="poolAmt" inputmode="decimal"></div></label>
+        <button class="btn" id="poolFund">${L("Havuza ekle", "Add to pool")}</button><button class="btn ghost" id="poolTake">${L("Havuzdan çek", "Withdraw from pool")}</button></div>
+      <p class="note">${L("Havuzdan yalnızca ödül bakiyesi çekilebilir; kullanıcıların stake ettiği tokenler ayrı hesapta tutulur.", "Only the reward balance can be withdrawn; users' staked tokens sit in a separate account.")}</p>`;
+    $("#accounts").innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Hesap", "Account")}</th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
+      <tr><td>${L("İşlem ve çekim ücretleri", "Trading and withdrawal fees")}</td><td class="r num">${fmtAmt(a.fees.USDT.available)}</td><td class="r num">${fmtAmt(a.fees.TOKEN.available)}</td></tr>
+      <tr><td>${L("Ödül havuzu", "Reward pool")}</td><td class="r num">${fmtAmt(a.rewardPool.USDT.available)}</td><td class="r num">${fmtAmt(a.rewardPool.TOKEN.available)}</td></tr>
+      <tr><td>${L("Stake emaneti", "Staking custody")}</td><td class="r num">${fmtAmt(a.stakingCustody.USDT.available)}</td><td class="r num">${fmtAmt(a.stakingCustody.TOKEN.available)}</td></tr>
       </tbody></table></div>`;
 
-    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Ad</th><th>Günlük %</th><th>Kilit (gün)</th><th>Cayma bedeli %</th><th>En az</th><th>Durum</th><th></th></tr></thead><tbody>
+    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>${L("Ad", "Name")}</th><th>${L("Günlük %", "Daily %")}</th><th>${L("Kilit (gün)", "Lock (days)")}</th><th>${L("Cayma bedeli %", "Early-exit fee %")}</th><th>${L("En az", "Minimum")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
       ${plans.map((p) => `<tr data-plan-row="${p.id}"><td><input class="cell" name="name" value="${esc(p.name)}"></td>
         <td><input class="cell" name="dailyPct" value="${p.dailyPct}" inputmode="decimal"></td><td><input class="cell" name="lockDays" value="${p.lockDays}" inputmode="numeric"></td>
         <td><input class="cell" name="earlyPenaltyPct" value="${p.earlyPenaltyPct}" inputmode="decimal"></td><td><input class="cell" name="minAmount" value="${esc(p.minAmount)}" inputmode="decimal"></td>
-        <td>${p.active ? `<span class="tag ok">Açık</span>` : `<span class="tag">Kapalı</span>`}</td>
-        <td class="r"><div class="actions"><button class="btn ghost sm" data-save="${p.id}">Kaydet</button><button class="btn ghost sm" data-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? "Kapat" : "Aç"}</button></div></td></tr>`).join("")}
-      <tr data-plan-row="new"><td><input class="cell" name="name" placeholder="Yeni plan"></td><td><input class="cell" name="dailyPct" placeholder="1" inputmode="decimal"></td>
+        <td>${p.active ? `<span class="tag ok">${L("Açık", "Open")}</span>` : `<span class="tag">${L("Kapalı", "Closed")}</span>`}</td>
+        <td class="r"><div class="actions"><button class="btn ghost sm" data-save="${p.id}">${L("Kaydet", "Save")}</button><button class="btn ghost sm" data-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? L("Kapat", "Close") : L("Aç", "Open")}</button></div></td></tr>`).join("")}
+      <tr data-plan-row="new"><td><input class="cell" name="name" placeholder="${L("Yeni plan", "New plan")}"></td><td><input class="cell" name="dailyPct" placeholder="1" inputmode="decimal"></td>
         <td><input class="cell" name="lockDays" placeholder="60" inputmode="numeric"></td><td><input class="cell" name="earlyPenaltyPct" placeholder="10" inputmode="decimal"></td>
-        <td><input class="cell" name="minAmount" placeholder="100" inputmode="decimal"></td><td></td><td class="r"><button class="btn sm" data-save="new">Plan ekle</button></td></tr>
+        <td><input class="cell" name="minAmount" placeholder="100" inputmode="decimal"></td><td></td><td class="r"><button class="btn sm" data-save="new">${L("Plan ekle", "Add plan")}</button></td></tr>
       </tbody></table></div>`;
 
-    $("#users").innerHTML = `<div class="table-wrap"><table><thead><tr><th>#</th><th>Ad</th><th>E-posta</th><th>Rol</th><th>Kayıt</th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
-      ${users.map((u) => `<tr><td class="num">${u.id}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === "admin" ? `<span class="tag">Yönetici</span>` : "Üye"}</td>
+    $("#users").innerHTML = `<div class="table-wrap"><table><thead><tr><th>#</th><th>${L("Ad", "Name")}</th><th>${L("E-posta", "Email")}</th><th>${L("Rol", "Role")}</th><th>${L("Kayıt", "Joined")}</th><th class="r">USDT</th><th class="r">${esc(sym())}</th></tr></thead><tbody>
+      ${users.map((u) => `<tr><td class="num">${u.id}</td><td>${esc(I18N.tx(u.name))}</td><td>${esc(u.email)}</td><td>${u.role === "admin" ? `<span class="tag">${L("Yönetici", "Admin")}</span>` : L("Üye", "Member")}</td>
         <td>${fmtDate(u.created_at)}</td><td class="r num">${fmtAmt(+u.balances.USDT.available + +u.balances.USDT.locked)}</td><td class="r num">${fmtAmt(+u.balances.TOKEN.available + +u.balances.TOKEN.locked)}</td></tr>`).join("")}
       </tbody></table></div>`;
     bind();
@@ -926,25 +938,25 @@ async function viewAdmin(app) {
   function bind() {
     $$("[data-dep]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
       await api("POST", `/api/admin/deposits/${b.dataset.dep}`, { approve: b.dataset.ok === "1" });
-      toast(b.dataset.ok === "1" ? "Yatırma onaylandı, bakiye eklendi." : "Yatırma reddedildi.");
+      toast(b.dataset.ok === "1" ? L("Yatırma onaylandı, bakiye eklendi.", "Deposit approved, balance credited.") : L("Yatırma reddedildi.", "Deposit rejected."));
       await load();
     })));
     $$("[data-wd]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
       const approve = b.dataset.ok === "1";
       const txHash = $(`[data-txh="${b.dataset.wd}"]`).value.trim();
       await api("POST", `/api/admin/withdrawals/${b.dataset.wd}`, { approve, txHash });
-      toast(approve ? "Çekim gönderildi olarak işaretlendi." : "Çekim reddedildi, tutar kullanıcıya iade edildi.");
+      toast(approve ? L("Çekim gönderildi olarak işaretlendi.", "Withdrawal marked as sent.") : L("Çekim reddedildi, tutar kullanıcıya iade edildi.", "Withdrawal rejected; the amount was refunded."));
       await load();
     })));
     $("#poolFund").onclick = () => busy($("#poolFund"), async () => {
       await api("POST", "/api/admin/rewards/fund", { amount: toApi($("#poolAmt").value) });
-      toast("Ödül havuzuna eklendi.");
+      toast(L("Ödül havuzuna eklendi.", "Added to the reward pool."));
       await refreshBalances();
       await load();
     });
     $("#poolTake").onclick = () => busy($("#poolTake"), async () => {
       await api("POST", "/api/admin/rewards/withdraw", { amount: toApi($("#poolAmt").value) });
-      toast("Ödül havuzundan çekildi.");
+      toast(L("Ödül havuzundan çekildi.", "Withdrawn from the reward pool."));
       await refreshBalances();
       await load();
     });
@@ -954,7 +966,7 @@ async function viewAdmin(app) {
       const body = rowData($(`[data-plan-row="${id}"]`));
       if (id === "new") await api("POST", "/api/admin/plans", body);
       else await api("PATCH", `/api/admin/plans/${id}`, body);
-      toast(id === "new" ? "Plan eklendi." : "Plan kaydedildi.");
+      toast(id === "new" ? L("Plan eklendi.", "Plan added.") : L("Plan kaydedildi.", "Plan saved."));
       await load();
     })));
     $$("[data-toggle]", app).forEach((b) => (b.onclick = () => busy(b, async () => {
@@ -977,7 +989,7 @@ function loadChainLib() {
     const s = document.createElement("script");
     s.src = "/chain.js";
     s.onload = () => resolve(window.MstChain);
-    s.onerror = () => { chainLib = null; reject(new Error("Zincir kütüphanesi yüklenemedi. Sayfayı yenileyin.")); };
+    s.onerror = () => { chainLib = null; reject(new Error(L("Zincir kütüphanesi yüklenemedi. Sayfayı yenileyin.", "Couldn't load the chain library. Reload the page."))); };
     document.head.append(s);
   });
   return chainLib;
@@ -994,18 +1006,18 @@ async function viewChain(app) {
   const st = { side: "buy", slip: 100, plan: 0, state: null, user: null, fetchedAt: 0, lastSig: null };
   const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
   app.innerHTML = `
-    <div class="page-head"><div><h1>Zincir</h1>
-      <p>Solana cüzdanınızla doğrudan MST programıyla işlem yapın. ${esc(sym())} alımda program tarafından basılır, satımda yakılır; kimse elle token basamaz.</p></div>
+    <div class="page-head"><div><h1>${L("Zincir", "On-chain")}</h1>
+      <p>${L(`Solana cüzdanınızla doğrudan MST programıyla işlem yapın. ${esc(sym())} alımda program tarafından basılır, satımda yakılır; kimse elle token basamaz.`, `Trade directly with the MST program from your Solana wallet. The program mints ${esc(sym())} when you buy and burns it when you sell; nobody can mint tokens by hand.`)}</p></div>
       <div id="cWallet"></div></div>
-    <div class="panel stake-sum" id="cSum"><div><span>Yükleniyor…</span></div></div>
+    <div class="panel stake-sum" id="cSum"><div><span>${L("Yükleniyor…", "Loading\u2026")}</span></div></div>
     <div class="chain-grid">
       <div class="stack">
         <div class="panel" id="cTrade"></div>
-        <div class="panel"><div class="panel-h"><h2>Yeni stake</h2></div><div class="panel-b" id="cStake"></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Yeni stake", "New stake")}</h2></div><div class="panel-b" id="cStake"></div></div>
       </div>
       <div class="stack">
-        <div class="panel"><div class="panel-h"><h2>Cüzdanım</h2><span class="note" id="cAddr"></span></div><div class="panel-b" id="cBal"></div></div>
-        <div class="panel"><div class="panel-h"><h2>Stake'lerim</h2><span class="note" id="cCount"></span></div><div id="cPos"></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Cüzdanım", "My wallet")}</h2><span class="note" id="cAddr"></span></div><div class="panel-b" id="cBal"></div></div>
+        <div class="panel"><div class="panel-h"><h2>${L("Stake'lerim", "My stakes")}</h2><span class="note" id="cCount"></span></div><div id="cPos"></div></div>
         <p class="note" id="cInfo"></p>
       </div>
     </div>`;
@@ -1025,8 +1037,8 @@ async function viewChain(app) {
   function renderWallet() {
     const w = wallet();
     $("#cWallet").innerHTML = w
-      ? `<button class="btn ghost" id="cDisc">Bağlantıyı kes</button>`
-      : `<button class="btn" id="cConn">Cüzdan bağla</button>`;
+      ? `<button class="btn ghost" id="cDisc">${L("Bağlantıyı kes", "Disconnect")}</button>`
+      : `<button class="btn" id="cConn">${L("Cüzdan bağla", "Connect wallet")}</button>`;
     if (w) $("#cDisc").onclick = async () => { await S.wallet.disconnect?.().catch(() => {}); S.wallet = null; await reload(); };
     else $("#cConn").onclick = () => busy($("#cConn"), connect);
   }
@@ -1034,13 +1046,13 @@ async function viewChain(app) {
   async function connect() {
     const w = M.findWallet();
     if (!w) {
-      toast("Solana cüzdanı bulunamadı. Phantom ya da Solflare eklentisini kurup sayfayı yenileyin.", true);
+      toast(L("Solana cüzdanı bulunamadı. Phantom ya da Solflare eklentisini kurup sayfayı yenileyin.", "No Solana wallet found. Install Phantom or Solflare and reload the page."), true);
       return;
     }
     try {
       await w.connect();
     } catch {
-      toast("Cüzdan bağlantısı onaylanmadı.", true);
+      toast(L("Cüzdan bağlantısı onaylanmadı.", "The wallet connection wasn't approved."), true);
       return;
     }
     S.wallet = w;
@@ -1051,21 +1063,21 @@ async function viewChain(app) {
   function renderSum() {
     const s = st.state;
     $("#cSum").innerHTML = `
-      <div><span>${esc(sym())} fiyatı</span><b>${fmtPrice(s.price)}</b></div>
-      <div><span>Toplam arz</span><b>${fmt(U(s.supply), 2, 2)}</b></div>
-      <div><span>Kasadaki USDT</span><b>${fmt(U(s.reserve), 2, 2)}</b></div>
-      <div><span>Stake edilen</span><b>${fmt(U(s.totalStaked), 2, 2)}</b></div>`;
+      <div><span>${L(`${esc(sym())} fiyatı`, `${esc(sym())} price`)}</span><b>${fmtPrice(s.price)}</b></div>
+      <div><span>${L("Toplam arz", "Total supply")}</span><b>${fmt(U(s.supply), 2, 2)}</b></div>
+      <div><span>${L("Kasadaki USDT", "USDT in vault")}</span><b>${fmt(U(s.reserve), 2, 2)}</b></div>
+      <div><span>${L("Stake edilen", "Staked")}</span><b>${fmt(U(s.totalStaked), 2, 2)}</b></div>`;
     $("#cInfo").innerHTML = `Program: <a href="${explorerUrl("address", s.programId)}" target="_blank" rel="noopener">${short(s.programId)}</a>,
       token: <a href="${explorerUrl("address", s.mint)}" target="_blank" rel="noopener">${short(s.mint)}</a>.
-      İşlem ücreti %${fmt(s.feeBps / 100, 2)}, kasaya değil ücret hesabına gider.${s.paused ? " <b class=\"down\">Alım ve yeni stake şu an durduruldu; satış ve stake bitirme açık.</b>" : ""}
-      ${s.adminRenounced ? " Yönetici yetkisi kalıcı olarak bırakıldı; ayarlar artık değiştirilemez." : ""}`;
+      ${L(`İşlem ücreti ${pct(s.feeBps / 100, 2)}, kasaya değil ücret hesabına gider.`, `The ${pct(s.feeBps / 100, 2)} trading fee goes to the fee account, not the vault.`)}${s.paused ? L(" <b class=\"down\">Alım ve yeni stake şu an durduruldu; satış ve stake bitirme açık.</b>", " <b class=\"down\">Buying and new stakes are paused; selling and ending stakes still work.</b>") : ""}
+      ${s.adminRenounced ? L(" Yönetici yetkisi kalıcı olarak bırakıldı; ayarlar artık değiştirilemez.", " Admin rights were renounced for good; settings can no longer change.") : ""}`;
   }
 
   function renderBal() {
     const w = wallet();
     if (!w) {
       $("#cAddr").textContent = "";
-      $("#cBal").innerHTML = `<p class="note">İşlem yapmak için Solana cüzdanınızı bağlayın. İşlem ücreti için cüzdanda biraz SOL bulunmalı.</p>`;
+      $("#cBal").innerHTML = `<p class="note">${L("İşlem yapmak için Solana cüzdanınızı bağlayın. İşlem ücreti için cüzdanda biraz SOL bulunmalı.", "Connect your Solana wallet to trade. Keep a little SOL in it for network fees.")}</p>`;
       return;
     }
     const a = w.publicKey.toBase58();
@@ -1074,9 +1086,9 @@ async function viewChain(app) {
     $("#cBal").innerHTML = `<div class="rows">
       <div><span>USDT</span><span class="num">${fmtAmt(U(u.usdt))}</span></div>
       <div><span>${esc(sym())}</span><span class="num">${fmtAmt(U(u.mst))}</span></div>
-      <div><span>SOL (işlem ücreti)</span><span class="num ${u.sol < 0.005 ? "down" : ""}">${fmt(u.sol, 4)}</span></div></div>
-      ${u.sol < 0.005 ? `<p class="note warn">Cüzdanda işlem ücreti için yeterli SOL yok.</p>` : ""}
-      ${st.lastSig ? `<p class="note">Son işlem: <a href="${explorerUrl("tx", st.lastSig)}" target="_blank" rel="noopener">${short(st.lastSig)}</a></p>` : ""}`;
+      <div><span>${L("SOL (işlem ücreti)", "SOL (network fee)")}</span><span class="num ${u.sol < 0.005 ? "down" : ""}">${fmt(u.sol, 4)}</span></div></div>
+      ${u.sol < 0.005 ? `<p class="note warn">${L("Cüzdanda işlem ücreti için yeterli SOL yok.", "Not enough SOL in the wallet for network fees.")}</p>` : ""}
+      ${st.lastSig ? `<p class="note">${L("Son işlem:", "Last transaction:")} <a href="${explorerUrl("tx", st.lastSig)}" target="_blank" rel="noopener">${short(st.lastSig)}</a></p>` : ""}`;
   }
 
   function renderTrade() {
@@ -1084,30 +1096,30 @@ async function viewChain(app) {
     const avail = w ? (buy ? st.user.usdt : st.user.mst) : 0n;
     $("#cTrade").innerHTML = `
       <div class="tabs" role="tablist">
-        <button role="tab" data-cside="buy" aria-selected="${buy}">Al</button>
-        <button role="tab" data-cside="sell" aria-selected="${!buy}">Sat</button></div>
+        <button role="tab" data-cside="buy" aria-selected="${buy}">${L(L("Al", "Buy"), "Buy")}</button>
+        <button role="tab" data-cside="sell" aria-selected="${!buy}">${L(L("Sat", "Sell"), "Sell")}</button></div>
       <div class="panel-b">
-        <label class="field"><span>${buy ? "Ödeyeceğiniz" : "Satacağınız"}</span><div class="input">
-          <input id="cAmt" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unit">${buy ? "USDT" : esc(sym())}</span>
-          ${w ? `<button type="button" class="linkbtn" id="cMax">Tümü</button>` : ""}</div></label>
+        <label class="field"><span>${buy ? L("Ödeyeceğiniz", "You pay") : L("Satacağınız", "You sell")}</span><div class="input">
+          <input id="cAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">${buy ? "USDT" : esc(sym())}</span>
+          ${w ? `<button type="button" class="linkbtn" id="cMax">${L("Tümü", "Max")}</button>` : ""}</div></label>
         <div class="rows">
-          ${w ? `<div><span>Kullanılabilir</span><span class="num">${fmtAmt(U(avail))} ${buy ? "USDT" : esc(sym())}</span></div>` : ""}
-          <div><span>Fiyat kayması sınırı</span><span><span class="pcts slip">${[50, 100, 300].map((b) => `<button type="button" data-slip="${b}" aria-pressed="${st.slip === b}">%${fmt(b / 100, 1)}</button>`).join("")}</span></span></div>
+          ${w ? `<div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(U(avail))} ${buy ? "USDT" : esc(sym())}</span></div>` : ""}
+          <div><span>${L("Fiyat kayması sınırı", "Slippage limit")}</span><span><span class="pcts slip">${[50, 100, 300].map((b) => `<button type="button" data-slip="${b}" aria-pressed="${st.slip === b}">${pct(b / 100, 1)}</button>`).join("")}</span></span></div>
         </div>
         <div class="rows" id="cQuote"></div>
-        <button class="btn block ${buy ? "buy" : "sell"}" id="cGo" ${!w ? "disabled" : ""}>${!w ? "Önce cüzdan bağlayın" : buy ? `${esc(sym())} al` : `${esc(sym())} sat`}</button>
-        <p class="note">${buy ? "Ödediğiniz USDT programın kasasına girer, karşılığında yeni MST basılır ve fiyat yükselir." : "Sattığınız MST yakılır, karşılığı USDT kasadan ödenir ve fiyat düşer."}</p>
+        <button class="btn block ${buy ? "buy" : "sell"}" id="cGo" ${!w ? "disabled" : ""}>${!w ? L("Önce cüzdan bağlayın", "Connect a wallet first") : buy ? L(`${esc(sym())} al`, `Buy ${esc(sym())}`) : L(`${esc(sym())} sat`, `Sell ${esc(sym())}`)}</button>
+        <p class="note">${buy ? L("Ödediğiniz USDT programın kasasına girer, karşılığında yeni MST basılır ve fiyat yükselir.", "The USDT you pay goes into the program's vault, new MST is minted for you and the price rises.") : L("Sattığınız MST yakılır, karşılığı USDT kasadan ödenir ve fiyat düşer.", "The MST you sell is burned, you're paid USDT from the vault and the price falls.")}</p>
       </div>`;
     $$("[data-cside]").forEach((b) => (b.onclick = () => { st.side = b.dataset.cside; renderTrade(); }));
     $$("[data-slip]").forEach((b) => (b.onclick = () => { st.slip = +b.dataset.slip; const v = $("#cAmt").value; renderTrade(); $("#cAmt").value = v; quote(); }));
-    if ($("#cMax")) $("#cMax").onclick = () => { $("#cAmt").value = String(U(avail)).replace(".", ","); quote(); };
+    if ($("#cMax")) $("#cMax").onclick = () => { $("#cAmt").value = inNum(U(avail)); quote(); };
     $("#cAmt").oninput = quote;
     $("#cGo").onclick = () => busy($("#cGo"), trade);
     quote();
   }
 
   function calc() {
-    const amt = M.toUnits($("#cAmt")?.value);
+    const amt = M.toUnits(toApi($("#cAmt")?.value ?? ""));
     if (!amt) return null;
     const minOf = (x) => (x * BigInt(10000 - st.slip)) / 10000n;
     if (st.side === "buy") {
@@ -1115,7 +1127,7 @@ async function viewChain(app) {
       return { amt, get: q.tokens, fee: q.fee, min: minOf(q.tokens), avg: Number(amt) / Number(q.tokens || 1n) };
     }
     const q = M.quoteSell(st.state, amt);
-    if (!q) return { amt, error: "Bu miktar satılamaz." };
+    if (!q) return { amt, error: L("Bu miktar satılamaz.", "This amount can't be sold.") };
     return { amt, get: q.out, fee: q.fee, min: minOf(q.out), avg: Number(q.out) / Number(amt) };
   }
 
@@ -1127,67 +1139,67 @@ async function viewChain(app) {
     if (!c) { box.innerHTML = ""; return; }
     if (c.error) { box.innerHTML = `<div><span class="down">${c.error}</span></div>`; return; }
     box.innerHTML = `
-      <div><span>Alacağınız (tahmini)</span><span class="num">${fmtAmt(U(c.get))} ${buy ? esc(sym()) : "USDT"}</span></div>
-      <div><span>En az</span><span class="num">${fmtAmt(U(c.min))} ${buy ? esc(sym()) : "USDT"}</span></div>
-      <div><span>Ortalama fiyat</span><span class="num">${fmtPrice(c.avg)} USDT</span></div>
-      <div><span>İşlem ücreti</span><span class="num">${fmtAmt(U(c.fee))} USDT</span></div>`;
+      <div><span>${L("Alacağınız (tahmini)", "You receive (est.)")}</span><span class="num">${fmtAmt(U(c.get))} ${buy ? esc(sym()) : "USDT"}</span></div>
+      <div><span>${L("En az", "Minimum")}</span><span class="num">${fmtAmt(U(c.min))} ${buy ? esc(sym()) : "USDT"}</span></div>
+      <div><span>${L("Ortalama fiyat", "Average price")}</span><span class="num">${fmtPrice(c.avg)} USDT</span></div>
+      <div><span>${L(L("İşlem ücreti", "Trading fee"), "Trading fee")}</span><span class="num">${fmtAmt(U(c.fee))} USDT</span></div>`;
   }
 
   async function trade() {
     const c = calc();
     const buy = st.side === "buy";
-    if (c && c.amt > (buy ? st.user.usdt : st.user.mst)) return toast("Bakiyeniz yetersiz.", true);
-    if (!c || c.error || c.get <= 0n) return toast(c?.error ?? "Geçerli bir miktar girin.", true);
+    if (c && c.amt > (buy ? st.user.usdt : st.user.mst)) return toast(L("Bakiyeniz yetersiz.", "Insufficient balance."), true);
+    if (!c || c.error || c.get <= 0n) return toast(c?.error ?? L("Geçerli bir miktar girin.", "Enter a valid amount."), true);
     try {
       st.lastSig = buy ? await client.buy(S.wallet, c.amt, c.min) : await client.sell(S.wallet, c.amt, c.min);
     } catch (e) {
       return toast(client.explain(e), true);
     }
     $("#cAmt").value = "";
-    toast(buy ? `${fmtAmt(U(c.get))} ${sym()} civarında token basıldı ve cüzdanınıza geçti.` : `${fmtAmt(U(c.amt))} ${sym()} yakıldı, USDT cüzdanınıza geçti.`);
+    toast(buy ? `${fmtAmt(U(c.get))} ${sym()} ${L("civarında token basıldı ve cüzdanınıza geçti.", "(approx.) minted and sent to your wallet.")}` : `${fmtAmt(U(c.amt))} ${sym()} ${L("yakıldı, USDT cüzdanınıza geçti.", "burned; USDT sent to your wallet.")}`);
     await reload();
-    if (buy) toast("Aldığınız token'ı aşağıdaki Yeni stake bölümünden stake edebilirsiniz.");
+    if (buy) toast(L("Aldığınız token'ı aşağıdaki Yeni stake bölümünden stake edebilirsiniz.", "You can stake your tokens in the New stake section below."));
   }
 
   function renderStake() {
     const s = st.state, w = wallet();
     const plans = s.plans.filter((p) => p.active);
     const box = $("#cStake");
-    if (!plans.length) { box.innerHTML = `<div class="empty">Şu an açık stake planı yok.</div>`; return; }
+    if (!plans.length) { box.innerHTML = `<div class="empty">${L("Şu an açık stake planı yok.", "There are no open staking plans right now.")}</div>`; return; }
     if (!plans.some((p) => p.index === st.plan)) st.plan = plans[0].index;
     const plan = plans.find((p) => p.index === st.plan);
     box.innerHTML = `
-      <div class="plans" role="group" aria-label="Plan seçin">
+      <div class="plans" role="group" aria-label="${L("Plan seçin", "Choose a plan")}">
         ${plans.map((p) => `<button type="button" class="plan" data-cplan="${p.index}" aria-pressed="${p.index === plan.index}">
-          <b>${p.lockDays ? `${p.lockDays} gün` : "Esnek"}</b><span class="apr">%${fmt(p.dailyBps / 100, 2)}<i>/gün</i></span>
-          <small>${p.lockDays ? `${p.lockDays} gün kilit, erken çıkışta %${fmt(p.penaltyBps / 100, 2)} cayma bedeli` : "Kilitsiz"}. En az ${fmtAmt(U(p.minAmount))} ${esc(sym())}</small></button>`).join("")}
+          <b>${p.lockDays ? `${p.lockDays} ${L("gün", "days")}` : L("Esnek", "Flexible")}</b><span class="apr">${pct(p.dailyBps / 100, 2)}<i>${L("/gün", "/day")}</i></span>
+          <small>${p.lockDays ? L(`${p.lockDays} gün kilit, erken çıkışta ${pct(p.penaltyBps / 100, 2)} cayma bedeli`, `${p.lockDays}-day lock, ${pct(p.penaltyBps / 100, 2)} fee on early exit`) : L("Kilitsiz", "No lock")}. ${L("En az", "Min.")} ${fmtAmt(U(p.minAmount))} ${esc(sym())}</small></button>`).join("")}
       </div>
-      <label class="field"><span>Miktar</span><div class="input"><input id="csAmt" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unit">${esc(sym())}</span>
-        ${w ? `<button type="button" class="linkbtn" id="csMax">Tümü</button>` : ""}</div></label>
+      <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input id="csAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">${esc(sym())}</span>
+        ${w ? `<button type="button" class="linkbtn" id="csMax">${L("Tümü", "Max")}</button>` : ""}</div></label>
       <div class="rows" id="csEst"></div>
-      <button class="btn block" id="csGo" ${!w || s.paused ? "disabled" : ""}>${!w ? "Önce cüzdan bağlayın" : s.paused ? "Yeni stake durduruldu" : "Stake et"}</button>`;
+      <button class="btn block" id="csGo" ${!w || s.paused ? "disabled" : ""}>${!w ? L("Önce cüzdan bağlayın", "Connect a wallet first") : s.paused ? L("Yeni stake durduruldu", "New stakes are paused") : L("Stake et", "Stake")}</button>`;
     $$("[data-cplan]", box).forEach((b) => (b.onclick = () => { st.plan = +b.dataset.cplan; renderStake(); }));
     const est = () => {
-      const a = M.toUnits($("#csAmt").value) ?? 0n;
+      const a = M.toUnits(toApi($("#csAmt").value ?? "")) ?? 0n;
       const daily = (a * BigInt(plan.dailyBps)) / 10000n;
       $("#csEst").innerHTML = `
-        ${w ? `<div><span>Kullanılabilir</span><span class="num">${fmtAmt(U(st.user.mst))} ${esc(sym())}</span></div>` : ""}
-        <div><span>Günlük kazanç</span><span class="num up">${fmtAmt(U(daily))} ${esc(sym())}</span></div>
-        ${plan.lockDays ? `<div><span>Vade sonunda kazanç (${plan.lockDays} gün)</span><span class="num up">${fmtAmt(U(daily * BigInt(plan.lockDays)))} ${esc(sym())}</span></div>` : ""}`;
+        ${w ? `<div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(U(st.user.mst))} ${esc(sym())}</span></div>` : ""}
+        <div><span>${L("Günlük kazanç", "Daily earnings")}</span><span class="num up">${fmtAmt(U(daily))} ${esc(sym())}</span></div>
+        ${plan.lockDays ? `<div><span>${L("Vade sonunda kazanç", "Earnings at maturity")} (${plan.lockDays} ${L("gün", "days")})</span><span class="num up">${fmtAmt(U(daily * BigInt(plan.lockDays)))} ${esc(sym())}</span></div>` : ""}`;
     };
     $("#csAmt").oninput = est;
-    if ($("#csMax")) $("#csMax").onclick = () => { $("#csAmt").value = String(U(st.user.mst)).replace(".", ","); est(); };
+    if ($("#csMax")) $("#csMax").onclick = () => { $("#csAmt").value = inNum(U(st.user.mst)); est(); };
     $("#csGo").onclick = () => busy($("#csGo"), async () => {
-      const a = M.toUnits($("#csAmt").value);
-      if (!a) return toast("Geçerli bir miktar girin.", true);
-      if (a < plan.minAmount) return toast(`Bu plan için en az ${fmtAmt(U(plan.minAmount))} ${sym()} gerekir.`, true);
-      if (a > st.user.mst) return toast("Bakiyeniz yetersiz.", true);
+      const a = M.toUnits(toApi($("#csAmt").value ?? ""));
+      if (!a) return toast(L("Geçerli bir miktar girin.", "Enter a valid amount."), true);
+      if (a < plan.minAmount) return toast(L(`Bu plan için en az ${fmtAmt(U(plan.minAmount))} ${sym()} gerekir.`, `This plan needs at least ${fmtAmt(U(plan.minAmount))} ${sym()}.`), true);
+      if (a > st.user.mst) return toast(L("Bakiyeniz yetersiz.", "Insufficient balance."), true);
       try {
         st.lastSig = await client.stake(S.wallet, plan.index, a);
       } catch (e) {
         return toast(client.explain(e), true);
       }
-      toast(`${fmtAmt(U(a))} ${sym()} stake edildi.`);
+      toast(`${fmtAmt(U(a))} ${sym()} ${L("stake edildi.", "staked.")}`);
       await reload();
     });
     est();
@@ -1195,42 +1207,42 @@ async function viewChain(app) {
 
   function renderPositions() {
     const box = $("#cPos"), w = wallet();
-    if (!w) { box.innerHTML = `<div class="empty">Stake'lerinizi görmek için cüzdan bağlayın.</div>`; $("#cCount").textContent = ""; return; }
+    if (!w) { box.innerHTML = `<div class="empty">${L("Stake'lerinizi görmek için cüzdan bağlayın.", "Connect a wallet to see your stakes.")}</div>`; $("#cCount").textContent = ""; return; }
     const ps = st.user.positions;
-    $("#cCount").textContent = ps.length ? `${ps.length} aktif` : "";
-    if (!ps.length) { box.innerHTML = `<div class="empty">Henüz stake'iniz yok.</div>`; return; }
+    $("#cCount").textContent = ps.length ? `${ps.length} ${L("aktif", "active")}` : "";
+    if (!ps.length) { box.innerHTML = `<div class="empty">${L("Henüz stake'iniz yok.", "You have no stakes yet.")}</div>`; return; }
     const now = nowSec();
     box.innerHTML = ps.map((p) => {
       const locked = now < p.unlockTs;
       const days = Math.ceil((p.unlockTs - now) / 86400);
       return `<div class="stake-card">
         <div class="stake-top"><div><div class="amt num">${fmtAmt(U(p.amount))} ${esc(sym())}</div>
-          <span class="note">Günlük %${fmt(p.dailyBps / 100, 2)}. ${fmtDay(p.startTs)} tarihinde başladı</span></div>
-          ${locked ? `<span class="tag warn">${days} gün kilitli</span>` : `<span class="tag ok">Vade doldu</span>`}</div>
+          <span class="note">${L("Günlük", "Daily")} ${pct(p.dailyBps / 100, 2)}. ${L(`${fmtDay(p.startTs)} tarihinde başladı`, `Started ${fmtDay(p.startTs)}`)}</span></div>
+          ${locked ? `<span class="tag warn">${days} ${L("gün kilitli", "days locked")}</span>` : `<span class="tag ok">${L("Vade doldu", "Matured")}</span>`}</div>
         <div class="stake-meta">
-          <div><span>Biriken ödül</span><b class="live num" data-cpos="${p.address}">${fmt(U(M.pendingReward(p, now)), 6, 6)}</b></div>
-          <div><span>Çekilen ödül</span><b class="num">${fmtAmt(U(p.claimed))}</b></div>
-          <div><span>Kilit bitişi</span><b>${fmtDay(p.unlockTs)}</b></div></div>
+          <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="live num" data-cpos="${p.address}">${fmt(U(M.pendingReward(p, now)), 6, 6)}</b></div>
+          <div><span>${L("Çekilen ödül", "Claimed reward")}</span><b class="num">${fmtAmt(U(p.claimed))}</b></div>
+          <div><span>${L(L("Kilit bitişi", "Lock ends"), "Lock ends")}</span><b>${fmtDay(p.unlockTs)}</b></div></div>
         <div class="stake-actions">
-          <button class="btn sm" data-cclaim="wallet" data-addr="${p.address}">Ödülü çek</button>
-          <button class="btn sm ghost" data-cclaim="usdt" data-addr="${p.address}">USDT olarak çek</button>
-          <button class="btn sm ghost" data-cclaim="compound" data-addr="${p.address}">Stake'e ekle</button>
-          <button class="btn sm ghost" data-cun="${p.address}">Stake'i bitir</button></div></div>`;
+          <button class="btn sm" data-cclaim="wallet" data-addr="${p.address}">${L("Ödülü çek", "Claim reward")}</button>
+          <button class="btn sm ghost" data-cclaim="usdt" data-addr="${p.address}">${L("USDT olarak çek", "Claim as USDT")}</button>
+          <button class="btn sm ghost" data-cclaim="compound" data-addr="${p.address}">${L("Stake'e ekle", "Add to stake")}</button>
+          <button class="btn sm ghost" data-cun="${p.address}">${L(L("Stake'i bitir", "End stake"), "End stake")}</button></div></div>`;
     }).join("");
     const find = (a) => ps.find((p) => p.address === a);
     $$("[data-cclaim]", box).forEach((b) => (b.onclick = () => busy(b, async () => {
       const p = find(b.dataset.addr);
       const reward = M.pendingReward(p, nowSec());
-      if (reward <= 0n) return toast("Çekilecek ödül yok.", true);
+      if (reward <= 0n) return toast(L("Çekilecek ödül yok.", "There's no reward to claim."), true);
       try {
         if (b.dataset.cclaim === "usdt") {
           const q = M.quoteSell(st.state, reward);
-          if (!q) return toast("Bu ödül şu an satılamıyor.", true);
+          if (!q) return toast(L("Bu ödül şu an satılamıyor.", "This reward can't be sold right now."), true);
           st.lastSig = await client.claimToUsdt(S.wallet, p, reward, (q.out * BigInt(10000 - st.slip)) / 10000n);
-          toast(`${fmtAmt(U(reward))} ${sym()} ödül basılıp satıldı, yaklaşık ${fmtAmt(U(q.out))} USDT cüzdanınıza geçti.`);
+          toast(`${fmtAmt(U(reward))} ${sym()} ${L("ödül basılıp satıldı, yaklaşık", "reward minted and sold; about")} ${fmtAmt(U(q.out))} USDT ${L("cüzdanınıza geçti.", "sent to your wallet.")}`);
         } else {
           st.lastSig = await client.claim(S.wallet, p, b.dataset.cclaim === "compound");
-          toast(b.dataset.cclaim === "compound" ? `${fmtAmt(U(reward))} ${sym()} ödül stake'inize eklendi.` : `${fmtAmt(U(reward))} ${sym()} ödül cüzdanınıza geçti.`);
+          toast(b.dataset.cclaim === "compound" ? `${fmtAmt(U(reward))} ${sym()} ${L("ödül stake'inize eklendi.", "reward added to your stake.")}` : `${fmtAmt(U(reward))} ${sym()} ${L("ödül cüzdanınıza geçti.", "reward sent to your wallet.")}`);
         }
       } catch (e) {
         return toast(client.explain(e), true);
@@ -1244,21 +1256,21 @@ async function viewChain(app) {
       const penalty = locked ? (p.amount * BigInt(p.penaltyBps)) / 10000n : 0n;
       const reward = M.pendingReward(p, now);
       const body = locked
-        ? `<p>Kilit süresi dolmadı. Şimdi çıkarsanız <b class="num">%${fmt(p.penaltyBps / 100, 2)}</b> cayma bedeli kesilip yakılır ve biriken ödül iptal olur.</p>
-           <div class="rows"><div><span>Cayma bedeli</span><span class="num down">${fmtAmt(U(penalty))} ${esc(sym())}</span></div>
-           <div><span>İptal olacak ödül</span><span class="num down">${fmt(U(reward), 6)} ${esc(sym())}</span></div>
-           <div><span>Cüzdanınıza geçecek</span><span class="num">${fmtAmt(U(p.amount - penalty))} ${esc(sym())}</span></div></div>`
-        : `<p>Ana paranız ve biriken ödülünüz cüzdanınıza geçecek.</p>
-           <div class="rows"><div><span>Ana para</span><span class="num">${fmtAmt(U(p.amount))} ${esc(sym())}</span></div>
-           <div><span>Ödül</span><span class="num up">${fmt(U(reward), 6)} ${esc(sym())}</span></div></div>`;
-      if (!(await confirmDialog({ title: "Stake'i bitir", body, confirm: locked ? "Cayma bedelini öde ve çık" : "Stake'i bitir", danger: locked }))) return;
+        ? `<p>${L("Kilit süresi dolmadı. Şimdi çıkarsanız ", "The lock hasn't ended. If you exit now, a ")}<b class="num">${pct(p.penaltyBps / 100, 2)}</b>${L(" cayma bedeli kesilip yakılır ve biriken ödül iptal olur.", " early-exit fee is taken and burned, and the accrued reward is cancelled.")}</p>
+           <div class="rows"><div><span>${L(L("Cayma bedeli", "Early-exit fee"), "Early-exit fee")}</span><span class="num down">${fmtAmt(U(penalty))} ${esc(sym())}</span></div>
+           <div><span>${L("İptal olacak ödül", "Cancelled reward")}</span><span class="num down">${fmt(U(reward), 6)} ${esc(sym())}</span></div>
+           <div><span>${L("Cüzdanınıza geçecek", "To your wallet")}</span><span class="num">${fmtAmt(U(p.amount - penalty))} ${esc(sym())}</span></div></div>`
+        : `<p>${L("Ana paranız ve biriken ödülünüz cüzdanınıza geçecek.", "Your principal and accrued reward go to your wallet.")}</p>
+           <div class="rows"><div><span>${L("Ana para", "Principal")}</span><span class="num">${fmtAmt(U(p.amount))} ${esc(sym())}</span></div>
+           <div><span>${L("Ödül", "Reward")}</span><span class="num up">${fmt(U(reward), 6)} ${esc(sym())}</span></div></div>`;
+      if (!(await confirmDialog({ title: L("Stake'i bitir", "End stake"), body, confirm: locked ? L("Cayma bedelini öde ve çık", "Pay the fee and exit") : L("Stake'i bitir", "End stake"), danger: locked }))) return;
       await busy(b, async () => {
         try {
           st.lastSig = await client.unstake(S.wallet, p);
         } catch (e) {
           return toast(client.explain(e), true);
         }
-        toast(`${fmtAmt(U(p.amount - penalty))} ${sym()} cüzdanınıza geçti.`);
+        toast(`${fmtAmt(U(p.amount - penalty))} ${sym()} ${L("cüzdanınıza geçti.", "sent to your wallet.")}`);
         await reload();
       });
     }));
@@ -1294,7 +1306,7 @@ async function viewChain(app) {
   try {
     await reload();
   } catch (e) {
-    $("#cSum").innerHTML = `<div class="empty">Solana ağına ulaşılamadı: ${esc(e.message)}</div>`;
+    $("#cSum").innerHTML = `<div class="empty">${L("Solana ağına ulaşılamadı:", "Can't reach the Solana network:")} ${esc(e.message)}</div>`;
     return;
   }
   every(1000, () => {
@@ -1327,7 +1339,7 @@ async function router() {
   try {
     await ROUTES[route](app, params);
   } catch (e) {
-    app.innerHTML = `<div class="empty">${esc(e.message)}<button class="btn ghost" id="retry">Tekrar dene</button></div>`;
+    app.innerHTML = `<div class="empty">${esc(e.message)}<button class="btn ghost" id="retry">${L("Tekrar dene", "Try again")}</button></div>`;
     $("#retry").onclick = router;
   }
 }
@@ -1337,7 +1349,7 @@ async function router() {
     [S.config, { user: S.me }] = await Promise.all([api("GET", "/api/config"), api("GET", "/api/auth/me")]);
     document.title = `${S.config.token.symbol} Stake`;
   } catch {
-    $("#app").innerHTML = `<div class="empty">Sunucuya ulaşılamadı. Sayfayı yenileyin.</div>`;
+    $("#app").innerHTML = `<div class="empty">${L("Sunucuya ulaşılamadı. Sayfayı yenileyin.", "Can't reach the server. Reload the page.")}</div>`;
     return;
   }
   window.addEventListener("hashchange", router);

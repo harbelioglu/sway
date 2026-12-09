@@ -24,6 +24,7 @@ const html = `<!doctype html>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog id="dialog"></dialog>
 <script>${esc(backend)}</script>
+<script>${esc(read(here("../public/i18n.js")))}</script>
 <script>${esc(read(here("../public/app.js")))}</script>
 ${read(here("bar.html"))}
 </body></html>`;

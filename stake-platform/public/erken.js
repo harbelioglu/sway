@@ -5,9 +5,18 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const fmt = (v, max = 2, min = 0) => Number(v).toLocaleString("tr-TR", { minimumFractionDigits: min, maximumFractionDigits: max });
+  const fmt = (v, max = 2, min = 0) => Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max });
   const fmtPrice = (v) => fmt(v, 6, 4);
+  const pct = (v, d = 2) => (I18N.en ? `${fmt(v, d)}%` : `%${fmt(v, d)}`);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (I18N.en) {
+    $$("[data-en]").forEach((el) => (el.innerHTML = el.dataset.en));
+    $$("[data-en-label]").forEach((el) => el.setAttribute("aria-label", el.dataset.enLabel));
+    document.title = "MST early buy week";
+    $('meta[name="description"]')?.setAttribute("content", "Buy MST at the start of its price curve. The price rises with every buy, the USDT you pay stays in the program's vault, and selling is always open.");
+  }
+  $("#langSlot")?.insertAdjacentHTML("afterend", I18N.button());
+  $("#langSlot")?.remove();
 
   /** Sayıyı yumuşakça hedefe götürür; hareket azaltılmışsa doğrudan yazar. */
   function tween(from, to, ms, step) {
@@ -36,7 +45,7 @@
   const themeBtn = $("#themeBtn");
   const paintTheme = () => {
     themeBtn.innerHTML = isDark() ? SUN : MOON;
-    themeBtn.setAttribute("aria-label", isDark() ? "Aydınlık temaya geç" : "Koyu temaya geç");
+    themeBtn.setAttribute("aria-label", isDark() ? L("Aydınlık temaya geç", "Switch to light theme") : L("Koyu temaya geç", "Switch to dark theme"));
   };
   const repaint = () => { paintTheme(); if (S.state) { drawStory(); drawHeroCurve(); } };
   themeBtn.onclick = () => {
@@ -113,12 +122,12 @@
       <line x1="0" y1="${H - B}" x2="${W}" y2="${H - B}" stroke="#fff" stroke-opacity=".25"/>
       ${ticks.map((t) => `<text x="${x(t)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#fff" fill-opacity=".6">+${fmt(t / 1000, 0)} bin USDT</text>`).join("")}
       <circle cx="6" cy="${y(S.state.price)}" r="6" fill="#fff"/>
-      <text x="18" y="${y(S.state.price) - 10}" font-size="12" font-weight="600" fill="#fff">Şu an ${fmtPrice(S.state.price)}</text>
+      <text x="18" y="${y(S.state.price) - 10}" font-size="12" font-weight="600" fill="#fff">${L("Şu an", "Now")} ${fmtPrice(S.state.price)}</text>
       <line x1="${x(n)}" y1="${y(pn)}" x2="${x(n)}" y2="${H - B}" stroke="#fff" stroke-dasharray="3 4" stroke-opacity=".7"/>
       <circle cx="${x(n)}" cy="${y(pn)}" r="7" fill="var(--hero-bg)" stroke="#fff" stroke-width="2.5"/>`;
     const tip = $("#hcTip");
     tip.hidden = false;
-    tip.innerHTML = `<span>+${fmt(n, 0)} USDT alımdan sonra</span><b>${fmtPrice(pn)}</b><small>×${fmt(pn / S.state.price, 2, 2)}</small>`;
+    tip.innerHTML = `<span>${L(`+${fmt(n, 0)} USDT alımdan sonra`, `after +${fmt(n, 0)} USDT of buys`)}</span><b>${fmtPrice(pn)}</b><small>×${fmt(pn / S.state.price, 2, 2)}</small>`;
     const rect = svg.getBoundingClientRect(), k2 = rect.width / W;
     tip.style.left = `${svg.offsetLeft + Math.min(Math.max(x(n) * k2, 80), rect.width - 80)}px`;
     tip.style.top = `${svg.offsetTop + y(pn) * (rect.height / H) - 14}px`;
@@ -142,13 +151,13 @@
     const st = S.state;
     const sep = `<svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true"><path d="M1 9 Q 9 9 17 1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
     const items = [
-      `Fiyat <b>${fmtPrice(st.price)} USDT</b>`,
-      `Kasada <b>${fmt(R0(), 0)} USDT</b>`,
-      `Dolaşımda <b>${fmt(S0(), 0)} MST</b>`,
-      `Stake edilen <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`,
-      `Basma yetkisi <b>programda</b>`,
-      `Satış <b>her zaman açık</b>`,
-      `İşlem ücreti <b>%${fmt(st.feeBps / 100, 2)}</b>`,
+      L(`Fiyat <b>${fmtPrice(st.price)} USDT</b>`, `Price <b>${fmtPrice(st.price)} USDT</b>`),
+      L(`Kasada <b>${fmt(R0(), 0)} USDT</b>`, `In the vault <b>${fmt(R0(), 0)} USDT</b>`),
+      L(`Dolaşımda <b>${fmt(S0(), 0)} MST</b>`, `Circulating <b>${fmt(S0(), 0)} MST</b>`),
+      L(`Stake edilen <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`, `Staked <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`),
+      L(`Basma yetkisi <b>programda</b>`, `Mint authority <b>held by the program</b>`),
+      L(`Satış <b>her zaman açık</b>`, `Selling <b>always open</b>`),
+      L(`İşlem ücreti <b>${pct(st.feeBps / 100, 2)}</b>`, `Trading fee <b>${pct(st.feeBps / 100, 2)}</b>`),
     ].map((t) => `<span>${t}</span>${sep}`).join("");
     $("#marquee").innerHTML = `<div>${items}</div><div>${items}</div>`;
     $("#vaultNum").textContent = fmt(R0(), 0);
@@ -156,7 +165,8 @@
 
   // ---- alım kutusu
   function calc() {
-    const v = Number(String($("#calcIn").value).replace(/\./g, "").replace(",", "."));
+    const raw = String($("#calcIn").value);
+    const v = Number(I18N.en ? raw.replace(/,/g, "") : raw.replace(/\./g, "").replace(",", "."));
     const out = $("#calcOut"), tok = $("#calcTokens");
     if (!(v > 0)) { tok.textContent = "–"; tok._v = 0; out.innerHTML = ""; return; }
     const st = S.state;
@@ -165,9 +175,9 @@
     const after = priceAtS(S0() + tokens);
     countTo(tok, tokens, 2, 500);
     out.innerHTML = `
-      <div><dt>Ortalama fiyat (ücret dahil)</dt><dd>${fmtPrice(v / tokens)} USDT</dd></div>
-      <div><dt>Alımınızdan sonra fiyat</dt><dd>${fmtPrice(after)} <small class="up">+${fmt((after / st.price - 1) * 100, 2)}%</small></dd></div>
-      <div><dt>İşlem ücreti</dt><dd>${fmt((v * st.feeBps) / 10000, 2)} USDT</dd></div>`;
+      <div><dt>${L("Ortalama fiyat (ücret dahil)", "Average price (incl. fee)")}</dt><dd>${fmtPrice(v / tokens)} USDT</dd></div>
+      <div><dt>${L("Alımınızdan sonra fiyat", "Price after your buy")}</dt><dd>${fmtPrice(after)} <small class="up">+${fmt((after / st.price - 1) * 100, 2)}%</small></dd></div>
+      <div><dt>${L("İşlem ücreti", "Trading fee")}</dt><dd>${fmt((v * st.feeBps) / 10000, 2)} USDT</dd></div>`;
   }
   $("#buy").onsubmit = (e) => e.preventDefault();
   $("#presets").innerHTML = [50, 100, 500, 1000, 5000].map((v) => `<button type="button" data-v="${v}">${fmt(v, 0)}</button>`).join("");
@@ -179,11 +189,11 @@
     const st = S.state;
     if (first) {
       $("#stats").innerHTML = `
-        <div class="rv"><span>Şu anki fiyat</span><b data-n="price">0</b><small>USDT / MST</small></div>
-        <div class="rv"><span>Kasadaki USDT</span><b data-n="reserve">0</b></div>
-        <div class="rv"><span>Dolaşımdaki MST</span><b data-n="supply">0</b></div>
-        <div class="rv"><span>Stake edilen MST</span><b data-n="staked">0</b></div>
-        ${S.preview ? `<p class="lp-preview">Önizleme: rakamlar örnek bir kasa ve arzla hesaplandı. Program yayına alınınca canlı veriler görünür.</p>` : ""}`;
+        <div class="rv"><span>${L("Şu anki fiyat", "Current price")}</span><b data-n="price">0</b><small>USDT / MST</small></div>
+        <div class="rv"><span>${L("Kasadaki USDT", "USDT in vault")}</span><b data-n="reserve">0</b></div>
+        <div class="rv"><span>${L("Dolaşımdaki MST", "MST in circulation")}</span><b data-n="supply">0</b></div>
+        <div class="rv"><span>${L("Stake edilen MST", "MST staked")}</span><b data-n="staked">0</b></div>
+        ${S.preview ? `<p class="lp-preview">${L("Önizleme: rakamlar örnek bir kasa ve arzla hesaplandı. Program yayına alınınca canlı veriler görünür.", "Preview: figures use a sample vault and supply. Live data appears once the program is deployed.")}</p>` : ""}`;
       $$("#stats .rv").forEach((el) => io.observe(el));
       $("#liveTag").hidden = S.preview;
     }
@@ -193,15 +203,15 @@
       const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) { show(); o.disconnect(); } }, { threshold: 0.4 });
       o.observe($("#stats"));
     } else show();
-    $("#feeText").textContent = `Her alım ve satışta %${fmt(st.feeBps / 100, 2)} işlem ücreti alınır. Ücret kasaya değil platformun ücret hesabına gider.`;
+    $("#feeText").textContent = L(`Her alım ve satışta ${pct(st.feeBps / 100, 2)} işlem ücreti alınır. Ücret kasaya değil platformun ücret hesabına gider.`, `Every buy and sell pays a ${pct(st.feeBps / 100, 2)} trading fee. The fee goes to the platform's fee account, not the vault.`);
     const plan = st.plans?.find((p) => p.active);
     if (plan) {
       S.plan = plan;
       $("#stakeTerms").innerHTML = `
-        <div><dt>Kilit süresi</dt><dd>${plan.lockDays} gün</dd></div>
-        <div><dt>Günlük ödül</dt><dd class="up">%${fmt(plan.dailyBps / 100, 2)}</dd></div>
-        <div><dt>Erken çıkış</dt><dd>%${fmt(plan.penaltyBps / 100, 2)} bedel</dd></div>`;
-      $("#stakeExample").textContent = `Vade sonunda ${fmt((1000 * plan.dailyBps * plan.lockDays) / 10000, 0)} MST ödül birikir. Ödülü dilediğiniz an çekebilir, stake'inize ekleyebilir ya da aynı işlemde USDT'ye çevirebilirsiniz.`;
+        <div><dt>${L("Kilit süresi", "Lock period")}</dt><dd>${plan.lockDays} ${L("gün", "days")}</dd></div>
+        <div><dt>${L("Günlük ödül", "Daily reward")}</dt><dd class="up">${pct(plan.dailyBps / 100, 2)}</dd></div>
+        <div><dt>${L("Erken çıkış", "Early exit")}</dt><dd>${pct(plan.penaltyBps / 100, 2)} ${L("bedel", "fee")}</dd></div>`;
+      $("#stakeExample").textContent = L(`Vade sonunda ${fmt((1000 * plan.dailyBps * plan.lockDays) / 10000, 0)} MST ödül birikir. Ödülü dilediğiniz an çekebilir, stake'inize ekleyebilir ya da aynı işlemde USDT'ye çevirebilirsiniz.`, `By maturity ${fmt((1000 * plan.dailyBps * plan.lockDays) / 10000, 0)} MST of rewards accrue. Claim them anytime, add them to your stake, or swap them to USDT in the same transaction.`);
     }
     if (!S.preview) {
       const ex = (kind, id) => {
@@ -210,7 +220,7 @@
         return `https://explorer.solana.com/${kind}/${id}${q}`;
       };
       const links = `Program: <a href="${ex("address", st.programId)}" target="_blank" rel="noopener">${esc(st.programId)}</a><br>Token: <a href="${ex("address", st.mint)}" target="_blank" rel="noopener">${esc(st.mint)}</a>`;
-      $("#addrs").innerHTML = `Kasa ve arz herkes tarafından görülebilir.<br>${links}`;
+      $("#addrs").innerHTML = `${L("Kasa ve arz herkes tarafından görülebilir.", "Anyone can see the vault and the supply.")}<br>${links}`;
       $("#footAddrs").innerHTML = links;
     }
   }
@@ -223,10 +233,10 @@
     const s2 = supplyAfterNet(net(you * 51));
     const s3 = s2 - (s2 - s1) * 0.6;
     S.story = [
-      { s: s0, t: "Bugün", d: `Kasada ${fmt(R0(), 0)} USDT, dolaşımda ${fmt(s0, 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.` },
-      { s: s1, t: "Siz 1.000 USDT ile alıyorsunuz", d: `Program ${fmt(mine, 0)} MST basıp cüzdanınıza gönderir, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.` },
-      { s: s2, t: "Sonra 50 kişi 1.000'er USDT ile alırsa", d: `Arz ${fmt(s2, 0)} MST'ye, fiyat ${fmtPrice(priceAtS(s2))} USDT'ye çıkar. Bu noktada sizin ${fmt(mine, 0)} MST'nizin satış karşılığı yaklaşık ${fmt(sellValue(s2, mine), 0)} USDT olur.` },
-      { s: s3, t: "Alanların bir kısmı satarsa", d: `Satılan MST yakılır, karşılığı kasadan ödenir ve fiyat aynı eğriden ${fmtPrice(priceAtS(s3))} USDT'ye iner. Sizin MST'nizin karşılığı yaklaşık ${fmt(sellValue(s3, mine), 0)} USDT'ye düşer. Kasa her satışı karşılar.` },
+      { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, dolaşımda ${fmt(s0, 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and ${fmt(s0, 0)} MST circulate. The price is ${fmtPrice(priceAtS(s0))} USDT.`) },
+      { s: s1, t: L("Siz 1.000 USDT ile alıyorsunuz", "You buy with 1,000 USDT"), d: L(`Program ${fmt(mine, 0)} MST basıp cüzdanınıza gönderir, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.`, `The program mints ${fmt(mine, 0)} MST to your wallet and the USDT goes into the vault. The price rises to ${fmtPrice(priceAtS(s1))} USDT.`) },
+      { s: s2, t: L("Sonra 50 kişi 1.000'er USDT ile alırsa", "If 50 more people then buy 1,000 USDT each"), d: L(`Arz ${fmt(s2, 0)} MST'ye, fiyat ${fmtPrice(priceAtS(s2))} USDT'ye çıkar. Bu noktada sizin ${fmt(mine, 0)} MST'nizin satış karşılığı yaklaşık ${fmt(sellValue(s2, mine), 0)} USDT olur.`, `Supply grows to ${fmt(s2, 0)} MST and the price to ${fmtPrice(priceAtS(s2))} USDT. Your ${fmt(mine, 0)} MST would then sell for about ${fmt(sellValue(s2, mine), 0)} USDT.`) },
+      { s: s3, t: L("Alanların bir kısmı satarsa", "If some of them sell"), d: L(`Satılan MST yakılır, karşılığı kasadan ödenir ve fiyat aynı eğriden ${fmtPrice(priceAtS(s3))} USDT'ye iner. Sizin MST'nizin karşılığı yaklaşık ${fmt(sellValue(s3, mine), 0)} USDT'ye düşer. Kasa her satışı karşılar.`, `Sold MST is burned, paid out from the vault, and the price slides back down the same curve to ${fmtPrice(priceAtS(s3))} USDT. Your MST would sell for about ${fmt(sellValue(s3, mine), 0)} USDT. The vault covers every sale.`) },
     ];
     S.sMax = s2 * 1.12;
     S.mine = [s0, s1];
@@ -248,20 +258,20 @@
     if (!S.story.length) return;
     const c = css();
     const svg = $("#storyChart");
-    const W = 560, H = 320, L = 10, R = 70, T = 18, B = 30;
+    const W = 560, H = 320, PL = 10, R = 70, T = 18, B = 30;
     const pMax = priceAtS(S.sMax) * 1.05;
-    const x = (s) => L + (s / S.sMax) * (W - L - R);
+    const x = (s) => PL + (s / S.sMax) * (W - PL - R);
     const y = (p) => T + (1 - p / pMax) * (H - T - B);
     const m = S.marker, pm = priceAtS(m);
     const [a, b] = S.mine;
     const yTicks = [0.25, 0.5, 0.75, 1].map((f) => pMax * f);
     const showMine = S.active >= 1;
     svg.innerHTML = `
-      ${yTicks.map((p) => `<line x1="${L}" y1="${y(p)}" x2="${W - R}" y2="${y(p)}" stroke="${c("--line-2")}"/><text x="${W - R + 8}" y="${y(p) + 4}" font-size="11" fill="${c("--ink-3")}">${fmt(p, 3, 3)}</text>`).join("")}
-      <line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${c("--line")}"/>
+      ${yTicks.map((p) => `<line x1="${PL}" y1="${y(p)}" x2="${W - R}" y2="${y(p)}" stroke="${c("--line-2")}"/><text x="${W - R + 8}" y="${y(p) + 4}" font-size="11" fill="${c("--ink-3")}">${fmt(p, 3, 3)}</text>`).join("")}
+      <line x1="${PL}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${c("--line")}"/>
       <polygon points="${x(0)},${H - B} ${x(m)},${H - B} ${x(m)},${y(pm)}" fill="${c("--brand-soft")}"/>
       ${showMine ? `<polygon points="${x(a)},${H - B} ${x(b)},${H - B} ${x(b)},${y(priceAtS(b))} ${x(a)},${y(priceAtS(a))}" fill="${c("--buy-soft")}" stroke="${c("--buy")}" stroke-width="1"/>
-        <text x="${(x(a) + x(b)) / 2}" y="${H - B + 18}" text-anchor="middle" font-size="11" fill="${c("--buy")}">sizin aldığınız</text>` : ""}
+        <text x="${(x(a) + x(b)) / 2}" y="${H - B + 18}" text-anchor="middle" font-size="11" fill="${c("--buy")}">${L("sizin aldığınız", "your buy")}</text>` : ""}
       <line x1="${x(0)}" y1="${y(0)}" x2="${x(S.sMax)}" y2="${y(priceAtS(S.sMax))}" stroke="${c("--brand")}" stroke-width="2.5"/>
       <line x1="${x(m)}" y1="${y(pm)}" x2="${W - R}" y2="${y(pm)}" stroke="${c("--ink")}" stroke-dasharray="3 4" opacity=".5"/>
       <rect x="${W - R + 2}" y="${y(pm) - 10}" width="${R - 4}" height="20" rx="3" fill="${c("--ink")}"/>
@@ -282,7 +292,7 @@
   // ---- geri sayım
   function digits(box, ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
-    const parts = [[Math.floor(s / 86400), "gün"], [Math.floor((s % 86400) / 3600), "saat"], [Math.floor((s % 3600) / 60), "dakika"], [s % 60, "saniye"]];
+    const parts = [[Math.floor(s / 86400), L("gün", "days")], [Math.floor((s % 86400) / 3600), L("saat", "hours")], [Math.floor((s % 3600) / 60), L("dakika", "min")], [s % 60, L("saniye", "sec")]];
     let row = $(".lp-count", box);
     if (!row) {
       box.insertAdjacentHTML("beforeend", `<div class="lp-count">${parts.map(([, l]) => `<span><b></b>${l}</span>`).join("")}</div>`);
@@ -300,18 +310,18 @@
     const ps = S.cfg?.presale;
     if (!ps) return;
     const start = Date.parse(ps.start), end = Date.parse(ps.end), now = Date.now();
-    const day = (t) => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
-    const hm = (t) => new Date(t).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-    $("#when").textContent = `Erken alım haftası: ${day(start)} ${hm(start)} ile ${day(end)} ${hm(end)} arası`;
+    const day = (t) => new Date(t).toLocaleDateString(I18N.locale, { day: "numeric", month: "long" });
+    const hm = (t) => new Date(t).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" });
+    $("#when").textContent = L(`Erken alım haftası: ${day(start)} ${hm(start)} ile ${day(end)} ${hm(end)} arası`, `Early buy week: ${day(start)}, ${hm(start)} to ${day(end)}, ${hm(end)}`);
     for (const id of ["#clock", "#clock2"]) {
       const box = $(id);
       box.hidden = false;
-      const label = now < start ? "Başlamasına" : now < end ? "Bitmesine" : "";
-      if (!label) { box.innerHTML = `<p>Erken alım haftası sona erdi. Alım-satım aynı kurallarla devam ediyor.</p>`; continue; }
+      const label = now < start ? L("Başlamasına", "Starts in") : now < end ? L("Bitmesine", "Ends in") : "";
+      if (!label) { box.innerHTML = `<p>${L("Erken alım haftası sona erdi. Alım-satım aynı kurallarla devam ediyor.", "Early buy week is over. Trading continues under the same rules.")}</p>`; continue; }
       if (box.dataset.label !== label) { box.innerHTML = `<p>${label}</p>`; box.dataset.label = label; }
       digits(box, (now < start ? start : end) - now);
     }
-    $("#finalWhen").textContent = now < start ? `${day(start)}'da başlıyor` : now < end ? `${day(end)}'a kadar sürüyor` : "sona erdi";
+    $("#finalWhen").textContent = now < start ? L(`${day(start)}'da başlıyor`, `starts ${day(start)}`) : now < end ? L(`${day(end)}'a kadar sürüyor`, `runs until ${day(end)}`) : L("sona erdi", "has ended");
   }
 
   // ---- SSS: yumuşak açılıp kapanma

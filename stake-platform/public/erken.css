@@ -22,7 +22,8 @@
 .lp-top:not(.scrolled) .brand, .lp-top:not(.scrolled) .lp-nav a, .lp-top:not(.scrolled) .lp-nav-login { color: #fff !important; }
 .lp-top:not(.scrolled) .brand svg { color: #fff; }
 .lp-top:not(.scrolled) .brand svg path { stroke: var(--hero-bg); }
-.lp-top:not(.scrolled) .theme-btn { background: transparent; border-color: rgba(255,255,255,.35); color: #fff; }
+.lp-top:not(.scrolled) .theme-btn, .lp-top:not(.scrolled) .lang-btn { background: transparent; border-color: rgba(255,255,255,.35); color: #fff; }
+.lp-nav .lang-btn { margin-right: -12px; }
 
 /* Hero */
 .lp-hero { position: relative; isolation: isolate; margin-top: -68px; padding-top: 68px; color: #fff; background: radial-gradient(1200px 600px at 85% 10%, color-mix(in srgb, #fff 12%, var(--hero-bg)), transparent 60%), linear-gradient(170deg, var(--hero-bg), var(--hero-bg-2)); overflow: hidden; }

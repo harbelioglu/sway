@@ -1,19 +1,27 @@
 <div class="demobar" id="demobar">
   <div class="demobar-in">
-    <p class="demobar-t"><b>Demo</b><span class="demobar-note"> · Veriler bu tarayıcıda tutulur; tahtadaki diğer alım-satımlar simülasyondur.</span> · Üye: <code>ayse@demo.dev</code> / <code>Demo12345</code> · Yönetici: <code>admin@demo.dev</code> / <code>Admin12345</code></p>
+    <p class="demobar-t" id="demoText"></p>
     <div class="demobar-c">
       <span class="demobar-clock" id="demoClock"></span>
-      <button type="button" class="btn ghost sm" data-adv="1">+1 gün</button>
-      <button type="button" class="btn ghost sm" data-adv="30">+30 gün</button>
-      <button type="button" class="btn ghost sm" id="demoReset">Sıfırla</button>
+      <button type="button" class="btn ghost sm" data-adv="1"></button>
+      <button type="button" class="btn ghost sm" data-adv="30"></button>
+      <button type="button" class="btn ghost sm" id="demoReset"></button>
     </div>
   </div>
 </div>
 <script>
 {
+  const creds = " · <code>ayse@demo.dev</code> / <code>Demo12345</code> · ";
+  document.getElementById("demoText").innerHTML = L(
+    `<b>Demo</b><span class="demobar-note"> · Veriler bu tarayıcıda tutulur; tahtadaki diğer alım-satımlar simülasyondur.</span> · Üye:${creds}Yönetici: <code>admin@demo.dev</code> / <code>Admin12345</code>`,
+    `<b>Demo</b><span class="demobar-note"> · Data stays in this browser; other trades on the board are simulated.</span> · Member:${creds}Admin: <code>admin@demo.dev</code> / <code>Admin12345</code>`
+  );
+  const resetLabel = L("Sıfırla", "Reset");
+  document.querySelector('[data-adv="1"]').textContent = L("+1 gün", "+1 day");
+  document.querySelector('[data-adv="30"]').textContent = L("+30 gün", "+30 days");
   const clock = document.getElementById("demoClock");
-  const fmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const tick = () => { clock.textContent = "Saat: " + fmt.format(new Date(Date.now())); };
+  const fmt = new Intl.DateTimeFormat(I18N.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const tick = () => { clock.textContent = L("Saat: ", "Time: ") + fmt.format(new Date(Date.now())); };
   tick(); setInterval(tick, 15000);
   document.querySelectorAll("[data-adv]").forEach((b) => {
     b.onclick = async () => {
@@ -23,11 +31,12 @@
     };
   });
   const reset = document.getElementById("demoReset");
+  reset.textContent = resetLabel;
   let armed = null;
   reset.onclick = () => {
     if (armed) return window.stakeDemo.reset();
-    reset.textContent = "Emin misiniz?";
-    armed = setTimeout(() => { armed = null; reset.textContent = "Sıfırla"; }, 3000);
+    reset.textContent = L("Emin misiniz?", "Are you sure?");
+    armed = setTimeout(() => { armed = null; reset.textContent = resetLabel; }, 3000);
   };
 }
 </script>

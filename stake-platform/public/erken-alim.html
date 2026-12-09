@@ -28,11 +28,12 @@
     <div class="lp-top-in">
       <a class="brand" href="/"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="currentColor"/><path d="M7 18V8l6 6 6-6v10" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg><span>MST</span></a>
       <nav class="lp-nav">
-        <a href="#fiyat">Fiyat nasıl yükselir</a>
-        <a href="#kasa">Kasa</a>
-        <a href="#riskler">Riskler</a>
-        <a class="lp-nav-login" href="/#/giris">Giriş yap</a>
-        <button type="button" class="theme-btn" id="themeBtn" aria-label="Temayı değiştir"></button>
+        <a href="#fiyat" data-en="How the price rises">Fiyat nasıl yükselir</a>
+        <a href="#kasa" data-en="Vault">Kasa</a>
+        <a href="#riskler" data-en="Risks">Riskler</a>
+        <a class="lp-nav-login" href="/#/giris" data-en="Log in">Giriş yap</a>
+        <span id="langSlot" hidden></span>
+        <button type="button" class="theme-btn" id="themeBtn" aria-label="Temayı değiştir" data-en-label="Change theme"></button>
       </nav>
     </div>
   </header>
@@ -42,75 +43,75 @@
       <div class="lp-spot" aria-hidden="true"></div>
       <div class="lp-hero-in">
         <div class="lp-hero-text">
-          <p class="lp-when rv" id="when">Erken alım haftası</p>
-          <h1 class="lp-title"><span class="ln"><span>MST'yi fiyat</span></span> <span class="ln"><span>eğrisinin</span></span> <span class="ln"><span>başından alın.</span></span></h1>
-          <p class="lp-lead rv">Fiyat her alımla yükselir, her satışla düşer. Ödediğiniz USDT kimsenin cüzdanına gitmez; Solana programının kasasında kalır ve satışta oradan geri ödenir.</p>
+          <p class="lp-when rv" id="when" data-en="Early buy week">Erken alım haftası</p>
+          <h1 class="lp-title" data-en="<span class=&quot;ln&quot;><span>Buy MST at</span></span> <span class=&quot;ln&quot;><span>the start of</span></span> <span class=&quot;ln&quot;><span>its price curve.</span></span>"><span class="ln"><span>MST'yi fiyat</span></span> <span class="ln"><span>eğrisinin</span></span> <span class="ln"><span>başından alın.</span></span></h1>
+          <p class="lp-lead rv" data-en="The price rises with every buy and falls with every sell. The USDT you pay goes to nobody's wallet; it stays in the Solana program's vault and is paid back from there when you sell.">Fiyat her alımla yükselir, her satışla düşer. Ödediğiniz USDT kimsenin cüzdanına gitmez; Solana programının kasasında kalır ve satışta oradan geri ödenir.</p>
           <div class="lp-clock rv" id="clock" hidden></div>
           <div class="lp-cta rv">
-            <a class="btn" href="/#/giris?mod=kayit&amp;geri=%23%2Fzincir">Hesap aç ve MST al</a>
-            <a class="btn ghost" href="#fiyat">Fiyat nasıl yükselir</a>
+            <a class="btn" href="/#/giris?mod=kayit&amp;geri=%23%2Fzincir" data-en="Sign up and buy MST">Hesap aç ve MST al</a>
+            <a class="btn ghost" href="#fiyat" data-en="How the price rises">Fiyat nasıl yükselir</a>
           </div>
         </div>
 
         <form class="lp-buy" id="buy" autocomplete="off">
           <div class="lp-buy-h">
-            <span>Al</span>
-            <span class="lp-live" id="liveTag"><i></i>Canlı fiyat</span>
+            <span data-en="Buy">Al</span>
+            <span class="lp-live" id="liveTag" data-en="<i></i>Live price"><i></i>Canlı fiyat</span>
           </div>
           <label class="lp-buy-field">
-            <span>Ödersiniz</span>
-            <div><input id="calcIn" inputmode="decimal" value="100" aria-label="Ödenecek USDT"><b>USDT</b></div>
+            <span data-en="You pay">Ödersiniz</span>
+            <div><input id="calcIn" inputmode="decimal" value="100" aria-label="Ödenecek USDT" data-en-label="USDT to pay"><b>USDT</b></div>
           </label>
           <div class="lp-presets" id="presets"></div>
           <div class="lp-buy-swap" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
           <div class="lp-buy-field out">
-            <span>Alırsınız</span>
+            <span data-en="You get">Alırsınız</span>
             <div><output id="calcTokens">–</output><b>MST</b></div>
           </div>
           <dl class="lp-buy-rows" id="calcOut"></dl>
-          <a class="btn block" href="/#/giris?mod=kayit&amp;geri=%23%2Fzincir">Cüzdanla al</a>
-          <p class="lp-buy-note">Hesap programın formülüyle yapılır. İşlem anında başkası aldıysa sonuç biraz değişir; fiyat kayması sınırını alım ekranında siz seçersiniz.</p>
+          <a class="btn block" href="/#/giris?mod=kayit&amp;geri=%23%2Fzincir" data-en="Buy with your wallet">Cüzdanla al</a>
+          <p class="lp-buy-note" data-en="Calculated with the program's formula. If someone else buys at the same moment the result shifts slightly; you set the slippage limit on the buy screen.">Hesap programın formülüyle yapılır. İşlem anında başkası aldıysa sonuç biraz değişir; fiyat kayması sınırını alım ekranında siz seçersiniz.</p>
         </form>
       </div>
       <div class="lp-hero-curve">
-        <div class="lp-hc-legend"><b>Fiyat eğrisi</b><span>Üzerinde gezinin: toplam alım arttıkça fiyat nereye çıkar</span></div>
-        <svg id="heroCurve" role="img" aria-label="Toplam alım arttıkça fiyatın yükselişi"></svg>
+        <div class="lp-hc-legend" data-en="<b>Price curve</b><span>Hover over it: where the price goes as total buys grow</span>"><b>Fiyat eğrisi</b><span>Üzerinde gezinin: toplam alım arttıkça fiyat nereye çıkar</span></div>
+        <svg id="heroCurve" role="img" aria-label="Toplam alım arttıkça fiyatın yükselişi" data-en-label="How the price rises as total buys grow"></svg>
         <div class="lp-hc-tip" id="hcTip" hidden></div>
       </div>
     </section>
 
     <div class="lp-marquee" aria-hidden="true"><div class="lp-marquee-track" id="marquee"></div></div>
 
-    <section class="lp-stats" id="stats" aria-label="Canlı veriler"></section>
+    <section class="lp-stats" id="stats" aria-label="Canlı veriler" data-en-label="Live figures"></section>
 
     <section class="lp-story" id="fiyat">
       <div class="lp-story-chart">
         <div class="panel lp-chart-card">
           <div class="lp-chart-top">
-            <div><span>Fiyat</span><b id="storyPrice">–</b><small>USDT</small></div>
-            <div><span>Dolaşımdaki MST</span><b id="storySupply">–</b></div>
+            <div><span data-en="Price">Fiyat</span><b id="storyPrice">–</b><small>USDT</small></div>
+            <div><span data-en="MST in circulation">Dolaşımdaki MST</span><b id="storySupply">–</b></div>
           </div>
-          <svg id="storyChart" viewBox="0 0 560 320" role="img" aria-label="Arz arttıkça fiyat doğrusal yükselir"></svg>
+          <svg id="storyChart" viewBox="0 0 560 320" role="img" aria-label="Arz arttıkça fiyat doğrusal yükselir" data-en-label="The price rises linearly with supply"></svg>
         </div>
       </div>
       <div class="lp-story-steps" id="steps">
-        <div class="lp-head"><h2>Fiyat nasıl yükselir</h2><p>Aşağı kaydırın; grafik her adımda programın formülüyle yeniden hesaplanır.</p></div>
+        <div class="lp-head"><h2 data-en="How the price rises">Fiyat nasıl yükselir</h2><p data-en="Scroll down; the chart is recalculated with the program's formula at every step.">Aşağı kaydırın; grafik her adımda programın formülüyle yeniden hesaplanır.</p></div>
       </div>
     </section>
 
     <section class="lp-section" id="nasil">
-      <div class="lp-head rv"><h2>Nasıl alınır</h2></div>
+      <div class="lp-head rv"><h2 data-en="How to buy">Nasıl alınır</h2></div>
       <ol class="lp-steps">
-        <li class="rv"><b>Hesap açın, cüzdanınızı bağlayın</b><span>Sitede hesap açın, Zincir ekranında Phantom veya Solflare cüzdanınızı bağlayın. İşlem ücreti için cüzdanda biraz SOL bulunmalı.</span></li>
-        <li class="rv"><b>USDT ile alın</b><span>Ödediğiniz USDT programın kasasına girer, program karşılığında yeni MST basıp cüzdanınıza gönderir. Birkaç saniye sürer.</span></li>
-        <li class="rv"><b>İsterseniz stake edin</b><span>MST'nizi 90 gün kilitleyin; stake miktarınızın her gün %1'i kadar yeni MST ödül olarak birikir.</span></li>
+        <li class="rv" data-en="<b>Sign up and connect your wallet</b><span>Create an account, then connect Phantom or Solflare on the On-chain page. Keep a little SOL in the wallet for network fees.</span>"><b>Hesap açın, cüzdanınızı bağlayın</b><span>Sitede hesap açın, Zincir ekranında Phantom veya Solflare cüzdanınızı bağlayın. İşlem ücreti için cüzdanda biraz SOL bulunmalı.</span></li>
+        <li class="rv" data-en="<b>Buy with USDT</b><span>Your USDT goes into the program's vault and the program mints new MST to your wallet. It takes a few seconds.</span>"><b>USDT ile alın</b><span>Ödediğiniz USDT programın kasasına girer, program karşılığında yeni MST basıp cüzdanınıza gönderir. Birkaç saniye sürer.</span></li>
+        <li class="rv" data-en="<b>Stake it if you like</b><span>Lock your MST for 90 days; every day, new MST worth 1% of your stake accrues as a reward.</span>"><b>İsterseniz stake edin</b><span>MST'nizi 90 gün kilitleyin; stake miktarınızın her gün %1'i kadar yeni MST ödül olarak birikir.</span></li>
       </ol>
     </section>
 
     <section class="lp-vault" id="kasa">
       <div class="lp-vault-in">
-        <div class="lp-head rv"><h2>Paranız nerede durur</h2><p>Alım ve satışta paranın yolu. Şemadaki kasa programın içindedir; anahtarı kimsede yoktur.</p></div>
-        <svg class="lp-flow rv" viewBox="0 0 900 330" role="img" aria-label="Alıcının USDT'si kasaya girer, MST basılır; satıcının MST'si yakılır, USDT kasadan ödenir; site sahibinin kasaya erişimi yoktur">
+        <div class="lp-head rv"><h2 data-en="Where your money sits">Paranız nerede durur</h2><p data-en="How money moves when you buy and sell. The vault in the diagram lives inside the program; nobody holds its key.">Alım ve satışta paranın yolu. Şemadaki kasa programın içindedir; anahtarı kimsede yoktur.</p></div>
+        <svg class="lp-flow rv" viewBox="0 0 900 330" role="img" aria-label="Alıcının USDT'si kasaya girer, MST basılır; satıcının MST'si yakılır, USDT kasadan ödenir; site sahibinin kasaya erişimi yoktur" data-en-label="A buyer's USDT goes into the vault and MST is minted; a seller's MST is burned and USDT is paid from the vault; the site owner has no access to the vault">
           <defs>
             <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="f-ink"/></marker>
           </defs>
@@ -128,83 +129,84 @@
             <circle r="4.5" class="f-burn"><animateMotion dur="2.6s" begin=".9s" repeatCount="indefinite"><mpath href="#pBurn"/></animateMotion></circle>
             <circle r="4.5" class="f-burn"><animateMotion dur="2.6s" begin="2.2s" repeatCount="indefinite"><mpath href="#pBurn"/></animateMotion></circle>
           </g>
-          <g class="node"><circle cx="100" cy="168" r="48"/><text x="100" y="164" text-anchor="middle" class="t-b">Alıcı</text><text x="100" y="184" text-anchor="middle" class="t-s">USDT öder</text></g>
-          <g class="node"><circle cx="800" cy="168" r="48"/><text x="800" y="164" text-anchor="middle" class="t-b">Satıcı</text><text x="800" y="184" text-anchor="middle" class="t-s">MST verir</text></g>
+          <g class="node"><circle cx="100" cy="168" r="48"/><text x="100" y="164" text-anchor="middle" class="t-b" data-en="Buyer">Alıcı</text><text x="100" y="184" text-anchor="middle" class="t-s" data-en="pays USDT">USDT öder</text></g>
+          <g class="node"><circle cx="800" cy="168" r="48"/><text x="800" y="164" text-anchor="middle" class="t-b" data-en="Seller">Satıcı</text><text x="800" y="184" text-anchor="middle" class="t-s" data-en="gives MST">MST verir</text></g>
           <g class="vault"><rect x="345" y="85" width="210" height="166" rx="18"/>
-            <text x="450" y="124" text-anchor="middle" class="t-s">Program kasası</text>
+            <text x="450" y="124" text-anchor="middle" class="t-s" data-en="Program vault">Program kasası</text>
             <text x="450" y="166" text-anchor="middle" class="t-big" id="vaultNum">5.000</text>
             <text x="450" y="190" text-anchor="middle" class="t-s">USDT</text>
-            <text x="450" y="226" text-anchor="middle" class="t-xs">kilitli, sahibi yok</text></g>
-          <text x="248" y="108" text-anchor="middle" class="t-s">USDT girer</text>
-          <text x="248" y="240" text-anchor="middle" class="t-s t-mint">MST basılır</text>
-          <text x="652" y="108" text-anchor="middle" class="t-s">USDT ödenir</text>
-          <text x="652" y="240" text-anchor="middle" class="t-s t-burn">MST yakılır</text>
-          <g class="owner"><rect x="370" y="286" width="160" height="34" rx="17"/><text x="450" y="308" text-anchor="middle" class="t-s">Site sahibi</text>
+            <text x="450" y="226" text-anchor="middle" class="t-xs" data-en="locked, no owner">kilitli, sahibi yok</text></g>
+          <text x="248" y="108" text-anchor="middle" class="t-s" data-en="USDT in">USDT girer</text>
+          <text x="248" y="240" text-anchor="middle" class="t-s t-mint" data-en="MST minted">MST basılır</text>
+          <text x="652" y="108" text-anchor="middle" class="t-s" data-en="USDT paid">USDT ödenir</text>
+          <text x="652" y="240" text-anchor="middle" class="t-s t-burn" data-en="MST burned">MST yakılır</text>
+          <g class="owner"><rect x="370" y="286" width="160" height="34" rx="17"/><text x="450" y="308" text-anchor="middle" class="t-s" data-en="Site owner">Site sahibi</text>
             <path d="M450 284 L450 256" class="s-deny"/><path d="M441 263 L459 277 M459 263 L441 277" class="s-x"/></g>
         </svg>
         <ul class="lp-facts">
-          <li class="rv"><b>Programın kasasında.</b> Alımda ödenen USDT, Solana programının kasa hesabına girer. Bu hesaptan yalnızca satış yapan kullanıcıya ödeme yapılır; site sahibi dahil kimse para çekemez.</li>
-          <li class="rv"><b>Token'ı kimse elle basamaz.</b> Basma yetkisi programdadır. MST yalnızca alımda ve stake ödülünde, programın kurallarıyla basılır.</li>
-          <li class="rv"><b>Satış her zaman açık.</b> Alımlar durdurulsa bile satış ve stake bitirme kapanmaz.</li>
-          <li class="rv"><b>Her şey zincirde görünür.</b> <span id="addrs">Program ve token adresleri canlı yayında burada yer alır.</span></li>
+          <li class="rv" data-en="<b>In the program's vault.</b> USDT paid on a buy goes into the Solana program's vault account. That account only pays out to users who sell; nobody, the site owner included, can withdraw from it."><b>Programın kasasında.</b> Alımda ödenen USDT, Solana programının kasa hesabına girer. Bu hesaptan yalnızca satış yapan kullanıcıya ödeme yapılır; site sahibi dahil kimse para çekemez.</li>
+          <li class="rv" data-en="<b>Nobody can mint by hand.</b> The program holds the mint authority. MST is only minted on buys and as staking rewards, under the program's rules."><b>Token'ı kimse elle basamaz.</b> Basma yetkisi programdadır. MST yalnızca alımda ve stake ödülünde, programın kurallarıyla basılır.</li>
+          <li class="rv" data-en="<b>Selling is always open.</b> Even if buying is paused, selling and ending stakes keep working."><b>Satış her zaman açık.</b> Alımlar durdurulsa bile satış ve stake bitirme kapanmaz.</li>
+          <li class="rv" data-en="<b>Everything is visible on-chain.</b> <span id=&quot;addrs&quot;>The program and token addresses appear here once live.</span>"><b>Her şey zincirde görünür.</b> <span id="addrs">Program ve token adresleri canlı yayında burada yer alır.</span></li>
         </ul>
       </div>
     </section>
 
     <section class="lp-section lp-two lp-stake-sec">
       <div class="rv">
-        <div class="lp-head"><h2>Aldığınızı stake edin</h2><p>MST'nizi 90 gün kilitleyin; ödül her saniye birikir ve dilediğiniz an çekilir.</p></div>
-        <p class="note lp-stake-note">Ödüller yeni basılan MST'dir. Basılan ödül arzı artırır ama kasaya USDT eklemez, bu yüzden ödül basıldıkça fiyat düşer ve ödülün USDT karşılığı garanti değildir. Vade dolmadan çıkarsanız stake miktarının %45'i yakılır ve biriken ödül iptal olur.</p>
+        <div class="lp-head"><h2 data-en="Stake what you buy">Aldığınızı stake edin</h2><p data-en="Lock your MST for 90 days; the reward grows every second and can be claimed anytime.">MST'nizi 90 gün kilitleyin; ödül her saniye birikir ve dilediğiniz an çekilir.</p></div>
+        <p class="note lp-stake-note" data-en="Rewards are newly minted MST. Minting adds supply but no USDT to the vault, so the price falls as rewards are minted and their USDT value isn't guaranteed. If you exit before maturity, 45% of the stake is burned and the accrued reward is cancelled.">Ödüller yeni basılan MST'dir. Basılan ödül arzı artırır ama kasaya USDT eklemez, bu yüzden ödül basıldıkça fiyat düşer ve ödülün USDT karşılığı garanti değildir. Vade dolmadan çıkarsanız stake miktarının %45'i yakılır ve biriken ödül iptal olur.</p>
 
       </div>
       <div class="rv">
         <div class="panel lp-stake">
           <div class="lp-stake-top">
-            <div><span>1.000 MST stake ettiniz</span><b id="accrue">0,000000</b><small>MST ödül birikti, siz bu sayfayı okurken</small></div>
+            <div><span data-en="You staked 1,000 MST">1.000 MST stake ettiniz</span><b id="accrue">0,000000</b><small data-en="MST of rewards accrued while you read this page">MST ödül birikti, siz bu sayfayı okurken</small></div>
           </div>
           <dl class="terms lp-terms" id="stakeTerms">
             <div><dt>Kilit süresi</dt><dd>90 gün</dd></div>
             <div><dt>Günlük ödül</dt><dd class="up">%1</dd></div>
             <div><dt>Erken çıkış</dt><dd>%45 bedel</dd></div>
           </dl>
-          <p class="lp-example" id="stakeExample">Vade sonunda 900 MST ödül birikir. Ödülü dilediğiniz an çekebilir, stake'inize ekleyebilir ya da aynı işlemde USDT'ye çevirebilirsiniz.</p>
+          <p class="lp-example" id="stakeExample" data-en="By maturity 900 MST of rewards accrue. Claim them anytime, add them to your stake, or swap them to USDT in the same transaction.">Vade sonunda 900 MST ödül birikir. Ödülü dilediğiniz an çekebilir, stake'inize ekleyebilir ya da aynı işlemde USDT'ye çevirebilirsiniz.</p>
         </div>
       </div>
     </section>
 
     <section class="lp-section lp-risk" id="riskler">
-      <div class="lp-head rv"><h2>Almadan önce bilin</h2></div>
+      <div class="lp-head rv"><h2 data-en="Know this before you buy">Almadan önce bilin</h2></div>
       <ul class="rv">
-        <li>MST'nin fiyatı satışlarla ve stake ödülleri basıldıkça düşer. Ödediğinizden daha az USDT geri alabilirsiniz.</li>
-        <li>Erken almak kâr garantisi değildir. Sonra alan olmazsa fiyat yükselmez.</li>
-        <li>Programın kodunda bir hata kasadaki parayı riske atabilir. Program henüz bağımsız bir güvenlik denetiminden geçmedi.</li>
-        <li>Platform herhangi bir kurum tarafından lisanslı değildir; işlemler yatırım danışmanlığı kapsamında değildir.</li>
-        <li>Kaybetmeyi göze alamayacağınız parayla almayın.</li>
+        <li data-en="MST's price falls with sales and as staking rewards are minted. You can get back less USDT than you paid.">MST'nin fiyatı satışlarla ve stake ödülleri basıldıkça düşer. Ödediğinizden daha az USDT geri alabilirsiniz.</li>
+        <li data-en="Buying early doesn't guarantee a profit. If nobody buys after you, the price doesn't rise.">Erken almak kâr garantisi değildir. Sonra alan olmazsa fiyat yükselmez.</li>
+        <li data-en="A bug in the program's code could put the vault at risk. The program hasn't had an independent security audit yet.">Programın kodunda bir hata kasadaki parayı riske atabilir. Program henüz bağımsız bir güvenlik denetiminden geçmedi.</li>
+        <li data-en="The platform is not licensed by any authority, and nothing here is investment advice.">Platform herhangi bir kurum tarafından lisanslı değildir; işlemler yatırım danışmanlığı kapsamında değildir.</li>
+        <li data-en="Don't buy with money you can't afford to lose.">Kaybetmeyi göze alamayacağınız parayla almayın.</li>
       </ul>
     </section>
 
     <section class="lp-section" id="sss">
-      <div class="lp-head rv"><h2>Sık sorulanlar</h2></div>
+      <div class="lp-head rv"><h2 data-en="Questions">Sık sorulanlar</h2></div>
       <div class="lp-faq rv">
-        <details><summary>Erken alım haftası bitince ne değişir?</summary><div><p>Alım-satım aynı kurallarla devam eder. Erken alanların avantajı, fiyatın daha fazla alım olmadan önceki seviyesinden girmiş olmalarıdır.</p></div></details>
-        <details><summary>Fiyat nasıl hesaplanıyor?</summary><div><p>Kasadaki USDT ile dolaşımdaki MST arasındaki oran sabit bir eğriye göre korunur: fiyat, kasadaki USDT'nin iki katının arza bölümüdür. Alım kasayı ve arzı büyütür, fiyat yükselir; satış ikisini küçültür, fiyat düşer.</p></div></details>
-        <details><summary>Hangi cüzdanı kullanmalıyım?</summary><div><p>Solana destekleyen Phantom veya Solflare. Cüzdanınızda Solana ağında USDT ve işlem ücreti için az miktarda SOL bulunmalı.</p></div></details>
-        <details><summary>Ücret var mı?</summary><div><p id="feeText">Her alım ve satışta %1 işlem ücreti alınır. Ücret kasaya değil platformun ücret hesabına gider.</p></div></details>
-        <details><summary>Ne zaman satabilirim?</summary><div><p>Her an. Satışta MST'niz yakılır ve karşılığı USDT kasadan cüzdanınıza ödenir.</p></div></details>
+        <details><summary data-en="What changes after early buy week?">Erken alım haftası bitince ne değişir?</summary><div><p data-en="Trading continues under the same rules. Early buyers simply got in at the price before more buying pushed it up.">Alım-satım aynı kurallarla devam eder. Erken alanların avantajı, fiyatın daha fazla alım olmadan önceki seviyesinden girmiş olmalarıdır.</p></div></details>
+        <details><summary data-en="How is the price calculated?">Fiyat nasıl hesaplanıyor?</summary><div><p data-en="The ratio between the USDT in the vault and the MST in circulation follows a fixed curve: the price is twice the vault USDT divided by the supply. A buy grows both the vault and the supply, so the price rises; a sell shrinks both, so it falls.">Kasadaki USDT ile dolaşımdaki MST arasındaki oran sabit bir eğriye göre korunur: fiyat, kasadaki USDT'nin iki katının arza bölümüdür. Alım kasayı ve arzı büyütür, fiyat yükselir; satış ikisini küçültür, fiyat düşer.</p></div></details>
+        <details><summary data-en="Which wallet should I use?">Hangi cüzdanı kullanmalıyım?</summary><div><p data-en="Phantom or Solflare, both of which support Solana. You need USDT on Solana and a little SOL for network fees.">Solana destekleyen Phantom veya Solflare. Cüzdanınızda Solana ağında USDT ve işlem ücreti için az miktarda SOL bulunmalı.</p></div></details>
+        <details><summary data-en="Are there fees?">Ücret var mı?</summary><div><p id="feeText" data-en="Every buy and sell pays a 1% trading fee. The fee goes to the platform's fee account, not the vault.">Her alım ve satışta %1 işlem ücreti alınır. Ücret kasaya değil platformun ücret hesabına gider.</p></div></details>
+        <details><summary data-en="When can I sell?">Ne zaman satabilirim?</summary><div><p data-en="Anytime. When you sell, your MST is burned and the USDT is paid from the vault to your wallet.">Her an. Satışta MST'niz yakılır ve karşılığı USDT kasadan cüzdanınıza ödenir.</p></div></details>
       </div>
     </section>
 
     <section class="lp-final rv">
-      <h2>Erken alım haftası <span id="finalWhen">sürüyor</span>.</h2>
+      <h2 data-en="Early buy week <span id=&quot;finalWhen&quot;>is on</span>.">Erken alım haftası <span id="finalWhen">sürüyor</span>.</h2>
       <div class="lp-clock" id="clock2" hidden></div>
-      <a class="btn" href="/#/giris?mod=kayit&amp;geri=%23%2Fzincir">Hesap aç ve MST al</a>
+      <a class="btn" href="/#/giris?mod=kayit&amp;geri=%23%2Fzincir" data-en="Sign up and buy MST">Hesap aç ve MST al</a>
     </section>
   </main>
 
   <footer class="lp-foot">
-    <p>MST, Solana üzerinde çalışan bir program ve token'dır. Bu sayfa yatırım tavsiyesi değildir.</p>
+    <p data-en="MST is a program and token running on Solana. This page is not investment advice.">MST, Solana üzerinde çalışan bir program ve token'dır. Bu sayfa yatırım tavsiyesi değildir.</p>
     <p id="footAddrs"></p>
   </footer>
+  <script src="/i18n.js"></script>
   <script src="/erken.js"></script>
 </body>
 </html>

@@ -43,6 +43,14 @@ planları yönetir.
 - Kullanıcı listesi ve bakiyeleri
 - **Defter denetimi:** tüm bakiyelerin toplamı her an defter kayıtlarıyla karşılaştırılır ("Defter tutarlı")
 
+**Dil ve tema**
+- Türkçe ve İngilizce. İlk açılışta tarayıcı dili Türkçe ise Türkçe, değilse İngilizce gelir;
+  üst çubuktaki **EN / TR** düğmesiyle değiştirilir ve seçim tarayıcıda hatırlanır.
+- Metinler kaynakta iki dilli yazılır: `L("Türkçe", "English")` (`public/i18n.js`). Sunucunun ve
+  Solana programının Türkçe hata mesajları aynı dosyadaki sözlükle İngilizceye çevrilir; yeni bir
+  hata mesajı eklerseniz İngilizcesini de oraya ekleyin.
+- Açık ve koyu tema; seçim tarayıcıda hatırlanır.
+
 ## Kurulum
 
 Gereken tek şey **Node.js 22.13 veya üstü** (https://nodejs.org). Ayrı bir veritabanı kurmanız

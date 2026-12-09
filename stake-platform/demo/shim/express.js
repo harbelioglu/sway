@@ -7,6 +7,7 @@ function compile(path) {
 function express() {
   const stack = [];
   const add = (method, prefix, exact, fns) => {
+    if (Array.isArray(prefix)) return prefix.forEach((p) => add(method, p, exact, fns));
     const { re, keys } = compile(prefix);
     for (const fn of fns) stack.push({ method, re, keys, exact, prefix, fn });
   };
