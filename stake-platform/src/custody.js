@@ -279,6 +279,19 @@ function sell(ctx, userId, { mst }) {
 
 // ---------------------------------------------------------------- Stake
 
+/**
+ * Herkese açık RPC'ler yeni açılan ya da kapanan stake kayıtlarını birkaç saniye geç listeleyebilir.
+ * İşlemden sonra kayıt listesi beklenen hale gelene kadar kısa bir süre bekler (en çok ~15 sn).
+ */
+async function settlePositions(ctx, userId, ok) {
+  if (ctx.chain.kind === "sim") return;
+  for (let i = 0; i < 20; i++) {
+    const a = await accountRaw(ctx, userId).catch(() => null);
+    if (a && ok(a.positions)) return;
+    await new Promise((r) => setTimeout(r, 750));
+  }
+}
+
 function stake(ctx, userId, { planIndex = 0, amount }) {
   const a = units(amount, "Stake miktarı");
   return serial(userId, async () => {
@@ -287,8 +300,10 @@ function stake(ctx, userId, { planIndex = 0, amount }) {
     if (!plan || !plan.active) throw bad("Bu plan şu an açık değil.");
     if (a < plan.minAmount) throw bad(`Bu planda en az ${F(plan.minAmount)} ${ctx.config.token.symbol} stake edilebilir.`);
     if ((await freeBalance(ctx, userId, "MST")) < a) throw bad("MST bakiyeniz yetersiz.");
+    const before = (await accountRaw(ctx, userId)).positions.length;
     const signature = await onChain(() => ctx.chain.stake(signerFor(ctx, userId), Number(planIndex), a));
     log(ctx, userId, "stake", { mst: a, signature });
+    await settlePositions(ctx, userId, (ps) => ps.length > before);
     return { signature, staked: F(a) };
   });
 }
@@ -328,6 +343,7 @@ function unstake(ctx, userId, address) {
     const p = await ownPosition(ctx, userId, String(address));
     const m = await measured(ctx, userId, () => ctx.chain.unstake(signerFor(ctx, userId), p.address));
     log(ctx, userId, "unstake", { mst: m.dMst, signature: m.signature });
+    await settlePositions(ctx, userId, (ps) => !ps.some((x) => x.address === p.address));
     return { signature: m.signature, returned: F(m.dMst) };
   });
 }
