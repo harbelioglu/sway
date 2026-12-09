@@ -925,7 +925,7 @@ async function viewAdmin(app) {
       ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th>${L("Kullanıcı", "User")}</th><th>${L("Varlık", "Asset")}</th><th class="r">${L("Miktar", "Amount")}</th><th>${L("Adres", "Address")}</th><th>${L("Durum", "Status")}</th><th>${L("Gönderim hash'i", "Payout hash")}</th><th></th></tr></thead><tbody>
         ${req.withdrawals.map((w) => `<tr><td>${fmtDate(w.created_at)}</td><td>${esc(w.email)}</td><td>${esc(assetName(w.asset))}</td><td class="r num">${fmtAmt(w.amount)}</td>
           <td><span class="mono-cut" title="${esc(w.address)}">${esc(w.address)}</span></td><td>${statusTag(w.status)}</td>
-          <td>${w.status === "pending" ? `<input class="cell wide" data-txh="${w.id}" placeholder="${L("0x… (gönderdikten sonra)", "0x\u2026 (after sending)")}" aria-label="${L("Gönderim hash'i", "Payout hash")}">` : `<span class="mono-cut">${esc(w.tx_hash ?? "")}</span>`}</td>
+          <td>${w.status === "pending" ? `<input class="cell wide" data-txh="${w.id}" placeholder="${L("İşlem kodu (gönderdikten sonra)", "Transaction ID (after sending)")}" aria-label="${L("Gönderim hash'i", "Payout hash")}">` : `<span class="mono-cut">${esc(w.tx_hash ?? "")}</span>`}</td>
           <td class="r">${w.status === "pending" ? `<div class="actions"><button class="btn buy sm" data-wd="${w.id}" data-ok="1">${L("Gönderildi", "Sent")}</button><button class="btn ghost sm" data-wd="${w.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>` : ""}</td></tr>`).join("")}
         </tbody></table></div>`
       : `<div class="empty">${L("Çekim talebi yok.", "No withdrawal requests.")}</div>`;
