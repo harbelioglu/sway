@@ -172,7 +172,10 @@ function renderTopbar(route) {
 
 async function viewAuth(app, params) {
   const mode = params.get("mod") === "kayit" ? "kayit" : "giris";
-  app.innerHTML = `<div class="auth-top"><span class="brand">${LOGO}<span>${esc(sym())}</span></span>${themeButton()}</div>
+  const ps = S.config.presale;
+  const psOpen = ps && Date.now() < Date.parse(ps.end);
+  app.innerHTML = `<div class="auth-top"><span class="brand">${LOGO}<span>${esc(sym())}</span></span>
+    <span class="auth-links">${psOpen ? `<a href="/erken-alim">Erken alım haftası</a>` : ""}${themeButton()}</span></div>
     <section class="auth">
     <div class="auth-intro">
       <h1>${esc(sym())} alın, stake edin, ödülünüzü USDT olarak çekin.</h1>

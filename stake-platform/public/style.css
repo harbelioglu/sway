@@ -148,6 +148,9 @@ td .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wra
 
 /* Giriş / kayıt */
 .auth-top { max-width: 1120px; margin: 0 auto 8px; display: flex; align-items: center; justify-content: space-between; }
+.auth-links { display: flex; align-items: center; gap: 16px; font-size: 14px; }
+.auth-links a { color: var(--brand); font-weight: 600; text-decoration: none; }
+.auth-links a:hover { text-decoration: underline; }
 .auth { min-height: calc(100vh - 150px); display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 72px; align-items: center; max-width: 1120px; margin: 0 auto; }
 .auth-intro h1 { font-size: 34px; max-width: 20ch; }
 .auth-intro > p { color: var(--ink-2); font-size: 16px; max-width: 48ch; margin: 14px 0 0; }

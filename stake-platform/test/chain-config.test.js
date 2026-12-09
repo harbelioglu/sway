@@ -35,3 +35,17 @@ test("https RPC için wss aynı adrese izin verilir", async () => {
     await app.close();
   }
 });
+
+test("erken alım sayfası paylaşım kartını site adresiyle doldurur, tarihler ayarlardan gelir", async () => {
+  const presale = { start: "2026-12-15T20:00:00+03:00", end: "2026-12-22T20:00:00+03:00" };
+  const app = await startApp({ siteUrl: "https://mst.ornek.com/", presale });
+  try {
+    const html = await (await fetch(app.base + "/erken-alim")).text();
+    assert.match(html, /<meta property="og:image" content="https:\/\/mst\.ornek\.com\/og-erken\.png">/);
+    assert.match(html, /twitter:card" content="summary_large_image"/);
+    assert.ok(!html.includes("{{SITE_URL}}"));
+    assert.deepStrictEqual((await (await fetch(app.base + "/api/config")).json()).presale, presale);
+  } finally {
+    await app.close();
+  }
+});

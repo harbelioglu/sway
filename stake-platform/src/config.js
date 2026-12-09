@@ -41,6 +41,12 @@ module.exports = {
     programId: env("SOLANA_PROGRAM_ID", ""),
     cluster: env("SOLANA_CLUSTER", "devnet"), // devnet | mainnet-beta | localnet (yalnızca bilgi ve gezgin bağlantıları için)
   },
+  // Erken alım haftası (giriş sayfası: /erken-alim). Tarihler ISO biçiminde, ör. 2026-12-15T20:00:00+03:00
+  presale: {
+    start: env("PRESALE_START", ""),
+    end: env("PRESALE_END", ""),
+  },
+  siteUrl: env("SITE_URL", ""), // paylaşım kartı (Twitter/X) için tam adres, ör. https://mst.ornek.com
   depositAddress: env("DEPOSIT_ADDRESS", ""),
   depositNetwork: env("DEPOSIT_NETWORK", "BNB Smart Chain (BEP20)"),
 };

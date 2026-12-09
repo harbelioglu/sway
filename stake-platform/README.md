@@ -120,6 +120,24 @@ Ekranın kullandığı tarayıcı kütüphanesi `public/chain.js` dosyasıdır. 
 `cd solana && npm run build:web` ile yeniden üretin. Sitenin kendi bakiyeleri (Piyasa, Stake, Cüzdan
 ekranları) ile Zincir ekranındaki cüzdan bakiyeleri birbirinden ayrıdır.
 
+### Erken alım haftası sayfası (Twitter/X tanıtımı için)
+
+`/erken-alim` adresi, tanıtımda paylaşacağınız ayrı bir giriş sayfasıdır. `.env` içinde:
+
+```bash
+PRESALE_START=2026-12-15T20:00:00+03:00
+PRESALE_END=2026-12-22T20:00:00+03:00
+SITE_URL=https://alanadiniz.com     # paylaşım kartının görseli bu adresten yüklenir
+```
+
+- Sayfada dönemin tarihleri ve geri sayım, programdan canlı okunan fiyat, fiyat eğrisi, "şu an X USDT ile
+  kaç MST alırım" hesaplayıcısı, stake koşulları, paranın nerede durduğu, riskler ve sık sorulanlar yer alır.
+- Erken alım için ayrı bir fiyat veya bonus yoktur; fiyat eğrisi zaten erken alanı daha düşük fiyattan sokar.
+  Dönem bitince alım-satım aynı kurallarla sürer.
+- Link Twitter/X'te paylaşıldığında `public/og-erken.png` büyük kart görseli olarak görünür.
+- Giriş sayfasında dönem bitene kadar "Erken alım haftası" bağlantısı çıkar.
+- Program adresi (`SOLANA_PROGRAM_ID`) girilmemişse sayfa örnek rakamlarla "önizleme" olarak açılır.
+
 ## Testler
 
 ```bash

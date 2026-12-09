@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const { AppError } = require("./errors");
@@ -70,6 +71,7 @@ function createApp(ctx) {
 
   // --- Genel ---
   app.get("/api/config", h(() => ({ token: ctx.config.token, demoMode: ctx.config.demoMode, fees: ctx.config.fees, minOrderQty: ctx.config.minOrderQty,
+    presale: ctx.config.presale?.start && ctx.config.presale?.end ? ctx.config.presale : null,
     chain: ctx.config.chain?.programId ? { rpcUrl: ctx.config.chain.rpcUrl, programId: ctx.config.chain.programId, cluster: ctx.config.chain.cluster } : null,
   })));
   app.get("/api/market", h(() => ({ ticker: exchange.ticker(ctx), book: exchange.orderBook(ctx), trades: exchange.recentTrades(ctx) })));
@@ -148,6 +150,14 @@ function createApp(ctx) {
   app.use("/api", (req, res, next) => next(new AppError(404, "Bulunamadı.")));
 
   // --- Arayüz ---
+  // Erken alım giriş sayfası: paylaşım kartının mutlak adresleri burada doldurulur.
+  let landing = null;
+  app.get(["/erken-alim", "/erken-alim.html"], (req, res) => {
+    landing ??= fs.readFileSync(path.join(__dirname, "..", "public", "erken-alim.html"), "utf8");
+    const site = (ctx.config.siteUrl || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+    const safe = site.replace(/[<>"'&]/g, "");
+    res.type("html").send(landing.replaceAll("{{SITE_URL}}", safe));
+  });
   app.use(express.static(path.join(__dirname, "..", "public"), { index: "index.html" }));
 
   // eslint-disable-next-line no-unused-vars
