@@ -66,7 +66,7 @@ test("kilitli planda erken çıkış cezası ve ödül yanması; vade sonunda ta
   const done = await user.post(`/api/staking/${b.data.id}/unstake`);
   assert.equal(done.data.penalty, "0");
   assert.equal(done.data.returned, "1000");
-  assert.equal(done.data.reward, "300"); // 1000 × günlük %1 × 30 gün
+  assert.equal(done.data.reward, "225"); // 1000 × günlük %0,75 × 30 gün
 
   const after = num((await user.get("/api/me/balances")).data.TOKEN.available);
   assert.equal(Math.round((after - before) * 1e6) / 1e6, Math.round((-100 + num(done.data.reward)) * 1e6) / 1e6);
@@ -87,9 +87,9 @@ test("ödül havuzu yetersizse kısmi ödeme; ana paraya dokunulmaz; plan alt s�
   assert.equal(u.data.forfeited, "40"); // 50 birikti, 10 ödendi
 });
 
-test("varsayılan planlar günlük oranla tanımlı: esnek %0,5, en yüksek %2", async (t) => {
+test("varsayılan planlar günlük oranla tanımlı: esnek %0,5, en yüksek %1,5", async (t) => {
   const { plans, admin } = await setup(t);
-  assert.deepEqual(plans.map((p) => p.dailyPct), [0.5, 1, 1.5, 2]);
+  assert.deepEqual(plans.map((p) => p.dailyPct), [0.5, 0.75, 1, 1.5]);
   assert.equal((await admin.post("/api/admin/plans", { name: "Aşırı", dailyPct: 11, lockDays: 1 })).status, 400);
 });
 
