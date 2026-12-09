@@ -8,8 +8,10 @@ Zincir üstünde çalışan token ve stake programı (Anchor 0.31, Solana).
   yönetici dahil, elle token basamaz. Dondurma yetkisi yoktur.
 - **Alım:** Kullanıcı USDT gönderir. USDT programın kasasına girer, program fiyat formülüne göre MST basar.
 - **Satım:** Kullanıcının MST'si yakılır, karşılığı USDT kasadan ödenir.
-- **Fiyat formülü:** Kasa (R) ile arz (S) arasında R ∝ S² ilişkisi korunur; anlık fiyat `2R / S`.
-  Alım fiyatı yükseltir, satım düşürür. Ödemeler her zaman kasadan karşılanır: arzın tamamı satılsa
+- **Fiyat formülü:** Kasa (R), arz (S) ve ilk likiditede bir kez belirlenen sanal arz (V) arasında
+  `R = k × ((S + V)² − V²)` ilişkisi korunur; anlık fiyat `2R(S + V) / (S(S + 2V))`.
+  V büyüdükçe eğri yatıklaşır ve her alım-satım fiyatı daha az oynatır. V = 0 iken fiyat `2R / S` olur.
+  V sonradan değiştirilemez. Alım fiyatı yükseltir, satım düşürür. Ödemeler her zaman kasadan karşılanır: arzın tamamı satılsa
   bile ödenen toplam kasadaki USDT'yi aşamaz.
 - **Stake:** Kullanıcı MST'yi programa kilitler; ödül günlük orana göre program tarafından basılır.
   Kilitli planlarda ödül vade sonunda durur. Vadeden önce çıkışta cayma bedeli ana paradan kesilip
@@ -40,18 +42,26 @@ Program test ağında çalışıyor. Siteyi buna bağlamak için `.env` dosyası
 
 ```
 SOLANA_RPC_URL=https://api.devnet.solana.com
-SOLANA_PROGRAM_ID=5TET1mcBVV1FWr1S78iH74t3bg3MMNmtYTggp9Dyu32W
+SOLANA_PROGRAM_ID=DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8
 SOLANA_CLUSTER=devnet
 ```
 
 | | Adres |
 |---|---|
-| Program | `5TET1mcBVV1FWr1S78iH74t3bg3MMNmtYTggp9Dyu32W` |
-| MST token | `DPGJuG6tcG6AQauHxjZpPNkzHJJAW97MxcAuKWJMHGRV` |
+| Program | `DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8` |
+| MST token | `D5ajqaeyHdSd6AjAn469Yzu1PLhCdv1B5ti8wdrUfxMx` |
 | Test USDT (6 ondalık) | `3n2MPygb3rjLcfd4d9ug9H3SCYav5sA1y2paW1xF7XWs` |
 | Yönetici / yükleyici cüzdan | `6Hiy3zC1bwYtpWHkrDvVtxLiPonfLXHgzMfZT5urwMz5` |
 
-Başlangıç: kasada 5.000 test USDT, 100.000 MST, fiyat 0,1. Plan: 90 gün, günlük %1, %45 cayma bedeli.
+Başlangıç: kasada 9.900 test USDT, 100.000 MST, sanal arz 4.900.000, fiyat 0,1.
+Plan: 90 gün, günlük %1, %45 cayma bedeli.
+
+Devnet'te ölçülen (gerçek işlemle):
+
+| İşlem | Token | Fiyat |
+|---|---|---|
+| 500 USDT alım | 4.947,55 MST basıldı | 0,100000 → 0,100099 (+%0,099) |
+| Net 250 USDT satış | 2.523,39 MST yakıldı | 0,100099 → 0,100048 (−%0,050) |
 Devnet'teki USDT gerçek değil; test için oluşturuldu ve yalnızca yönetici cüzdanı basabilir.
 
 **Derleme notu:** Solana ağları artık yalnızca SBPF v3 biçimindeki yeni programları kabul ediyor.
@@ -62,11 +72,15 @@ Eski araçlarla (2.x) derlenen dosya yüklemede "sbpf_version ... not enabled" h
 
 1. **Test ağı (devnet) ile başlayın.** `solana config set --url devnet`, cüzdanınıza test SOL'u alın.
 2. Kendi program adresinizi oluşturun ve yükleyin: `anchor keys sync && anchor build && anchor deploy --provider.cluster devnet`
-3. Token'ı oluşturup ilk likiditeyi ekleyin (başlangıç fiyatı = 2 × SEED_USDT / SEED_MST):
+3. Token'ı oluşturup ilk likiditeyi ekleyin:
    ```bash
    ANCHOR_PROVIDER_URL=https://api.devnet.solana.com ANCHOR_WALLET=~/.config/solana/id.json \
-   RESERVE_MINT=<test USDT adresi> SEED_USDT=5000 SEED_MST=100000 npx ts-node scripts/init.ts
+   RESERVE_MINT=<test USDT adresi> SEED_USDT=9900 SEED_MST=100000 SEED_VIRTUAL=4900000 npx ts-node scripts/init.ts
    ```
+   Başlangıç fiyatı = 2 × SEED_USDT × (SEED_MST + V) / (SEED_MST × (SEED_MST + 2V)); bu değerlerle 0,1.
+   Fiyatın bir alımda ne kadar oynayacağı yaklaşık `alınan MST / (S + V)` kadardır: bu değerlerle
+   500 USDT'lik alım fiyatı ~%0,1, 50.000 USDT'lik toplam alım ~%10 yükseltir. Daha hızlı hareket eden
+   bir fiyat için SEED_VIRTUAL'ı küçültün (0 = eski, en dik eğri).
    Devnet için 2. ve 3. adımları tek komutla yapan betik: `WALLET=~/.config/solana/id.json bash scripts/devnet-deploy.sh`
    (test USDT'yi de kendisi oluşturur; cüzdanda yaklaşık 4 devnet SOL olmalı, https://faucet.solana.com).
 4. Ana ağda aynı adımlar; `RESERVE_MINT=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB` (USDT).

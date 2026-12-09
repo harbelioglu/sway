@@ -4,7 +4,9 @@
 //!   programın `config` hesabındadır (PDA), hiçbir kişide değildir.
 //! - Alım: kullanıcı USDT gönderir, USDT kasaya girer, program fiyat eğrisine göre MST basar.
 //! - Satım: kullanıcının MST'si yakılır, karşılığı USDT kasadan ödenir.
-//! - Fiyat eğrisi: kasa (R) ile arz (S) arasında R ~ S² ilişkisi korunur, anlık fiyat 2R/S'dir.
+//! - Fiyat eğrisi: kasa (R), arz (S) ve ilk likiditede bir kez belirlenen sanal arz (V) arasında
+//!   R = k × ((S + V)² − V²) ilişkisi korunur; anlık fiyat 2k(S + V) = 2R(S + V) / (S(S + 2V)).
+//!   V büyüdükçe eğri yatıklaşır ve her alım-satım fiyatı daha az oynatır (V = 0: R ~ S²).
 //!   Alım fiyatı yükseltir, satım düşürür. Ödemeler her zaman kasadan karşılanabilir:
 //!   arzın tamamı satılsa bile ödenen toplam kasadaki USDT'yi aşamaz.
 //! - Stake: kullanıcı MST'yi programa kilitler, ödül günlük orana göre program tarafından basılır.
@@ -20,7 +22,7 @@ use anchor_spl::token_interface::{
     self, Burn, Mint, MintTo, TokenAccount, TokenInterface, TokenMetadataInitialize, TransferChecked,
 };
 
-declare_id!("5TET1mcBVV1FWr1S78iH74t3bg3MMNmtYTggp9Dyu32W");
+declare_id!("DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8");
 
 pub const DECIMALS: u8 = 6;
 pub const DAY: i64 = 86_400;
@@ -29,6 +31,8 @@ pub const MAX_PLANS: usize = 4;
 pub const MAX_FEE_BPS: u16 = 500; // %5
 pub const MAX_DAILY_BPS: u16 = 1_000; // günlük %10
 pub const MAX_PENALTY_BPS: u16 = 5_000; // %50
+/// Sanal arz üst sınırı (10 milyar MST): (S + V)² hesabı taşmasın diye
+pub const MAX_VIRTUAL_SUPPLY: u64 = 10_000_000_000 * 1_000_000;
 
 const CONFIG_SEED: &[u8] = b"config";
 const E18: u128 = 1_000_000_000_000_000_000;
@@ -94,13 +98,20 @@ pub mod mst_protocol {
         Ok(())
     }
 
-    /// İlk likidite: yönetici kasaya USDT koyar, karşılığında MST alır. Başlangıç fiyatı
-    /// 2 × reserve_amount / token_amount olur. Yalnızca bir kez, arz sıfırken çalışır.
-    pub fn seed_liquidity(ctx: Context<SeedLiquidity>, reserve_amount: u64, token_amount: u64) -> Result<()> {
+    /// İlk likidite: yönetici kasaya USDT koyar, karşılığında MST alır ve eğrinin sanal arzını
+    /// belirler. Başlangıç fiyatı 2R(S + V) / (S(S + 2V)) olur; V sonradan değiştirilemez.
+    /// Yalnızca bir kez, arz sıfırken çalışır.
+    pub fn seed_liquidity(
+        ctx: Context<SeedLiquidity>,
+        reserve_amount: u64,
+        token_amount: u64,
+        virtual_supply: u64,
+    ) -> Result<()> {
         let config = &ctx.accounts.config;
         require!(!config.liquidity_seeded, MstError::AlreadySeeded);
         require!(ctx.accounts.mint.supply == 0, MstError::AlreadySeeded);
         require!(reserve_amount > 0 && token_amount > 0, MstError::ZeroAmount);
+        require!(virtual_supply <= MAX_VIRTUAL_SUPPLY, MstError::InvalidCurve);
 
         transfer_reserve_in(
             &ctx.accounts.reserve_token_program,
@@ -117,6 +128,7 @@ pub mod mst_protocol {
             &ctx.accounts.config,
             token_amount,
         )?;
+        ctx.accounts.config.virtual_supply = virtual_supply;
         ctx.accounts.config.liquidity_seeded = true;
         Ok(())
     }
@@ -132,7 +144,7 @@ pub mod mst_protocol {
         let net = reserve_in - fee;
         let r = ctx.accounts.reserve_vault.amount;
         let s = ctx.accounts.mint.supply;
-        let minted = tokens_for_reserve(r, s, net)?;
+        let minted = tokens_for_reserve(r, s, config.virtual_supply, net)?;
         require!(minted > 0, MstError::ZeroAmount);
         require!(minted >= min_tokens_out, MstError::Slippage);
 
@@ -179,7 +191,7 @@ pub mod mst_protocol {
         require!(tokens_in > 0, MstError::ZeroAmount);
         let r = ctx.accounts.reserve_vault.amount;
         let s = ctx.accounts.mint.supply;
-        let gross = reserve_for_tokens(r, s, tokens_in)?;
+        let gross = reserve_for_tokens(r, s, ctx.accounts.config.virtual_supply, tokens_in)?;
         let fee = mul_div(gross as u128, ctx.accounts.config.fee_bps as u128, BPS) as u64;
         let out = gross - fee;
         require!(out > 0, MstError::ZeroAmount);
@@ -383,6 +395,8 @@ pub struct Config {
     pub fee_bps: u16,
     pub paused: bool,
     pub liquidity_seeded: bool,
+    /// Fiyat eğrisinin sanal arzı (ilk likiditede bir kez belirlenir)
+    pub virtual_supply: u64,
     pub total_staked: u64,
     pub plans: [Plan; MAX_PLANS],
     pub bump: u8,
@@ -706,6 +720,8 @@ pub enum MstError {
     SupplyExhausted,
     #[msg("Hesaplama taşması")]
     MathOverflow,
+    #[msg("Sanal arz çok büyük")]
+    InvalidCurve,
 }
 
 // ---------------------------------------------------------------------- yardımcılar
@@ -742,24 +758,66 @@ pub fn isqrt(n: u128) -> u128 {
     }
 }
 
-/// Kasaya `net` USDT eklenince basılacak MST: S' = S × √((R + net) / R). Aşağı yuvarlar.
-pub fn tokens_for_reserve(r: u64, s: u64, net: u64) -> Result<u64> {
+/// a × b / c, ara çarpım 256 bit olarak tutulur. `up` ise yukarı yuvarlar.
+/// Sonuç u128'e sığmazsa None döner.
+pub fn mul_div_wide(a: u128, b: u128, c: u128, up: bool) -> Option<u128> {
+    if c == 0 {
+        return None;
+    }
+    const M: u128 = u64::MAX as u128;
+    let (a0, a1, b0, b1) = (a & M, a >> 64, b & M, b >> 64);
+    let (p0, p1, p2, p3) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
+    let mid = (p0 >> 64) + (p1 & M) + (p2 & M);
+    let lo = (p0 & M) | (mid << 64);
+    let hi = p3 + (p1 >> 64) + (p2 >> 64) + (mid >> 64);
+    let (q, rem) = if hi == 0 {
+        (lo / c, lo % c)
+    } else {
+        if hi >= c {
+            return None;
+        }
+        // 256 bit / 128 bit uzun bölme (bit bit)
+        let (mut q, mut rem) = (0u128, hi);
+        for i in (0..128).rev() {
+            let carry = rem >> 127;
+            rem = (rem << 1) | ((lo >> i) & 1);
+            q <<= 1;
+            if carry == 1 || rem >= c {
+                rem = rem.wrapping_sub(c);
+                q |= 1;
+            }
+        }
+        (q, rem)
+    };
+    if up && rem != 0 { q.checked_add(1) } else { Some(q) }
+}
+
+/// Eğrinin "alan" terimi: (S + V)² − V² = S(S + 2V)
+fn curve_area(s: u128, v: u128) -> u128 {
+    s * (s + 2 * v)
+}
+
+/// Kasaya `net` USDT eklenince basılacak MST. R / ((S+V)² − V²) sabit kalacak şekilde:
+/// (S' + V)² = (S + V)² + net × S(S + 2V) / R. Aşağı yuvarlar (kasanın lehine).
+pub fn tokens_for_reserve(r: u64, s: u64, v: u64, net: u64) -> Result<u64> {
     require!(r > 0 && s > 0, MstError::NotSeeded);
-    let ratio = mul_div(r as u128 + net as u128, E18, r as u128);
-    let root = isqrt(ratio); // √oran × 1e9
-    let new_s = mul_div(s as u128, root, E9);
-    let minted = new_s.checked_sub(s as u128).ok_or(MstError::MathOverflow)?;
+    let (s, v) = (s as u128, v as u128);
+    let w = s + v;
+    let extra = mul_div_wide(net as u128, curve_area(s, v), r as u128, false).ok_or(MstError::MathOverflow)?;
+    let w2 = (w * w).checked_add(extra).ok_or(MstError::MathOverflow)?;
+    let minted = isqrt(w2).checked_sub(w).ok_or(MstError::MathOverflow)?;
     u64::try_from(minted).map_err(|_| error!(MstError::MathOverflow))
 }
 
-/// `tokens` MST yakılınca kasadan ödenecek USDT: R' = R × (S' / S)². Ödeme aşağı yuvarlanır,
-/// böylece kasa her zaman yeterli kalır.
-pub fn reserve_for_tokens(r: u64, s: u64, tokens: u64) -> Result<u64> {
+/// `tokens` MST yakılınca kasadan ödenecek USDT: R' = R × S'(S' + 2V) / (S(S + 2V)).
+/// Kalan kasa yukarı yuvarlanır, böylece kasa her zaman yeterli kalır.
+pub fn reserve_for_tokens(r: u64, s: u64, v: u64, tokens: u64) -> Result<u64> {
     require!(r > 0 && s > 0, MstError::NotSeeded);
     require!(tokens < s, MstError::SupplyExhausted);
-    let new_s = (s - tokens) as u128;
-    let q = mul_div_up(new_s, E12, s as u128); // (S'/S) × 1e12, yukarı
-    let new_r = mul_div_up(mul_div_up(r as u128, q, E12), q, E12).min(r as u128);
+    let (s2, v) = ((s - tokens) as u128, v as u128);
+    let new_r = mul_div_wide(r as u128, curve_area(s2, v), curve_area(s as u128, v), true)
+        .ok_or(MstError::MathOverflow)?
+        .min(r as u128);
     require!(new_r > 0, MstError::SupplyExhausted);
     Ok((r as u128 - new_r) as u64)
 }
@@ -857,20 +915,57 @@ mod tests {
     }
 
     #[test]
-    fn alim_fiyati_yukseltir_satim_kasayi_asmaz() {
-        // Başlangıç: 5.000 USDT kasa, 100.000 MST arz -> fiyat 2R/S = 0,1
+    fn genis_carpim_bolme() {
+        assert_eq!(mul_div_wide(7, 3, 2, false), Some(10));
+        assert_eq!(mul_div_wide(7, 3, 2, true), Some(11));
+        let big = u128::MAX / 3;
+        assert_eq!(mul_div_wide(big, 6, 6, false), Some(big));
+        assert_eq!(mul_div_wide(big, big, big, false), Some(big));
+        assert_eq!(mul_div_wide(1u128 << 100, 1u128 << 100, (1u128 << 90) + 1, true), Some((1u128 << 110) - (1u128 << 20) + 1));
+        assert_eq!(mul_div_wide(u128::MAX, u128::MAX, 1, false), None);
+    }
+
+    fn price(r: u64, s: u64, v: u64) -> f64 {
+        let (r, s, v) = (r as f64, s as f64, v as f64);
+        2.0 * r * (s + v) / (s * (s + 2.0 * v))
+    }
+
+    #[test]
+    fn sanal_arz_sifirken_eski_egri() {
+        // Başlangıç: 5.000 USDT kasa, 100.000 MST arz, V = 0 -> fiyat 2R/S = 0,1
         let (mut r, mut s) = (5_000_000_000u64, 100_000_000_000u64);
-        let got = tokens_for_reserve(r, s, 1_000_000_000).unwrap(); // 1.000 USDT
+        let got = tokens_for_reserve(r, s, 0, 1_000_000_000).unwrap(); // 1.000 USDT
         assert!(got > 9_000_000_000 && got < 10_000_000_000, "{got}"); // 0,1'den biraz pahalı
         r += 1_000_000_000;
         s += got;
-        // Aldığını hemen satan, verdiğinden fazlasını alamaz
-        let back = reserve_for_tokens(r, s, got).unwrap();
-        assert!(back <= 1_000_000_000, "{back}");
-        assert!(back >= 999_990_000, "{back}");
-        // Arzın neredeyse tamamı satılsa bile ödeme kasayı aşmaz
-        let all = reserve_for_tokens(r, s, s - 1).unwrap();
+        let back = reserve_for_tokens(r, s, 0, got).unwrap();
+        assert!(back <= 1_000_000_000 && back >= 999_990_000, "{back}");
+        let all = reserve_for_tokens(r, s, 0, s - 1).unwrap();
         assert!(all < r);
+    }
+
+    #[test]
+    fn sanal_arz_fiyati_az_oynatir_kasa_yeter() {
+        // 9.900 USDT kasa, 100.000 MST arz, 4,9 milyon sanal arz -> fiyat 0,1
+        let v = 4_900_000_000_000u64;
+        let (mut r, mut s) = (9_900_000_000u64, 100_000_000_000u64);
+        assert!((price(r, s, v) - 0.1).abs() < 1e-12);
+        // 495 USDT net alım (500 USDT - %1 ücret): fiyat yaklaşık %0,1 yükselir
+        let got = tokens_for_reserve(r, s, v, 495_000_000).unwrap();
+        assert!(got > 4_940_000_000 && got < 4_950_000_000, "{got}");
+        let p0 = price(r, s, v);
+        r += 495_000_000;
+        s += got;
+        let rise = price(r, s, v) / p0 - 1.0;
+        assert!(rise > 0.0009 && rise < 0.0011, "{rise}");
+        // Aldığını hemen satan verdiğinden fazlasını alamaz
+        let back = reserve_for_tokens(r, s, v, got).unwrap();
+        assert!(back <= 495_000_000 && back >= 494_990_000, "{back}");
+        // Arzın neredeyse tamamı satılsa bile ödeme kasayı aşmaz
+        let all = reserve_for_tokens(r, s, v, s - 1).unwrap();
+        assert!(all < r);
+        // Çok büyük değerlerde taşma yerine hata
+        assert!(tokens_for_reserve(u64::MAX, u64::MAX / 2, MAX_VIRTUAL_SUPPLY, u64::MAX / 2).is_ok());
     }
 
     #[test]

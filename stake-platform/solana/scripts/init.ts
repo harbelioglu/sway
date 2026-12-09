@@ -1,7 +1,9 @@
 // Program yüklendikten sonra bir kez çalıştırılır: token'ı oluşturur ve ilk likiditeyi ekler.
 // Kullanım (kendi cüzdanınızla):
 //   ANCHOR_PROVIDER_URL=https://api.devnet.solana.com ANCHOR_WALLET=~/.config/solana/id.json \
-//   RESERVE_MINT=<USDT mint adresi> SEED_USDT=5000 SEED_MST=100000 npx ts-node scripts/init.ts
+//   RESERVE_MINT=<USDT mint adresi> SEED_USDT=9900 SEED_MST=100000 SEED_VIRTUAL=4900000 npx ts-node scripts/init.ts
+// SEED_VIRTUAL (sanal arz) eğrinin yatıklığını belirler: büyüdükçe alım-satım fiyatı daha az oynatır.
+// Başlangıç fiyatı = 2 × SEED_USDT × (SEED_MST + V) / (SEED_MST × (SEED_MST + 2V)).
 import * as anchor from "@coral-xyz/anchor";
 import { BN, Program } from "@coral-xyz/anchor";
 import { PublicKey } from "@solana/web3.js";
@@ -45,7 +47,7 @@ async function main() {
 
   console.log("İlk likidite ekleniyor...");
   await program.methods
-    .seedLiquidity(units(env("SEED_USDT")), units(env("SEED_MST")))
+    .seedLiquidity(units(env("SEED_USDT")), units(env("SEED_MST")), units(env("SEED_VIRTUAL", "0")))
     .accountsPartial({ admin, reserveMint, adminReserve, reserveTokenProgram: TOKEN_PROGRAM_ID })
     .rpc();
 

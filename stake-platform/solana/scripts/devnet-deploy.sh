@@ -5,14 +5,16 @@
 #
 # Kullanım (solana/ klasöründe):
 #   WALLET=~/.config/solana/id.json bash scripts/devnet-deploy.sh
-# İsteğe bağlı: SEED_USDT=5000 SEED_MST=100000 RESERVE_MINT=<var olan test USDT adresi>
+# İsteğe bağlı: SEED_USDT=9900 SEED_MST=100000 SEED_VIRTUAL=4900000 RESERVE_MINT=<var olan test USDT adresi>
+# Varsayılanlarla başlangıç fiyatı 0,1 olur ve 500 USDT'lik alım fiyatı yaklaşık %0,1 oynatır.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 WALLET="${WALLET:-$HOME/.config/solana/id.json}"
 URL="https://api.devnet.solana.com"
-SEED_USDT="${SEED_USDT:-5000}"
+SEED_USDT="${SEED_USDT:-9900}"
 SEED_MST="${SEED_MST:-100000}"
+SEED_VIRTUAL="${SEED_VIRTUAL:-4900000}"
 SO="${SO:-target/deploy/mst_protocol.so}"
 PROGRAM_KP="target/deploy/mst_protocol-keypair.json"
 
@@ -40,7 +42,7 @@ fi
 echo "Test USDT: $RESERVE_MINT"
 
 echo "3/4 Token oluşturuluyor ve ilk likidite ekleniyor..."
-ANCHOR_PROVIDER_URL="$URL" ANCHOR_WALLET="$WALLET" RESERVE_MINT="$RESERVE_MINT" SEED_USDT="$SEED_USDT" SEED_MST="$SEED_MST" \
+ANCHOR_PROVIDER_URL="$URL" ANCHOR_WALLET="$WALLET" RESERVE_MINT="$RESERVE_MINT" SEED_USDT="$SEED_USDT" SEED_MST="$SEED_MST" SEED_VIRTUAL="$SEED_VIRTUAL" \
   npx ts-node -T scripts/init.ts
 
 echo "4/4 Bitti. Sitenin .env dosyasına ekleyin:"

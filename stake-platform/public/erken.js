@@ -90,17 +90,19 @@
   }
   paintTheme();
 
-  // ---- eğri matematiği (programla aynı): R = k·S², fiyat = 2R/S
+  // ---- eğri matematiği (programla aynı): R = k·((S+V)² − V²), fiyat = 2k(S+V)
   const R0 = () => Number(S.state.reserve) / 1e6;
   const S0 = () => Number(S.state.supply) / 1e6;
-  const k = () => R0() / (S0() * S0());
-  const priceAtS = (s) => 2 * k() * s;
-  const supplyAfterNet = (net) => S0() * Math.sqrt((R0() + net) / R0());
+  const V0 = () => Number(S.state.virtualSupply ?? 0n) / 1e6;
+  const k = () => R0() / (S0() * (S0() + 2 * V0()));
+  const priceAtS = (s) => 2 * k() * (s + V0());
+  const reserveAtS = (s) => k() * s * (s + 2 * V0());
+  const supplyAfterNet = (net) => Math.sqrt((S0() + V0()) ** 2 + net / k()) - V0();
   const net = (usdt) => usdt * (1 - S.state.feeBps / 10000);
-  const sellValue = (sFrom, tokens) => { const r = k() * sFrom * sFrom, r2 = k() * (sFrom - tokens) ** 2; return (r - r2) * (1 - S.state.feeBps / 10000); };
+  const sellValue = (sFrom, tokens) => (reserveAtS(sFrom) - reserveAtS(sFrom - tokens)) * (1 - S.state.feeBps / 10000);
 
-  // ---- hero eğrisi: x = bundan sonraki toplam alım (USDT), y = fiyat = p0·√(1 + net/R0)
-  const priceAfterUsdt = (usdt) => S.state.price * Math.sqrt(1 + net(usdt) / R0());
+  // ---- hero eğrisi: x = bundan sonraki toplam alım (USDT), y = o alımlardan sonraki fiyat
+  const priceAfterUsdt = (usdt) => priceAtS(supplyAfterNet(net(usdt)));
   S.scrub = null;
   function drawHeroCurve() {
     if (!S.state) return;
@@ -269,10 +271,10 @@
     svg.innerHTML = `
       ${yTicks.map((p) => `<line x1="${PL}" y1="${y(p)}" x2="${W - R}" y2="${y(p)}" stroke="${c("--line-2")}"/><text x="${W - R + 8}" y="${y(p) + 4}" font-size="11" fill="${c("--ink-3")}">${fmt(p, 3, 3)}</text>`).join("")}
       <line x1="${PL}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${c("--line")}"/>
-      <polygon points="${x(0)},${H - B} ${x(m)},${H - B} ${x(m)},${y(pm)}" fill="${c("--brand-soft")}"/>
+      <polygon points="${x(0)},${H - B} ${x(0)},${y(priceAtS(0))} ${x(m)},${y(pm)} ${x(m)},${H - B}" fill="${c("--brand-soft")}"/>
       ${showMine ? `<polygon points="${x(a)},${H - B} ${x(b)},${H - B} ${x(b)},${y(priceAtS(b))} ${x(a)},${y(priceAtS(a))}" fill="${c("--buy-soft")}" stroke="${c("--buy")}" stroke-width="1"/>
         <text x="${(x(a) + x(b)) / 2}" y="${H - B + 18}" text-anchor="middle" font-size="11" fill="${c("--buy")}">${L("sizin aldığınız", "your buy")}</text>` : ""}
-      <line x1="${x(0)}" y1="${y(0)}" x2="${x(S.sMax)}" y2="${y(priceAtS(S.sMax))}" stroke="${c("--brand")}" stroke-width="2.5"/>
+      <line x1="${x(0)}" y1="${y(priceAtS(0))}" x2="${x(S.sMax)}" y2="${y(priceAtS(S.sMax))}" stroke="${c("--brand")}" stroke-width="2.5"/>
       <line x1="${x(m)}" y1="${y(pm)}" x2="${W - R}" y2="${y(pm)}" stroke="${c("--ink")}" stroke-dasharray="3 4" opacity=".5"/>
       <rect x="${W - R + 2}" y="${y(pm) - 10}" width="${R - 4}" height="20" rx="3" fill="${c("--ink")}"/>
       <text x="${W - R + 8}" y="${y(pm) + 4}" font-size="11" font-weight="600" fill="${c("--panel")}">${fmt(pm, 4, 4)}</text>
@@ -365,7 +367,7 @@
     }
     if (!S.state) {
       S.preview = true;
-      S.state = { reserve: 5000000000n, supply: 100000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
+      S.state = { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };
     }
     renderStats(true); calc(); buildStory(); accrue(); fillMarquee(); drawHeroCurve();

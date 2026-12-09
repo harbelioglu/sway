@@ -3,7 +3,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-mst_protocol = "5TET1mcBVV1FWr1S78iH74t3bg3MMNmtYTggp9Dyu32W"
+mst_protocol = "DSp9BwXykh7HagCKaDbSRLRwaSNyRAuaBZAf11zMKbn8"
 
 [provider]
 cluster = "localnet"

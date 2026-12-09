@@ -56,8 +56,10 @@ describe("MST protokolü", () => {
     const acc = await context.banksClient.getAccount(mint);
     return num(unpackMint(mint, { ...acc, data: Buffer.from(acc.data) } as any, TOKEN_2022_PROGRAM_ID).supply);
   }
+  const V = 4_900_000; // sanal arz
   async function price(): Promise<number> {
-    return (2 * (await tokenBalance(reserveVault))) / (await supply());
+    const [r, s] = [await tokenBalance(reserveVault), await supply()];
+    return (2 * r * (s + V)) / (s * (s + 2 * V));
   }
   async function now(): Promise<number> {
     return Number((await context.banksClient.getClock()).unixTimestamp);
@@ -146,15 +148,22 @@ describe("MST protokolü", () => {
     expect((await program.account.config.fetch(config)).admin.toBase58()).to.equal(admin.publicKey.toBase58());
   });
 
-  it("ilk likidite: 5.000 USDT ve 100.000 MST ile fiyat 0,1; ikinci kez eklenemez", async () => {
+  it("ilk likidite: 9.900 USDT, 100.000 MST ve 4,9 milyon sanal arzla fiyat 0,1; ikinci kez eklenemez", async () => {
+    await expectError(
+      program.methods
+        .seedLiquidity(units(9_900), units(100_000), new BN("18446744073709551615"))
+        .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .rpc(),
+      "InvalidCurve"
+    );
     await program.methods
-      .seedLiquidity(units(5_000), units(100_000))
+      .seedLiquidity(units(9_900), units(100_000), units(V))
       .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
       .rpc();
     expect(await price()).to.be.closeTo(0.1, 1e-9);
     await expectError(
       program.methods
-        .seedLiquidity(units(1), units(1))
+        .seedLiquidity(units(1), units(1), units(0))
         .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
         .rpc(),
       "AlreadySeeded"
@@ -193,10 +202,11 @@ describe("MST protokolü", () => {
     await expectError(buy(user, 1_000, 10_000), "Slippage"); // 0,1'den ucuza alınamaz
     await buy(user, 1_000, 9_000);
     const got = await tokenBalance(mstAta(user.publicKey));
-    expect(got).to.be.within(9_400, 9_900); // 990 USDT, 0,1'in biraz üstünde ortalama fiyat
-    expect(await tokenBalance(reserveVault)).to.be.closeTo(5_990, 1e-6);
+    expect(got).to.be.within(9_880, 9_900); // 990 USDT, 0,1'in çok az üstünde ortalama fiyat
+    expect(await tokenBalance(reserveVault)).to.be.closeTo(10_890, 1e-6);
     expect((await tokenBalance(usdtAta(admin.publicKey))) - feeBefore).to.be.closeTo(10, 1e-6);
     expect(await price()).to.be.greaterThan(p0);
+    expect(await price() / p0 - 1).to.be.within(0.0019, 0.0021); // 1.000 USDT: fiyat ~%0,2
   });
 
   it("satım: MST yakılır, USDT kasadan formüle göre ödenir, fiyat düşer", async () => {
@@ -206,8 +216,9 @@ describe("MST protokolü", () => {
     const r0 = await tokenBalance(reserveVault);
     await sell(user, 1_000);
     const received = (await tokenBalance(usdtAta(user.publicKey))) - usdtBefore;
-    // Beklenen: R × (1 − (S'/S)²), %1 ücret düşülür
-    const expected = r0 * (1 - ((supplyBefore - 1_000) / supplyBefore) ** 2) * 0.99;
+    // Beklenen: R × (1 − S'(S'+2V) / (S(S+2V))), %1 ücret düşülür
+    const s2 = supplyBefore - 1_000;
+    const expected = r0 * (1 - (s2 * (s2 + 2 * V)) / (supplyBefore * (supplyBefore + 2 * V))) * 0.99;
     expect(received).to.be.closeTo(expected, 0.01);
     expect(received).to.be.lessThan(1_000 * p0); // fiyat satış boyunca düşer
     expect(await supply()).to.be.closeTo(supplyBefore - 1_000, 1e-6);

@@ -14,9 +14,6 @@ import IDL from "../target/idl/mst_protocol.json";
 const U = 1_000_000n;
 const BPS = 10_000n;
 const DAY = 86_400n;
-const E18 = 10n ** 18n;
-const E12 = 10n ** 12n;
-const E9 = 10n ** 9n;
 
 /** "12,5" ya da "12.5" -> 12500000n (6 ondalık). Geçersizse null. */
 export function toUnits(text) {
@@ -38,26 +35,35 @@ function isqrt(n) {
 }
 const divUp = (a, c) => (a + c - 1n) / c;
 
-export function tokensForReserve(r, s, net) {
+const area = (s, v) => s * (s + 2n * v);
+
+/** Programdaki tokens_for_reserve: (S'+V)² = (S+V)² + net × S(S+2V) / R */
+export function tokensForReserve(r, s, v, net) {
   if (r <= 0n || s <= 0n) return 0n;
-  const root = isqrt(((r + net) * E18) / r);
-  return (s * root) / E9 - s;
+  const w = s + v;
+  return isqrt(w * w + (net * area(s, v)) / r) - w;
 }
-export function reserveForTokens(r, s, tokens) {
+/** Programdaki reserve_for_tokens: R' = R × S'(S'+2V) / (S(S+2V)), R' yukarı yuvarlanır */
+export function reserveForTokens(r, s, v, tokens) {
   if (r <= 0n || s <= 0n || tokens >= s) return null;
-  const q = divUp((s - tokens) * E12, s);
-  let newR = divUp(divUp(r * q, E12) * q, E12);
+  let newR = divUp(r * area(s - tokens, v), area(s, v));
   if (newR > r) newR = r;
   if (newR <= 0n) return null;
   return r - newR;
 }
+/** Anlık fiyat (USDT / MST): 2R(S+V) / (S(S+2V)) */
+export function spotPrice(r, s, v) {
+  if (s <= 0n) return 0;
+  const [R, S, V] = [Number(r), Number(s), Number(v)];
+  return (2 * R * (S + V)) / (S * (S + 2 * V));
+}
 export function quoteBuy(st, usdt) {
   const fee = (usdt * BigInt(st.feeBps)) / BPS;
-  const tokens = tokensForReserve(st.reserve, st.supply, usdt - fee);
+  const tokens = tokensForReserve(st.reserve, st.supply, st.virtualSupply ?? 0n, usdt - fee);
   return { fee, tokens };
 }
 export function quoteSell(st, tokens) {
-  const gross = reserveForTokens(st.reserve, st.supply, tokens);
+  const gross = reserveForTokens(st.reserve, st.supply, st.virtualSupply ?? 0n, tokens);
   if (gross === null) return null;
   const fee = (gross * BigInt(st.feeBps)) / BPS;
   return { fee, out: gross - fee };
@@ -97,13 +103,15 @@ export function createClient({ rpcUrl, programId }) {
     const [vault, sup] = await Promise.all([connection.getTokenAccountBalance(reserveVault), connection.getTokenSupply(mint)]);
     const reserve = BigInt(vault.value.amount);
     const supply = BigInt(sup.value.amount);
+    const virtualSupply = big(c.virtualSupply);
     return {
       programId: pid.toBase58(),
       mint: mint.toBase58(),
       reserveMint: c.reserveMint.toBase58(),
       reserve,
       supply,
-      price: supply > 0n ? (2 * Number(reserve)) / Number(supply) : 0,
+      virtualSupply,
+      price: spotPrice(reserve, supply, virtualSupply),
       feeBps: c.feeBps,
       paused: c.paused,
       seeded: c.liquiditySeeded,
