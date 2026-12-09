@@ -25,25 +25,26 @@ test("esnek planda ödül birikir, token / USDT / compound olarak çekilir", asy
 
   const s = await user.post("/api/staking", { planId: flex.id, amount: "1000" });
   assert.equal(s.status, 200, JSON.stringify(s.data));
-  app.clock.t += 365 * DAY;
+  app.clock.t += 10 * DAY;
   let ov = (await user.get("/api/staking")).data;
-  assert.equal(ov.stakes[0].accrued, "80"); // %8 yıllık
+  assert.equal(ov.stakes[0].accrued, "50"); // günlük %0,5 × 10 gün
+  assert.equal(ov.stakes[0].dailyPct, 0.5);
 
   const c1 = await user.post(`/api/staking/${s.data.id}/claim`, { mode: "token" });
-  assert.equal(c1.data.paid, "80");
+  assert.equal(c1.data.paid, "50");
 
-  app.clock.t += 365 * DAY;
+  app.clock.t += 10 * DAY;
   const c2 = await user.post(`/api/staking/${s.data.id}/claim`, { mode: "compound" });
-  assert.equal(c2.data.paid, "80");
+  assert.equal(c2.data.paid, "50");
   ov = (await user.get("/api/staking")).data;
-  assert.equal(ov.stakes[0].amount, "1080");
+  assert.equal(ov.stakes[0].amount, "1050");
 
-  app.clock.t += 365 * DAY;
+  app.clock.t += 10 * DAY;
   const c3 = await user.post(`/api/staking/${s.data.id}/claim`, { mode: "usdt" });
   assert.equal(c3.status, 200, JSON.stringify(c3.data));
-  assert.equal(c3.data.paid, "86.4");
-  assert.equal(c3.data.sold.qty, "86.4");
-  assert.equal(c3.data.sold.usdt, "7.776"); // 86.4 * 0.09
+  assert.equal(c3.data.paid, "52.5");
+  assert.equal(c3.data.sold.qty, "52.5");
+  assert.equal(c3.data.sold.usdt, "4.725"); // 52.5 * 0.09
 
   const audit = (await admin.get("/api/admin/overview")).data.audit;
   assert.ok(audit.USDT.ok && audit.TOKEN.ok, JSON.stringify(audit));
@@ -65,7 +66,7 @@ test("kilitli planda erken çıkış cezası ve ödül yanması; vade sonunda ta
   const done = await user.post(`/api/staking/${b.data.id}/unstake`);
   assert.equal(done.data.penalty, "0");
   assert.equal(done.data.returned, "1000");
-  assert.ok(num(done.data.reward) > 14.79 && num(done.data.reward) < 14.8, done.data.reward); // 1000 * %18 * 30/365
+  assert.equal(done.data.reward, "300"); // 1000 × günlük %1 × 30 gün
 
   const after = num((await user.get("/api/me/balances")).data.TOKEN.available);
   assert.equal(Math.round((after - before) * 1e6) / 1e6, Math.round((-100 + num(done.data.reward)) * 1e6) / 1e6);
@@ -77,13 +78,19 @@ test("ödül havuzu yetersizse kısmi ödeme; ana paraya dokunulmaz; plan alt s�
   await admin.post("/api/admin/rewards/withdraw", { amount: "99990" }); // havuzda 10 kaldı
   assert.equal((await user.post("/api/staking", { planId: d30.id, amount: "50" })).status, 400); // en az 100
   const s = await user.post("/api/staking", { planId: flex.id, amount: "1000" });
-  app.clock.t += 365 * DAY;
+  app.clock.t += 10 * DAY;
   const c = await user.post(`/api/staking/${s.data.id}/claim`, { mode: "token" });
   assert.equal(c.data.paid, "10");
   assert.equal((await user.post(`/api/staking/${s.data.id}/claim`, { mode: "token" })).status, 400);
   const u = await user.post(`/api/staking/${s.data.id}/unstake`);
   assert.equal(u.data.returned, "1000");
-  assert.equal(u.data.forfeited, "70");
+  assert.equal(u.data.forfeited, "40"); // 50 birikti, 10 ödendi
+});
+
+test("varsayılan planlar günlük oranla tanımlı: esnek %0,5, en yüksek %2", async (t) => {
+  const { plans, admin } = await setup(t);
+  assert.deepEqual(plans.map((p) => p.dailyPct), [0.5, 1, 1.5, 2]);
+  assert.equal((await admin.post("/api/admin/plans", { name: "Aşırı", dailyPct: 11, lockDays: 1 })).status, 400);
 });
 
 test("başkasının stake'ine dokunamaz; plan güncellemesi mevcut stake'i etkilemez", async (t) => {
@@ -91,7 +98,8 @@ test("başkasının stake'ine dokunamaz; plan güncellemesi mevcut stake'i etkil
   const s = await user.post("/api/staking", { planId: flex.id, amount: "100" });
   const other = await registered(app.base, "other@test.dev");
   assert.equal((await other.post(`/api/staking/${s.data.id}/unstake`)).status, 404);
-  assert.equal((await admin.patch(`/api/admin/plans/${flex.id}`, { aprPct: 50 })).status, 200);
-  app.clock.t += 365 * DAY;
-  assert.equal((await user.get("/api/staking")).data.stakes[0].accrued, "8");
+  assert.equal((await admin.patch(`/api/admin/plans/${flex.id}`, { dailyPct: 3 })).status, 200);
+  assert.equal((await user.get("/api/staking/plans")).data.find((p) => p.id === flex.id).dailyPct, 3);
+  app.clock.t += 10 * DAY;
+  assert.equal((await user.get("/api/staking")).data.stakes[0].accrued, "5"); // eski oran: günlük %0,5
 });

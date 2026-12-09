@@ -23,7 +23,7 @@ planları yönetir.
 - Alım sonrası "Stake ekranına geç" kısayolu (alınan miktar hazır gelir)
 
 **Stake**
-- Esnek ve kilitli planlar (varsayılan: Esnek %8, 30 gün %18, 90 gün %30, 180 gün %45)
+- Oranlar günlük tanımlanır. Varsayılan planlar: Esnek günlük %0,5 · 30 gün %1 · 90 gün %1,5 · 180 gün %2
 - Ödül saniye bazında birikir, ekranda canlı sayar
 - **Ödülü çek** (token), **USDT olarak çek** (ödül tahtada otomatik satılır), **Stake'e ekle** (compound)
 - Kilitli planda erken çıkış cezası; vade sonunda ana para ve ödül birlikte iade edilir

@@ -184,11 +184,11 @@ async function viewAuth(app, params) {
     const { ticker } = await api("GET", "/api/market");
     const plans = await api("GET", "/api/staking/plans");
     if (!$("#authTicker")) return;
-    const maxApr = Math.max(0, ...plans.map((p) => p.aprPct));
+    const maxDaily = Math.max(0, ...plans.map((p) => p.dailyPct));
     $("#authTicker").innerHTML = `
       <div><span>${esc(sym())}/USDT</span><b>${ticker.last ? fmtPrice(ticker.last) : "–"}</b></div>
       <div><span>24 saat</span><b class="${ticker.changePct >= 0 ? "up" : "down"}">${ticker.changePct >= 0 ? "+" : ""}${fmt(ticker.changePct, 2)}%</b></div>
-      <div><span>En yüksek yıllık getiri</span><b>%${fmt(maxApr, 2)}</b></div>`;
+      <div><span>En yüksek günlük getiri</span><b>%${fmt(maxDaily, 2)}</b></div>`;
   } catch {
     /* tahta verisi yoksa bu alan boş kalır */
   }
@@ -352,7 +352,7 @@ async function viewMarket(app) {
   function showBuySuccess(r) {
     $("#fResult").innerHTML = `<div class="success">
       <div><b class="num">${fmtAmt(r.qty)} ${esc(sym())}</b> aldınız. Ortalama fiyat <span class="num">${fmtPrice(r.avg)}</span> USDT.</div>
-      <div class="note">Stake ederek yıllık getiri kazanmaya başlayabilirsiniz.</div>
+      <div class="note">Stake ederek her gün getiri kazanmaya başlayabilirsiniz.</div>
       <a class="btn buy block" href="#/stake?miktar=${encodeURIComponent(r.received)}">Stake ekranına geç</a></div>`;
   }
 
@@ -520,7 +520,7 @@ async function viewStake(app, params) {
     box.innerHTML = `
       <div class="plans" role="group" aria-label="Plan seçin">
         ${st.plans.map((p) => `<button type="button" class="plan" data-plan="${p.id}" aria-pressed="${p.id === plan.id}">
-          <b>${esc(p.name)}</b><span class="apr">%${fmt(p.aprPct, 2)}</span>
+          <b>${esc(p.name)}</b><span class="apr">%${fmt(p.dailyPct, 2)}<i>/gün</i></span>
           <small>${p.lockDays ? `${p.lockDays} gün kilit · erken çıkışta %${fmt(p.earlyPenaltyPct, 2)} ceza` : "Kilitsiz, istediğiniz zaman çıkın"} · en az ${fmtAmt(p.minAmount)}</small>
         </button>`).join("")}
       </div>
@@ -546,13 +546,12 @@ async function viewStake(app, params) {
   function est() {
     const plan = st.plans.find((p) => p.id === st.planId);
     const amt = Number(toApi($("#sAmount").value || "0"));
-    const yearly = (amt * plan.aprPct) / 100;
-    const term = plan.lockDays ? (yearly * plan.lockDays) / 365 : null;
+    const daily = (amt * plan.dailyPct) / 100;
     const unlock = plan.lockDays ? Date.now() / 1000 + plan.lockDays * 86400 : null;
     $("#sEst").innerHTML = `
-      <div><span>Tahmini yıllık kazanç</span><span class="num up">${fmtAmt(yearly)} ${esc(sym())}</span></div>
-      ${term !== null ? `<div><span>Vade sonunda kazanç</span><span class="num">${fmtAmt(term)} ${esc(sym())}</span></div>
-      <div><span>Kilit bitişi</span><span>${fmtDay(unlock)}</span></div>` : `<div><span>Günlük kazanç</span><span class="num">${fmt(yearly / 365, 4, 2)} ${esc(sym())}</span></div>`}`;
+      <div><span>Günlük kazanç</span><span class="num up">${fmt(daily, 4, 2)} ${esc(sym())}</span></div>
+      ${plan.lockDays ? `<div><span>Vade sonunda kazanç (${plan.lockDays} gün)</span><span class="num">${fmtAmt(daily * plan.lockDays)} ${esc(sym())}</span></div>
+      <div><span>Kilit bitişi</span><span>${fmtDay(unlock)}</span></div>` : `<div><span>30 günde kazanç</span><span class="num">${fmtAmt(daily * 30)} ${esc(sym())}</span></div>`}`;
   }
 
   function renderStakes() {
@@ -569,7 +568,7 @@ async function viewStake(app, params) {
         const remaining = s.unlockAt - Date.now() / 1000;
         return `<div class="stake-card">
           <div class="stake-top"><div><div class="amt">${fmtAmt(s.amount)} ${esc(sym())}</div>
-            <span class="note">${esc(s.planName)} · %${fmt(s.aprPct, 2)} yıllık · ${fmtDay(s.startedAt)} başladı</span></div>
+            <span class="note">${esc(s.planName)} · günlük %${fmt(s.dailyPct, 2)} · ${fmtDay(s.startedAt)} başladı</span></div>
             ${s.locked ? `<span class="tag warn">Kilitli · ${Math.ceil(remaining / 86400)} gün</span>` : `<span class="tag ok">${s.lockDays ? "Vade doldu" : "Esnek"}</span>`}</div>
           <div class="stake-meta">
             <div><span>Biriken ödül</span><b class="live" data-live="${s.id}">${fmt(liveAccrued(s), 6, 6)}</b></div>
@@ -847,13 +846,13 @@ async function viewAdmin(app) {
       <tr><td>Stake emaneti</td><td class="r num">${fmtAmt(a.stakingCustody.USDT.available)}</td><td class="r num">${fmtAmt(a.stakingCustody.TOKEN.available)}</td></tr>
       </tbody></table></div>`;
 
-    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Ad</th><th>Yıllık %</th><th>Kilit (gün)</th><th>Erken çıkış %</th><th>En az</th><th>Durum</th><th></th></tr></thead><tbody>
+    $("#plans").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Ad</th><th>Günlük %</th><th>Kilit (gün)</th><th>Erken çıkış %</th><th>En az</th><th>Durum</th><th></th></tr></thead><tbody>
       ${plans.map((p) => `<tr data-plan-row="${p.id}"><td><input class="cell" name="name" value="${esc(p.name)}"></td>
-        <td><input class="cell" name="aprPct" value="${p.aprPct}" inputmode="decimal"></td><td><input class="cell" name="lockDays" value="${p.lockDays}" inputmode="numeric"></td>
+        <td><input class="cell" name="dailyPct" value="${p.dailyPct}" inputmode="decimal"></td><td><input class="cell" name="lockDays" value="${p.lockDays}" inputmode="numeric"></td>
         <td><input class="cell" name="earlyPenaltyPct" value="${p.earlyPenaltyPct}" inputmode="decimal"></td><td><input class="cell" name="minAmount" value="${esc(p.minAmount)}" inputmode="decimal"></td>
         <td>${p.active ? `<span class="tag ok">Açık</span>` : `<span class="tag">Kapalı</span>`}</td>
         <td class="r"><div class="actions"><button class="btn ghost sm" data-save="${p.id}">Kaydet</button><button class="btn ghost sm" data-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? "Kapat" : "Aç"}</button></div></td></tr>`).join("")}
-      <tr data-plan-row="new"><td><input class="cell" name="name" placeholder="Yeni plan"></td><td><input class="cell" name="aprPct" placeholder="12" inputmode="decimal"></td>
+      <tr data-plan-row="new"><td><input class="cell" name="name" placeholder="Yeni plan"></td><td><input class="cell" name="dailyPct" placeholder="1" inputmode="decimal"></td>
         <td><input class="cell" name="lockDays" placeholder="60" inputmode="numeric"></td><td><input class="cell" name="earlyPenaltyPct" placeholder="10" inputmode="decimal"></td>
         <td><input class="cell" name="minAmount" placeholder="100" inputmode="decimal"></td><td></td><td class="r"><button class="btn sm" data-save="new">Plan ekle</button></td></tr>
       </tbody></table></div>`;

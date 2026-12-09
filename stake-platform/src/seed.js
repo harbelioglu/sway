@@ -8,10 +8,10 @@ const auth = require("./auth");
 const staking = require("./staking");
 
 const DEFAULT_PLANS = [
-  { name: "Esnek", aprPct: 8, lockDays: 0, earlyPenaltyPct: 0, minAmount: "10" },
-  { name: "30 gün", aprPct: 18, lockDays: 30, earlyPenaltyPct: 10, minAmount: "100" },
-  { name: "90 gün", aprPct: 30, lockDays: 90, earlyPenaltyPct: 10, minAmount: "100" },
-  { name: "180 gün", aprPct: 45, lockDays: 180, earlyPenaltyPct: 15, minAmount: "500" },
+  { name: "Esnek", dailyPct: 0.5, lockDays: 0, earlyPenaltyPct: 0, minAmount: "10" },
+  { name: "30 gün", dailyPct: 1, lockDays: 30, earlyPenaltyPct: 10, minAmount: "100" },
+  { name: "90 gün", dailyPct: 1.5, lockDays: 90, earlyPenaltyPct: 10, minAmount: "100" },
+  { name: "180 gün", dailyPct: 2, lockDays: 180, earlyPenaltyPct: 15, minAmount: "500" },
 ];
 
 function seed(ctx, log = console.log) {

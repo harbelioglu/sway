@@ -81,7 +81,7 @@ CREATE INDEX IF NOT EXISTS trades_seller ON trades(seller_id, id);
 CREATE TABLE IF NOT EXISTS plans (
   id                INTEGER PRIMARY KEY,
   name              TEXT NOT NULL,
-  apr_bps           INTEGER NOT NULL CHECK (apr_bps BETWEEN 0 AND 100000),
+  apr_bps           INTEGER NOT NULL CHECK (apr_bps BETWEEN 0 AND 365000),  -- günlük oran × 365
   lock_days         INTEGER NOT NULL CHECK (lock_days BETWEEN 0 AND 1825),
   early_penalty_bps INTEGER NOT NULL DEFAULT 0 CHECK (early_penalty_bps BETWEEN 0 AND 5000),
   min_amount        INTEGER NOT NULL DEFAULT 0 CHECK (min_amount >= 0),

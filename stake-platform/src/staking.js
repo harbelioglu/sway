@@ -28,10 +28,14 @@ function poolBalance(ctx) {
   return getBalance(ctx, systemIds(ctx).rewards, "TOKEN").available;
 }
 
+// Oranlar günlük olarak tanımlanır; içeride yıllık baz puan (günlük × 365) saklanır.
+const dailyPct = (aprBps) => Number((aprBps / 36500).toFixed(4));
+
 function fmtPlan(p) {
   return {
     id: p.id,
     name: p.name,
+    dailyPct: dailyPct(p.apr_bps),
     aprPct: p.apr_bps / 100,
     lockDays: p.lock_days,
     earlyPenaltyPct: p.early_penalty_bps / 100,
@@ -47,13 +51,20 @@ function listPlans(ctx, includeInactive = false) {
   return ctx.db.prepare(sql).all().map(fmtPlan);
 }
 
-function parsePlan({ name, aprPct, lockDays, earlyPenaltyPct = 0, minAmount = "0" }) {
+function parsePlan({ name, dailyPct, aprPct, lockDays, earlyPenaltyPct = 0, minAmount = "0" }) {
   name = String(name ?? "").trim();
   if (name.length < 2 || name.length > 40) throw bad("Plan adı 2–40 karakter olmalı.");
-  const apr = Math.round(Number(aprPct) * 100);
+  let apr;
+  if (dailyPct !== undefined && dailyPct !== null && dailyPct !== "") {
+    const daily = Math.round(Number(dailyPct) * 100);
+    if (!Number.isInteger(daily) || daily < 0 || daily > 1000) throw bad("Günlük getiri %0 ile %10 arasında olmalı (en fazla 2 ondalık).");
+    apr = daily * 365;
+  } else {
+    apr = Math.round(Number(aprPct) * 100);
+    if (!Number.isInteger(apr) || apr < 0 || apr > 365000) throw bad("Getiri oranı geçersiz.");
+  }
   const lock = Number(lockDays);
   const pen = Math.round(Number(earlyPenaltyPct) * 100);
-  if (!Number.isInteger(apr) || apr < 0 || apr > 100000) throw bad("Yıllık getiri %0 ile %1000 arasında olmalı.");
   if (!Number.isInteger(lock) || lock < 0 || lock > 1825) throw bad("Kilit süresi 0–1825 gün olmalı.");
   if (!Number.isInteger(pen) || pen < 0 || pen > 5000) throw bad("Erken çıkış cezası %0 ile %50 arasında olmalı.");
   return { name, apr, lock, pen, min: toUnits(minAmount, "En az miktar") };
@@ -74,6 +85,7 @@ function updatePlan(ctx, planId, input) {
   const current = ctx.db.prepare("SELECT * FROM plans WHERE id = ?").get(planId);
   if (!current) throw notFound("Plan bulunamadı.");
   const merged = { ...fmtPlan(current), ...input };
+  if (input.aprPct !== undefined && input.dailyPct === undefined) delete merged.dailyPct;
   const p = parsePlan(merged);
   ctx.db
     .prepare("UPDATE plans SET name = ?, apr_bps = ?, lock_days = ?, early_penalty_bps = ?, min_amount = ?, active = ? WHERE id = ?")
@@ -171,6 +183,7 @@ function fmtStake(ctx, s, plans) {
     planId: s.plan_id,
     planName: plans.get(s.plan_id)?.name ?? "-",
     amount: fromUnits(s.amount),
+    dailyPct: dailyPct(s.apr_bps),
     aprPct: s.apr_bps / 100,
     lockDays: s.lock_days,
     earlyPenaltyPct: s.early_penalty_bps / 100,

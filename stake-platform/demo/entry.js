@@ -2,7 +2,7 @@ import initSqlJs from "sql.js/dist/sql-wasm.js";
 import wasm from "sql.js/dist/sql-wasm.wasm";
 const config = require("../src/config.js");
 const { openDb, tx } = require("../src/db.js");
-const { seed } = require("../src/seed.js");
+const { seed, DEFAULT_PLANS } = require("../src/seed.js");
 const { createApp } = require("../src/app.js");
 const auth = require("../src/auth.js");
 const wallet = require("../src/wallet.js");
@@ -103,6 +103,12 @@ const ready = (async () => {
   if (saved) try { globalThis.__SAVED = fromB64(saved); } catch {}
   ctx = { db: openDb(":memory:"), config, now: () => seedClock ?? Math.floor(Date.now() / 1000) };
   if (seed(ctx, () => {})) { seedMarket(); save(); }
+  // Önceki demo sürümünden kalan veride planları günlük oranlara güncelle (mevcut stake'ler kendi koşullarını korur).
+  if (!ctx.db.prepare("SELECT 1 FROM meta WHERE key = 'plans_daily'").get()) {
+    for (const p of DEFAULT_PLANS) ctx.db.prepare("UPDATE plans SET apr_bps = ? WHERE name = ?").run(Math.round(p.dailyPct * 100) * 365, p.name);
+    ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('plans_daily', '1')").run();
+    save();
+  }
   app = createApp(ctx);
 })();
 
