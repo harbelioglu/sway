@@ -13,8 +13,8 @@ function createApp(ctx) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", ctx.config.trustProxy);
-  const loginLimit = auth.rateLimiter({ limit: 10, windowSec: 15 * 60 });
-  const registerLimit = auth.rateLimiter({ limit: 20, windowSec: 60 * 60 });
+  const loginLimit = auth.rateLimiter({ db: ctx.db, name: "login", limit: 10, windowSec: 15 * 60 });
+  const registerLimit = auth.rateLimiter({ db: ctx.db, name: "register", limit: 20, windowSec: 60 * 60 });
 
   const csp = "default-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'";
 

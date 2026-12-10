@@ -97,23 +97,30 @@ function sessionCookie(ctx, token, maxAgeSec) {
     .join("; ");
 }
 
-/** Basit bellek içi deneme sınırlayıcı (tek sunucu için yeterli). */
-function rateLimiter({ limit, windowSec }) {
-  const hits = new Map();
+/**
+ * Deneme sınırlayıcı. Sayaçlar veritabanında tutulur; aynı veritabanını kullanan bütün sunucu
+ * süreçleri ortak sayar (birden fazla süreçle deneme hakkı katlanmaz).
+ */
+function rateLimiter({ db, name, limit, windowSec }) {
+  const hit = db.prepare(
+    `INSERT INTO rate_hits (key, count, reset_at) VALUES (?, 1, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       count    = CASE WHEN rate_hits.reset_at <= ? THEN 1 ELSE rate_hits.count + 1 END,
+       reset_at = CASE WHEN rate_hits.reset_at <= ? THEN excluded.reset_at ELSE rate_hits.reset_at END
+     RETURNING count, reset_at`,
+  );
+  const del = db.prepare("DELETE FROM rate_hits WHERE key = ?");
   return {
     check(key, now) {
-      const h = hits.get(key);
-      if (!h || h.resetAt <= now) {
-        hits.set(key, { count: 1, resetAt: now + windowSec });
-        return;
-      }
-      if (++h.count > limit) {
-        const wait = Math.ceil((h.resetAt - now) / 60);
+      const k = `${name}:${key}`;
+      const h = hit.get(k, now + windowSec, now, now);
+      if (h.count > limit) {
+        const wait = Math.ceil((h.reset_at - now) / 60);
         throw new AppError(429, `Çok fazla deneme yapıldı. ${wait} dakika sonra tekrar deneyin.`);
       }
     },
     reset(key) {
-      hits.delete(key);
+      del.run(`${name}:${key}`);
     },
   };
 }

@@ -9,7 +9,7 @@
 const crypto = require("crypto");
 const C = require("./chain/curve");
 const referrals = require("./referrals");
-const { bad, notFound } = require("./errors");
+const { AppError, bad, notFound } = require("./errors");
 
 const ASSETS = ["USDT", "MST"];
 const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -62,6 +62,12 @@ function init(ctx) {
   if (c.mode === "sim") {
     if (!ctx.config.demoMode) throw new Error("CHAIN_MODE=sim yalnızca DEMO_MODE=true ile kullanılabilir (gerçek para yoktur).");
     ctx.chain = require("./chain/sim").createSimChain(ctx);
+    // Yalnızca test: bakiye okumasına ağ gecikmesi ekler (yarış durumlarını denemek için)
+    const lag = Number(process.env.SIM_LATENCY_MS || 0);
+    if (lag > 0) {
+      const accounts = ctx.chain.accounts.bind(ctx.chain);
+      ctx.chain.accounts = async (o) => { const r = await accounts(o); await new Promise((ok) => setTimeout(ok, lag)); return r; };
+    }
     return ctx.chain;
   }
   if (c.mode !== "solana") throw new Error(`Geçersiz CHAIN_MODE: ${c.mode}`);
@@ -77,10 +83,41 @@ function init(ctx) {
 }
 
 // Aynı üyenin işlemleri sırayla yürür (ör. aynı anda alım ve çekim talebi aynı parayı iki kez kullanamaz).
+// İki katman: süreç içinde bellek sırası, süreçler arasında veritabanı kilidi (user_locks). Böylece aynı
+// veritabanıyla birden fazla sunucu süreci çalışsa da bir üyenin aynı anda tek para işlemi yürür.
+const LOCK_TTL_MS = 60_000; // kilit bu süre yenilenmezse düşer (süreç çökerse); çalışırken 15 sn'de bir yenilenir
+const LOCK_WAIT_MS = 45_000; // bu kadar beklenip kilit alınamazsa işlem reddedilir
+async function withUserLock(ctx, userId, fn) {
+  const token = crypto.randomBytes(12).toString("hex");
+  const take = ctx.db.prepare(
+    `INSERT INTO user_locks (user_id, token, expires_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET token = excluded.token, expires_at = excluded.expires_at
+     WHERE user_locks.expires_at < ?`,
+  );
+  const start = Date.now();
+  for (let wait = 15; ; wait = Math.min(wait * 2, 250)) {
+    const now = Date.now();
+    if (take.run(userId, token, now + LOCK_TTL_MS, now).changes === 1) break;
+    if (now - start > LOCK_WAIT_MS) throw new AppError(503, "Başka bir işleminiz sürüyor. Biraz sonra tekrar deneyin.");
+    await new Promise((r) => setTimeout(r, wait + Math.floor(Math.random() * wait)));
+  }
+  // Uzun süren zincir işlemlerinde kilidi canlı tut
+  const renew = setInterval(() => {
+    try { ctx.db.prepare("UPDATE user_locks SET expires_at = ? WHERE user_id = ? AND token = ?").run(Date.now() + LOCK_TTL_MS, userId, token); } catch { /* sonraki turda */ }
+  }, LOCK_TTL_MS / 4);
+  renew.unref?.();
+  try {
+    return await fn();
+  } finally {
+    clearInterval(renew);
+    ctx.db.prepare("DELETE FROM user_locks WHERE user_id = ? AND token = ?").run(userId, token);
+  }
+}
+
 const queues = new Map();
-function serial(userId, fn) {
+function serial(ctx, userId, fn) {
   const prev = queues.get(userId) ?? Promise.resolve();
-  const run = prev.catch(() => {}).then(fn);
+  const run = prev.catch(() => {}).then(() => withUserLock(ctx, userId, fn));
   const tail = run.catch(() => {});
   queues.set(userId, tail);
   tail.then(() => queues.get(userId) === tail && queues.delete(userId));
@@ -259,7 +296,7 @@ function slip(ctx, v) {
 
 function buy(ctx, userId, { usdt }) {
   const amount = units(usdt, "USDT tutarı");
-  return serial(userId, async () => {
+  return serial(ctx, userId, async () => {
     if ((await freeBalance(ctx, userId, "USDT")) < amount) throw bad("USDT bakiyeniz yetersiz.");
     const st = await ctx.chain.state();
     if (st.paused) throw bad("Alım şu an durduruldu.");
@@ -297,7 +334,7 @@ function buy(ctx, userId, { usdt }) {
 
 function sell(ctx, userId, { mst }) {
   const amount = units(mst, "MST miktarı");
-  return serial(userId, async () => {
+  return serial(ctx, userId, async () => {
     if ((await freeBalance(ctx, userId, "MST")) < amount) throw bad("MST bakiyeniz yetersiz.");
     const q = C.quoteSell(await ctx.chain.state(), amount);
     if (!q || q.out <= 0n) throw bad("Miktar çok küçük ya da kasa yetersiz.");
@@ -324,7 +361,7 @@ async function settlePositions(ctx, userId, ok) {
 
 function stake(ctx, userId, { planIndex = 0, amount }) {
   const a = units(amount, "Stake miktarı");
-  return serial(userId, async () => {
+  return serial(ctx, userId, async () => {
     const st = await ctx.chain.state();
     const plan = st.plans[Number(planIndex)];
     if (!plan || !plan.active) throw bad("Bu plan şu an açık değil.");
@@ -348,7 +385,7 @@ async function ownPosition(ctx, userId, address) {
 /** mode: "token" (cüzdana MST), "compound" (stake'e ekle), "usdt" (USDT olarak) */
 function claim(ctx, userId, address, mode = "token") {
   if (!["token", "compound", "usdt"].includes(mode)) throw bad("Geçersiz çekim şekli.");
-  return serial(userId, async () => {
+  return serial(ctx, userId, async () => {
     const p = await ownPosition(ctx, userId, String(address));
     const reward = C.pendingReward(p, ctx.chain.now());
     if (reward <= 0n) throw bad("Çekilecek ödül yok.");
@@ -369,7 +406,7 @@ function claim(ctx, userId, address, mode = "token") {
 }
 
 function unstake(ctx, userId, address) {
-  return serial(userId, async () => {
+  return serial(ctx, userId, async () => {
     const p = await ownPosition(ctx, userId, String(address));
     if (p.locked && ctx.now() < p.unlockTs) throw bad("Bu stake vade dolmadan bozdurulamaz.");
     const m = await measured(ctx, userId, () => ctx.chain.unstake(signerFor(ctx, userId), p.address));
@@ -383,7 +420,7 @@ function unstake(ctx, userId, address) {
 
 function faucet(ctx, userId) {
   if (!ctx.config.demoMode || ctx.chain.kind !== "sim") throw bad("Test USDT yalnızca demoda verilir.");
-  return serial(userId, async () => {
+  return serial(ctx, userId, async () => {
     const amount = 1000n * C.U;
     const signature = await ctx.chain.faucet(addressOf(ctx, userId), amount);
     log(ctx, userId, "faucet", { usdt: amount, signature });
@@ -405,12 +442,20 @@ function requestPayout(ctx, userId, { asset, amount, address }) {
   if (to === addressOf(ctx, userId)) throw bad("Kendi site adresinize çekim yapamazsınız; dış cüzdan adresinizi girin.");
   const min = C.toUnits(ctx.config.custody.minPayout[asset]);
   if (a < min) throw bad(`En az ${F(min)} ${asset === "MST" ? ctx.config.token.symbol : asset} çekebilirsiniz.`);
-  return serial(userId, async () => {
-    if ((await freeBalance(ctx, userId, asset)) < a) throw bad("Bakiyeniz yetersiz (bekleyen çekimler düşüldü).");
-    const { lastInsertRowid } = ctx.db
-      .prepare("INSERT INTO payouts (user_id, asset, amount, address, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
-      .run(userId, asset, Number(a), to, ctx.chain.now());
-    return { id: Number(lastInsertRowid) };
+  return serial(ctx, userId, async () => {
+    const acc = await accountRaw(ctx, userId);
+    const have = asset === "USDT" ? acc.usdt : acc.mst;
+    // Kontrol ve kayıt tek SQL komutunda: bekleyen çekimler + bu talep adresteki bakiyeyi aşarsa satır eklenmez.
+    // SQLite bu komutu bütün sunucu süreçleri arasında bölünmeden çalıştırır.
+    const r = ctx.db
+      .prepare(
+        `INSERT INTO payouts (user_id, asset, amount, address, status, created_at)
+         SELECT ?, ?, ?, ?, 'pending', ?
+         WHERE (SELECT COALESCE(SUM(amount), 0) FROM payouts WHERE user_id = ? AND asset = ? AND status IN ('pending', 'sending')) + ? <= ?`,
+      )
+      .run(userId, asset, Number(a), to, ctx.chain.now(), userId, asset, Number(a), Number(have));
+    if (!r.changes) throw bad("Bakiyeniz yetersiz (bekleyen çekimler düşüldü).");
+    return { id: Number(r.lastInsertRowid) };
   });
 }
 
@@ -432,7 +477,7 @@ async function reviewPayout(ctx, adminId, id, approve) {
   // Önce "sending" olarak işaretle: aynı talep iki kez gönderilemez
   const claimRow = ctx.db.prepare("UPDATE payouts SET status = 'sending', reviewed_by = ? WHERE id = ? AND status = 'pending'").run(adminId, id);
   if (!claimRow.changes) throw bad("Bu talep zaten işleniyor.");
-  return serial(row.user_id, async () => {
+  return serial(ctx, row.user_id, async () => {
     try {
       const a = await accountRaw(ctx, row.user_id);
       const have = row.asset === "USDT" ? a.usdt : a.mst;

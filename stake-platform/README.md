@@ -152,7 +152,7 @@ Programın kendi testleri `solana/` klasöründedir.
 
 ## Güvenlik
 
-- **Sunucuyu tek süreç olarak çalıştırın.** Aynı üyenin işlemleri (çekim talebi, alım, stake) bellekte sıraya alınır; aynı veritabanıyla birden fazla sunucu süreci çalıştırılırsa bu sıra korunmaz.
+- **Birden fazla sunucu süreci:** Aynı makinede, aynı veritabanı dosyasıyla birden fazla süreç çalıştırılabilir (ör. pm2 cluster). Bir üyenin para işlemleri veritabanındaki ortak kilitle sıraya girer (`user_locks`); çekim talebinin bakiye kontrolü ve kaydı tek SQL komutunda yapılır; giriş/kayıt deneme sınırları da veritabanında ortak sayılır (`rate_hits`). Bir süreç işlem ortasında çökerse kilit en geç 60 saniyede düşer. SQLite dosyası ağ üzerinden birden fazla makineyle paylaşılmamalıdır; birden fazla makine gerekirse veritabanını PostgreSQL gibi bir sunucuya taşımak gerekir.
 
 - `CUSTODY_MASTER_SEED` bütün üye adreslerinin anahtarıdır. Kaybolursa adreslerdeki paraya erişilemez,
   sızarsa çalınabilir. Sunucuya erişimi sıkı tutun, değeri şifreli bir yerde yedekleyin.

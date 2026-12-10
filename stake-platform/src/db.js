@@ -70,6 +70,21 @@ CREATE TABLE IF NOT EXISTS referrals (
 );
 CREATE INDEX IF NOT EXISTS referrals_referrer ON referrals(referrer_id, created_at);
 
+-- Üye başına işlem kilidi: aynı veritabanını kullanan bütün sunucu süreçleri için ortaktır.
+-- Süresi dolan kilit (ör. süreç çöktü) başka süreç tarafından devralınır.
+CREATE TABLE IF NOT EXISTS user_locks (
+  user_id    INTEGER PRIMARY KEY,
+  token      TEXT    NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+-- Giriş ve kayıt deneme sayaçları (bütün sunucu süreçleri için ortak)
+CREATE TABLE IF NOT EXISTS rate_hits (
+  key      TEXT    PRIMARY KEY,
+  count    INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
