@@ -94,14 +94,20 @@ let lastSave = 0;
 function saveSoon() { if (realNow() - lastSave > 20000) { lastSave = realNow(); save(); } }
 async function simStep() {
   if (!ctx.token) return; // token henüz kurulmadı
-  const bots = botIds();
-  if (!bots.length) return;
+  let bots = botIds();
+  // "Kendi tokenini kur" ile kurulan tokende simüle alıcılar ilk adımda açılır; tahta hep hareketli kalır.
+  if (!bots.length) {
+    for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user" });
+    bots = botIds();
+  }
   const id = bots[Math.floor(Math.random() * bots.length)];
   const acc = await custody.account(ctx, id);
   if (+acc.balances.USDT.available < 200) await custody.faucet(ctx, id);
+  const held = +acc.balances.MST.available;
   try {
-    if (Math.random() < 0.55 && +acc.balances.USDT.available > 30) await custody.buy(ctx, id, { usdt: (15 + Math.random() ** 2 * 220).toFixed(2) });
-    else if (+acc.balances.MST.available > 200) await custody.sell(ctx, id, { mst: String(Math.round(150 + Math.random() * 1800)) });
+    // Alım USDT ile, satım elde tutulanın bir kısmı: her fiyat düzeyindeki tokende ölçek doğru kalır.
+    if ((Math.random() < 0.55 || held <= 0) && +acc.balances.USDT.available > 30) await custody.buy(ctx, id, { usdt: (15 + Math.random() ** 2 * 220).toFixed(2) });
+    else if (held > 0) await custody.sell(ctx, id, { mst: (held * (0.1 + Math.random() * 0.4)).toFixed(6) });
   } catch {}
   saveSoon();
 }
