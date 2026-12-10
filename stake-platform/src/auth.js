@@ -102,25 +102,25 @@ function sessionCookie(ctx, token, maxAgeSec) {
  * süreçleri ortak sayar (birden fazla süreçle deneme hakkı katlanmaz).
  */
 function rateLimiter({ db, name, limit, windowSec }) {
-  const hit = db.prepare(
+  // Sorgular her çağrıda db.prepare ile alınır (önbellekli): demo veritabanını kaydederken
+  // hazırlanmış sorguları kapatır, saklanan bir sorgu nesnesi o zaman "Statement closed" verir.
+  const HIT_SQL =
     `INSERT INTO rate_hits (key, count, reset_at) VALUES (?, 1, ?)
      ON CONFLICT(key) DO UPDATE SET
        count    = CASE WHEN rate_hits.reset_at <= ? THEN 1 ELSE rate_hits.count + 1 END,
        reset_at = CASE WHEN rate_hits.reset_at <= ? THEN excluded.reset_at ELSE rate_hits.reset_at END
-     RETURNING count, reset_at`,
-  );
-  const del = db.prepare("DELETE FROM rate_hits WHERE key = ?");
+     RETURNING count, reset_at`;
   return {
     check(key, now) {
       const k = `${name}:${key}`;
-      const h = hit.get(k, now + windowSec, now, now);
+      const h = db.prepare(HIT_SQL).get(k, now + windowSec, now, now);
       if (h.count > limit) {
         const wait = Math.ceil((h.reset_at - now) / 60);
         throw new AppError(429, `Çok fazla deneme yapıldı. ${wait} dakika sonra tekrar deneyin.`);
       }
     },
     reset(key) {
-      del.run(`${name}:${key}`);
+      db.prepare("DELETE FROM rate_hits WHERE key = ?").run(`${name}:${key}`);
     },
   };
 }

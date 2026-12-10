@@ -9,9 +9,12 @@ class DatabaseSync {
   exec(sql) { this.raw.exec(sql); }
   prepare(sql) {
     const db = this.raw;
-    let st = this.cache.get(sql);
-    if (!st) { st = db.prepare(sql); this.cache.set(sql, st); }
+    // Sorgu her çağrıda önbellekten alınır: kayıt (export) tüm sorguları kapatır ve önbelleği boşaltır,
+    // saklanan bir sorgu nesnesi o zaman yeniden hazırlanır ("Statement closed" olmaz).
+    const stmt = () => { let s = this.cache.get(sql); if (!s) { s = db.prepare(sql); this.cache.set(sql, s); } return s; };
+    stmt();
     const rows = (params, one) => {
+      const st = stmt();
       st.bind(norm(params));
       const out = [];
       try { while (st.step()) { out.push(st.getAsObject()); if (one) break; } } finally { st.reset(); }
@@ -21,6 +24,7 @@ class DatabaseSync {
       get: (...p) => rows(p, true)[0],
       all: (...p) => rows(p, false),
       run: (...p) => {
+        const st = stmt();
         st.bind(norm(p));
         try { st.step(); } finally { st.reset(); }
         const changes = db.getRowsModified();
