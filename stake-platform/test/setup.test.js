@@ -64,15 +64,29 @@ test("kurulum: boş site, önizleme, kurulum, sonra alım ve geliştirici payı 
     const rise = after.price / m.price - 1;
     assert.ok(rise > 0.0008 && rise < 0.0012, String(rise));
 
-    // geliştirici payı: kilit açılmadan basılamaz, açılınca pay + ödül bir kez basılır
+    // geliştirici payı: kilit sürerken ödül çekilir ve sitede satılabilir; pay kilit açılınca basılır
     assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400);
-    assert.equal((await user.post("/api/admin/dev/release", {})).status, 403);
-    app.clock.t += 90 * 86400;
+    assert.equal((await user.post("/api/admin/dev/claim", {})).status, 403);
+    const bal = async () => Number((await admin.get("/api/me/account")).data.balances.MST.available);
     const supply0 = Number((await anon.get("/api/market")).data.supply);
+    const b0 = await bal();
+    app.clock.t += 10 * 86400;
+    const cl = await admin.post("/api/admin/dev/claim", {});
+    assert.equal(cl.status, 200, JSON.stringify(cl.data));
+    assert.ok(Math.abs((await bal()) - b0 - 50000) < 0.001, "10 gün × %1 × 500.000");
+    assert.equal((await admin.post("/api/admin/dev/claim", {})).status, 400); // aynı anda tekrar yok
+    const sold = await admin.post("/api/trade/sell", { mst: "20000" });
+    assert.equal(sold.status, 200, JSON.stringify(sold.data));
+    assert.equal(Number((await anon.get("/api/market")).data.dev.rewardClaimed), 50000);
+    app.clock.t += 80 * 86400;
+    const s1 = Number((await anon.get("/api/market")).data.supply);
     const rel = await admin.post("/api/admin/dev/release", {});
     assert.equal(rel.status, 200, JSON.stringify(rel.data));
     const m2 = (await anon.get("/api/market")).data;
-    assert.ok(Math.abs(Number(m2.supply) - supply0 - 950000) < 0.001, `${m2.supply} ${supply0}`);
+    // pay (500.000) + kalan ödül (450.000 − 50.000)
+    assert.ok(Math.abs(Number(m2.supply) - s1 - 900000) < 0.001, `${m2.supply} ${s1}`);
+    assert.ok(Number(m2.supply) - supply0 > 0);
+    assert.equal((await admin.post("/api/admin/dev/claim", {})).status, 400);
     assert.equal(m2.dev.released, true);
     assert.ok(m2.price < after.price);
     assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400);

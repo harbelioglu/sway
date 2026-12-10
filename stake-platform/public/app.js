@@ -1108,6 +1108,9 @@ function devStakeCard(m, { manage = false } = {}) {
   const nowS = () => m.now + (Date.now() - at) / 1000;
   const lock = d.unlockTs - d.startTs;
   const earned = () => +d.amount * (d.dailyPct / 100) * Math.min(Math.max(0, nowS() - d.startTs), lock) / 86400;
+  const claimed = +(d.rewardClaimed ?? 0);
+  const claimable = () => Math.max(0, earned() - claimed);
+  const remaining = +d.amount + Math.max(0, +d.reward - claimed);
   const daysLeft = () => Math.max(0, Math.ceil((d.unlockTs - nowS()) / 86400));
   const unlocked = () => nowS() >= d.unlockTs;
   const T = esc(sym());
@@ -1117,49 +1120,63 @@ function devStakeCard(m, { manage = false } = {}) {
     <div class="panel-b">
       <div class="dev-figs">
         <div><span>${L("Kilitli stake", "Locked stake")}</span><b class="num">${fmtAmt(d.amount)} <small>${T}</small></b></div>
-        <div><span>${L("Biriken ödül", "Accrued reward")} (${L("günlük", "daily")} ${pct(d.dailyPct, 0)})</span><b class="num up" id="devEarned">${fmt(earned(), 4, 4)} <small>${T}</small></b></div>
-        <div><span>${L("Kilit açılınca basılacak", "Minted at unlock")}</span><b class="num">${fmtAmt(d.total)} <small>${T}</small></b></div>
+        <div><span>${L("Çekilebilir ödül", "Claimable reward")} (${L("günlük", "daily")} ${pct(d.dailyPct, 0)})</span><b class="num up" id="devEarned">${fmt(d.released ? 0 : claimable(), 4, 4)} <small>${T}</small></b></div>
+        <div><span>${d.released ? L("Toplam basılan", "Total minted") : L("Kilit açılınca basılacak", "Minted at unlock")}</span><b class="num">${fmtAmt(d.released ? d.total : remaining)} <small>${T}</small></b></div>
       </div>
       <div class="dev-bar" aria-hidden="true"><i id="devBar" style="width:${Math.min(100, ((nowS() - d.startTs) / lock) * 100).toFixed(2)}%"></i></div>
       <div class="rows">
         <div><span>${L("Başlangıç", "Started")}</span><span>${fmtDay(d.startTs)}</span></div>
         <div><span>${L("Kilit açılışı", "Unlocks")}</span><span>${fmtDay(d.unlockTs)}</span></div>
+        <div><span>${L("Çekilen ödül", "Reward claimed")}</span><span class="num">${fmtAmt(claimed)} ${T}</span></div>
         <div><span>${L("Cüzdan", "Wallet")}</span>${addrLink(d.wallet)}</div>
       </div>
-      ${manage && !d.released ? `<button class="btn block" id="devRelease"${unlocked() ? "" : " disabled"}>${unlocked() ? L(`${fmtAmt(d.total)} ${T} bas`, `Mint ${fmtAmt(d.total)} ${T}`) : L(`${daysLeft()} gün sonra basılabilir`, `Can be minted in ${daysLeft()} days`)}</button>` : ""}
+      ${manage && !d.released ? `<div class="dev-act">
+        <button class="btn buy" id="devClaim">${L("Ödülü çek", "Claim reward")}</button>
+        <button class="btn${unlocked() ? "" : " ghost"}" id="devRelease"${unlocked() ? "" : " disabled"}>${unlocked() ? L(`Payı bas (${fmtAmt(remaining)} ${T})`, `Mint allocation (${fmtAmt(remaining)} ${T})`) : L(`Pay ${daysLeft()} gün sonra basılır`, `Allocation mints in ${daysLeft()} days`)}</button></div>` : ""}
       <p class="note">${d.released
         ? L("Pay ve ödülü geliştirici cüzdanına basıldı.", "The allocation and its reward were minted to the developer wallet.")
-        : L(`Bu stake bozdurulamaz ve satılamaz. Kilit açılınca pay ve ${lock / 86400} günlük ödülü birlikte geliştirici cüzdanına basılır; o güne kadar arz ve fiyat etkilenmez.`, `This stake can't be withdrawn or sold. At unlock the allocation and its ${lock / 86400}-day reward are minted together to the developer wallet; until then supply and price are untouched.`)}</p>
+        : L(`Pay ${lock / 86400} gün kilitli kalır, bozdurulamaz ve satılamaz. Ödülü diğer stake'ler gibi her an çekebilirsiniz; çekilen ödül geliştirici cüzdanına basılır ve satılabilir. Kilit açılınca pay ve kalan ödül birlikte basılır.`, `The allocation stays locked for ${lock / 86400} days and can't be withdrawn or sold. Like any stake, you can claim the reward at any time; it's minted to the developer wallet and can be sold. At unlock the allocation and any remaining reward are minted together.`)}</p>
     </div></div>`;
   const tick = () => {
     const e = $("#devEarned");
     if (!e) return;
-    e.innerHTML = `${fmt(earned(), 4, 4)} <small>${T}</small>`;
+    e.innerHTML = `${fmt(d.released ? 0 : claimable(), 4, 4)} <small>${T}</small>`;
     const bar = $("#devBar");
     if (bar) bar.style.width = `${Math.min(100, ((nowS() - d.startTs) / lock) * 100).toFixed(2)}%`;
   };
+  // Geliştirici cüzdanı sitedeki adresse sunucu imzalar; dış cüzdansa işlem orada imzalanır.
+  async function act(kind) {
+    const path = `/api/admin/dev/${kind}`;
+    const r = await api("POST", path, {});
+    if (!r.needWallet) return;
+    await loadScript("/chain.js");
+    const w = window.MstChain.findWallet();
+    if (!w) throw new Error(L("Geliştirici cüzdanı bu sitede değil. Phantom ya da Solflare ile bağlanın.", "The developer wallet isn't on this site. Connect with Phantom or Solflare."));
+    await w.connect();
+    const { tx } = await api("POST", path, { wallet: w.publicKey.toString() });
+    const signed = await w.signTransaction(window.MstChain.txFromBase64(tx));
+    await api("POST", path, { signed: window.MstChain.txToBase64(signed, true) });
+  }
   const bind = (onDone) => {
+    const c = $("#devClaim");
+    if (c) c.onclick = () => busy(c, async () => {
+      const amt = claimable();
+      if (amt <= 0) throw new Error(L("Çekilecek ödül yok.", "No reward to claim."));
+      await act("claim");
+      toast(L(`${fmtAmt(amt)} ${T} ödül çekildi.`, `Claimed ${fmtAmt(amt)} ${T}.`));
+      refreshBalances().catch(() => {});
+      onDone?.();
+    });
     const b = $("#devRelease");
-    if (!b) return;
-    b.onclick = () => busy(b, async () => {
+    if (b) b.onclick = () => busy(b, async () => {
       const ok = await confirmDialog({
         title: L("Geliştirici payını bas", "Mint the developer allocation"),
-        body: `<div class="rows"><div><span>${L("Basılacak", "To mint")}</span><b class="num">${fmtAmt(d.total)} ${T}</b></div><div><span>${L("Cüzdan", "Wallet")}</span><code class="wrap">${esc(d.wallet)}</code></div></div>
+        body: `<div class="rows"><div><span>${L("Basılacak", "To mint")}</span><b class="num">${fmtAmt(remaining)} ${T}</b></div><div><span>${L("Cüzdan", "Wallet")}</span><code class="wrap">${esc(d.wallet)}</code></div></div>
           <p class="note">${L("Arz bu kadar artar ve fiyat düşer. Bu işlem bir kez yapılır.", "Supply grows by this much and the price falls. This happens once.")}</p>`,
         confirm: L("Bas", "Mint"),
       });
       if (!ok) return;
-      if (S.config.chain.kind === "sim") {
-        await api("POST", "/api/admin/dev/release", {});
-      } else {
-        await loadScript("/chain.js");
-        const w = window.MstChain.findWallet();
-        if (!w) throw new Error(L("Solana cüzdanı bulunamadı. Phantom ya da Solflare eklentisini kurun.", "No Solana wallet found. Install the Phantom or Solflare extension."));
-        await w.connect();
-        const { tx } = await api("POST", "/api/admin/dev/release", { wallet: w.publicKey.toString() });
-        const signed = await w.signTransaction(window.MstChain.txFromBase64(tx));
-        await api("POST", "/api/admin/dev/release", { signed: window.MstChain.txToBase64(signed, true) });
-      }
+      await act("release");
       toast(L("Geliştirici payı basıldı.", "Developer allocation minted."));
       refreshBalances().catch(() => {});
       onDone?.();
@@ -1246,9 +1263,9 @@ async function viewSetup(app) {
         <section class="panel setup-step"><h2>${L("Geliştirici payı", "Developer allocation")}</h2>
           <div class="grid2">
             <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input name="devAmount" inputmode="decimal" value="0"><span class="unit" data-sym>TOKEN</span></div></label>
-            ${sim ? "" : `<label class="field"><span>${L("Cüzdan", "Wallet")}</span><div class="input"><input name="devWallet" placeholder="${L("Boşsa bağlanan cüzdan", "Connected wallet if empty")}"></div></label>`}
+            ${sim ? "" : `<label class="field"><span>${L("Cüzdan (isteğe bağlı)", "Wallet (optional)")}</span><div class="input"><input name="devWallet" placeholder="${L("Boşsa sitedeki adresiniz", "Your site address if empty")}"></div></label>`}
           </div>
-          <p class="note">${L("90 günlük planda kilitli stake olarak başlar ve günlük %1 kazanır. Kilit açılınca pay ve ödülü birlikte basılır; o güne kadar arz ve fiyat etkilenmez. Pay herkese açık olarak Piyasa sayfasında görünür.", "Starts as a stake locked in the 90-day plan, earning 1% a day. When the lock ends the allocation and its reward are minted together; until then supply and price are untouched. It's shown publicly on the Market page.")}</p>
+          <p class="note">${L("90 günlük planda kilitli stake olarak başlar ve günlük %1 kazanır. Ödülü diğer stake'ler gibi her an çekebilirsiniz; pay kilit açılınca basılır. Cüzdanı boş bırakırsanız pay ve ödüller sitedeki yönetici adresinize gelir: sitede satabilir, stake edebilir ya da kendi cüzdanınıza çekebilirsiniz. Pay herkese açık olarak Piyasa sayfasında görünür.", "Starts as a stake locked in the 90-day plan, earning 1% a day. Like any stake you can claim the reward at any time; the allocation mints at unlock. Leave the wallet empty and the allocation and rewards go to your admin address on this site: sell, stake or withdraw them to your own wallet. It's shown publicly on the Market page.")}</p>
         </section>
       </form>
       <aside class="panel setup-sum"><div class="panel-b">

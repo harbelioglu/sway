@@ -23,7 +23,8 @@ function founderInfo(f) {
   const amount = BigInt(f.amount.toString());
   const startTs = f.startTs.toNumber(), unlockTs = f.unlockTs.toNumber();
   const reward = (amount * BigInt(f.dailyBps) * BigInt(Math.max(0, unlockTs - startTs))) / (BPS * DAY);
-  return { beneficiary: f.beneficiary.toBase58(), amount, dailyBps: f.dailyBps, startTs, unlockTs, released: f.released, reward, total: amount + reward };
+  const rewardClaimed = BigInt((f.rewardClaimed ?? 0).toString());
+  return { beneficiary: f.beneficiary.toBase58(), amount, dailyBps: f.dailyBps, startTs, unlockTs, released: f.released, reward, total: amount + reward, rewardClaimed };
 }
 
 const big = (bn) => BigInt(bn.toString());
@@ -364,12 +365,17 @@ export function createClient({ rpcUrl, programId, market }) {
     },
     /** Herhangi bir token hesabının bakiyesi (hesap yoksa 0) */
     tokenBalance: (addr) => balanceOf(new PublicKey(addr)),
-    /** Geliştirici payını basma işlemi; geliştirici cüzdanı imzalar ve ücreti öder. */
-    async buildRelease(beneficiary) {
+    /** Geliştirici payı işlemi (kind: "release" | "claim"); geliştirici cüzdanı imzalar ve ücreti öder. */
+    async buildFounder(kind, beneficiary) {
       const owner = new PublicKey(beneficiary);
-      const ix = await program.methods.releaseFounder().accountsPartial({ config: configPda, beneficiary: owner, founder: founderPda }).instruction();
+      const m = kind === "claim" ? program.methods.claimFounderReward() : program.methods.releaseFounder();
+      const ix = await m.accountsPartial({ config: configPda, beneficiary: owner, founder: founderPda }).instruction();
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       return new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(ix);
+    },
+    async claimFounder(wallet) {
+      const ix = await program.methods.claimFounderReward().accountsPartial({ config: configPda, beneficiary: pk(wallet), founder: founderPda }).instruction();
+      return send(wallet, [ix]);
     },
     async releaseFounder(wallet) {
       const ix = await program.methods.releaseFounder().accountsPartial({ config: configPda, beneficiary: pk(wallet), founder: founderPda }).instruction();

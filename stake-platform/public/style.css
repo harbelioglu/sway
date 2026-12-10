@@ -695,3 +695,5 @@ html, body { overflow-x: clip; }
 .adm-dev { padding: 16px 16px 0; }
 .adm-dev .dev-stake { box-shadow: none; }
 @media (max-width: 640px) { .dev-figs { grid-template-columns: minmax(0, 1fr); } }
+.dev-act { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 520px) { .dev-act { grid-template-columns: minmax(0, 1fr); } }

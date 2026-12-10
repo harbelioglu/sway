@@ -128,12 +128,15 @@ const summary = (pl) => ({
 const pending = new Map(); // market -> { plan, adminWallet, at }
 
 /** Adım 1: önizleme ve (gerçek zincirde) imzalanacak işlemler */
-async function prepare(ctx, input) {
+async function prepare(ctx, input, userId) {
   if (!needsSetup(ctx)) bad("Token zaten kurulu");
   const sim = ctx.chain.kind === "sim";
   const adminWallet = sim ? null : String(input.wallet ?? "").trim();
   if (!sim && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(adminWallet)) bad("Önce yönetici cüzdanını bağlayın");
-  const pl = plan(ctx, input, adminWallet);
+  // Geliştirici payı varsayılan olarak yöneticinin sitedeki adresine gider: ödülü çekip sitede
+  // satabilir, stake edebilir ya da kendi cüzdanına çekebilir.
+  const siteAddr = userId ? require("./custody").addressOf(ctx, userId) : null;
+  const pl = plan(ctx, { ...input, devWallet: input.devWallet || siteAddr || undefined }, adminWallet);
   const out = { summary: summary(pl), sim };
   if (sim) return out;
 
@@ -227,20 +230,27 @@ function logo(ctx) {
  * Demo: doğrudan basılır. Solana: önce imzalanacak işlem döner ({ tx }), geliştirici cüzdanı
  * imzalayınca { signed } ile gönderilir. Tokenler geliştirici cüzdanına basılır.
  */
-async function releaseDev(ctx, input = {}) {
+async function releaseDev(ctx, input = {}, userId, kind = "release") {
   if (!ctx.token) bad("Token henüz kurulmadı");
   const st = await ctx.chain.state();
   const f = st.founder;
   if (!f) bad("Geliştirici payı yok");
   if (f.released) bad("Geliştirici payı zaten basıldı");
-  if (ctx.chain.now() < f.unlockTs) bad("Geliştirici payının kilidi henüz açılmadı");
-  if (ctx.chain.kind === "sim") return { signature: await ctx.chain.releaseFounder(f.beneficiary) };
+  if (kind === "release" && ctx.chain.now() < f.unlockTs) bad("Geliştirici payının kilidi henüz açılmadı");
+  // Geliştirici cüzdanı yöneticinin sitedeki adresiyse sunucu imzalar; tokenler site bakiyesine gelir.
+  const custody = require("./custody");
+  if (userId && custody.addressOf(ctx, userId) === f.beneficiary) {
+    const signature = await custody.serial(ctx, userId, () => custody.onChain(() => ctx.chain.founderAction(kind, custody.signerFor(ctx, userId))));
+    return { signature, site: true };
+  }
+  if (ctx.chain.kind === "sim") bad("Geliştirici cüzdanı bu sitede değil");
+  if (!input.signed && !input.wallet) return { needWallet: true, wallet: f.beneficiary };
   if (!input.signed) {
     const w = String(input.wallet ?? "").trim();
     if (w !== f.beneficiary) bad(`Geliştirici cüzdanını bağlayın (${f.beneficiary})`);
-    return { tx: await ctx.chain.buildRelease(f.beneficiary) };
+    return { tx: await ctx.chain.buildFounder(kind, f.beneficiary) };
   }
-  return { signature: await ctx.chain.sendRelease(String(input.signed)) };
+  return { signature: await custody.onChain(() => ctx.chain.sendRelease(String(input.signed))) };
 }
 
 module.exports = { load, adopt, needsSetup, publicInfo, prepare, complete, releaseDev, metadataJson, logo, plan, LOGO_TYPES };

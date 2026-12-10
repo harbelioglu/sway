@@ -142,6 +142,7 @@ pub mod mst_protocol {
         f.start_ts = now;
         f.unlock_ts = now + lock_days as i64 * DAY;
         f.released = false;
+        f.reward_claimed = 0;
         f.bump = ctx.bumps.founder;
         founder_total(f)?; // toplam u64'e sığmalı
         Ok(())
@@ -153,8 +154,9 @@ pub mod mst_protocol {
         let f = &ctx.accounts.founder;
         require!(!f.released, MstError::FounderReleased);
         require!(now >= f.unlock_ts, MstError::FounderLocked);
-        let reward = founder_reward(f);
-        let total = founder_total(f)?;
+        // pay + henüz çekilmemiş ödül
+        let reward = founder_reward(f).saturating_sub(f.reward_claimed);
+        let total = f.amount.checked_add(reward).ok_or(error!(MstError::MathOverflow))?;
         mint_tokens(
             &ctx.accounts.token_program,
             &ctx.accounts.mint,
@@ -162,8 +164,31 @@ pub mod mst_protocol {
             &ctx.accounts.config,
             total,
         )?;
-        ctx.accounts.founder.released = true;
+        let f = &mut ctx.accounts.founder;
+        f.released = true;
+        f.reward_claimed = f.reward_claimed.saturating_add(reward);
         emit!(FounderReleaseEvent { beneficiary: ctx.accounts.beneficiary.key(), amount: total - reward, reward });
+        Ok(())
+    }
+
+    /// Kurucu payının kilit sürerken biriken ödülünü basar; pay kilitli kalır.
+    /// Diğer stake'ler gibi ödül saniye saniye birikir ve kilit bitince durur.
+    pub fn claim_founder_reward(ctx: Context<ReleaseFounder>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let f = &ctx.accounts.founder;
+        require!(!f.released, MstError::FounderReleased);
+        let reward = founder_accrued(f, now).saturating_sub(f.reward_claimed);
+        require!(reward > 0, MstError::NothingToClaim);
+        mint_tokens(
+            &ctx.accounts.token_program,
+            &ctx.accounts.mint,
+            &ctx.accounts.beneficiary_token.to_account_info(),
+            &ctx.accounts.config,
+            reward,
+        )?;
+        let f = &mut ctx.accounts.founder;
+        f.reward_claimed = f.reward_claimed.saturating_add(reward);
+        emit!(FounderReleaseEvent { beneficiary: ctx.accounts.beneficiary.key(), amount: 0, reward });
         Ok(())
     }
 
@@ -560,6 +585,8 @@ pub struct FounderStake {
     pub unlock_ts: i64,
     pub released: bool,
     pub bump: u8,
+    /// Kilit sürerken çekilmiş ödül (pay kilitli kalır, ödül diğer stake'ler gibi çekilebilir)
+    pub reward_claimed: u64,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
@@ -1106,6 +1133,12 @@ pub fn founder_reward(f: &FounderStake) -> u64 {
     (f.amount as u128 * f.daily_bps as u128 * dt / (BPS * DAY as u128)) as u64
 }
 
+/// `now` anına kadar biriken toplam kurucu ödülü (kilit bitince durur)
+pub fn founder_accrued(f: &FounderStake, now: i64) -> u64 {
+    let dt = (now.min(f.unlock_ts) - f.start_ts).max(0) as u128;
+    (f.amount as u128 * f.daily_bps as u128 * dt / (BPS * DAY as u128)) as u64
+}
+
 /// Kilit açılınca basılacak toplam: pay + ödül
 pub fn founder_total(f: &FounderStake) -> Result<u64> {
     f.amount.checked_add(founder_reward(f)).ok_or(error!(MstError::MathOverflow))
@@ -1315,8 +1348,12 @@ mod tests {
             unlock_ts: 365 * DAY,
             released: false,
             bump: 0,
+            reward_claimed: 0,
         };
         assert_eq!(founder_reward(&f), 3_650_000 * 1_000_000);
+        assert_eq!(founder_accrued(&f, 10 * DAY), 100_000 * 1_000_000);
+        assert_eq!(founder_accrued(&f, 1000 * DAY), founder_reward(&f));
+        assert_eq!(founder_accrued(&f, -5), 0);
         assert_eq!(founder_total(&f).unwrap(), 4_650_000 * 1_000_000);
     }
 

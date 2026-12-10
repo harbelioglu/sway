@@ -235,7 +235,7 @@ async function market(ctx) {
     plans: st.plans.map(fmtPlan),
     // Geliştirici payı: kilitli, kilit açılınca pay + kilit boyunca biriken ödül basılır (herkese açık)
     dev: st.founder
-      ? { wallet: st.founder.beneficiary, amount: F(st.founder.amount), reward: F(st.founder.reward), total: F(st.founder.total), dailyPct: st.founder.dailyBps / 100, startTs: st.founder.startTs, unlockTs: st.founder.unlockTs, released: !!st.founder.released }
+      ? { wallet: st.founder.beneficiary, amount: F(st.founder.amount), reward: F(st.founder.reward), total: F(st.founder.total), dailyPct: st.founder.dailyBps / 100, startTs: st.founder.startTs, unlockTs: st.founder.unlockTs, released: !!st.founder.released, rewardClaimed: F(st.founder.rewardClaimed ?? 0n) }
       : null,
     history: hist,
     trades,
@@ -507,6 +507,6 @@ async function reviewPayout(ctx, adminId, id, approve) {
 }
 
 module.exports = {
-  init, signerFor, addressOf, market, account, history, buy, sell, stake, claim, unstake, faucet,
+  init, signerFor, addressOf, serial, onChain, market, account, history, buy, sell, stake, claim, unstake, faucet,
   requestPayout, cancelPayout, reviewPayout, fmtPayout, fmtPosition, fmtPlan, accountRaw, base58,
 };

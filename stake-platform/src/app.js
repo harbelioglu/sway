@@ -138,8 +138,9 @@ function createApp(ctx) {
   // --- Yönetim ---
   app.use("/api/admin", requireAdmin);
   // Token kurulumu (yalnızca token henüz yokken): önizleme/işlem hazırlama ve gönderme
-  app.post("/api/admin/dev/release", h((req) => token.releaseDev(ctx, req.body ?? {})));
-  app.post("/api/admin/setup/prepare", h((req) => token.prepare(ctx, req.body ?? {})));
+  app.post("/api/admin/dev/release", h((req) => token.releaseDev(ctx, req.body ?? {}, req.user.id, "release")));
+  app.post("/api/admin/dev/claim", h((req) => token.releaseDev(ctx, req.body ?? {}, req.user.id, "claim")));
+  app.post("/api/admin/setup/prepare", h((req) => token.prepare(ctx, req.body ?? {}, req.user.id)));
   app.post("/api/admin/setup/complete", h((req) => token.complete(ctx, req.body ?? {}, req.user.id)));
   app.get("/api/admin/overview", h(() => admin.overview(ctx)));
   app.get("/api/admin/payouts", h(() => admin.payouts(ctx)));

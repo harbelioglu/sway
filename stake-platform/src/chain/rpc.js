@@ -86,8 +86,15 @@ function createRpcChain({ rpcUrl, programId, market, feePayer, referralAuthority
       const r = await c.buildLaunch(params);
       return { ...r, txs: r.txs.map((t) => M.txToBase64(t)) };
     },
-    async buildRelease(beneficiary) {
-      return M.txToBase64(await client.buildRelease(beneficiary));
+    /** Dış cüzdan için imzalanacak geliştirici payı işlemi (kind: "release" | "claim") */
+    async buildFounder(kind, beneficiary) {
+      return M.txToBase64(await client.buildFounder(kind, beneficiary));
+    },
+    /** Geliştirici cüzdanı sitedeki bir adresse sunucu imzalar */
+    async founderAction(kind, signer) {
+      const sig = await withTopUp(signer, (w) => (kind === "claim" ? client.claimFounder(w) : client.releaseFounder(w)));
+      stateCache = null;
+      return sig;
     },
     async sendRelease(signed) {
       const tx = M.txFromBase64(signed);

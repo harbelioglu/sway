@@ -446,17 +446,30 @@ describe("MST protokolü", () => {
   const release = (who: Keypair) =>
     program.methods.releaseFounder().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
 
-  it("kurucu payı: kilit bitmeden basılmaz; kilit bitince pay + 365 günlük ödül bir kez basılır", async () => {
+  const claimFounder = (who: Keypair) =>
+    program.methods.claimFounderReward().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
+
+  it("kurucu payı: kilit sürerken ödül çekilir, pay kilitli kalır; kilit bitince pay + kalan ödül bir kez basılır", async () => {
     await expectError(release(other), "FounderLocked");
     await expectError(release(user), "Unauthorized");
+    await expectError(claimFounder(user), "Unauthorized");
     const f = await program.account.founderStake.fetch(pda("founder"));
+    const start = await tokenBalance(mstAta(other.publicKey));
+    const supply0 = await supply();
+    // kilit sürerken: o ana kadar biriken ödül basılır (1.000.000 × %1 × geçen gün)
+    await claimFounder(other);
+    const days = ((await now()) - Number(f.startTs)) / DAY;
+    const got = (await tokenBalance(mstAta(other.publicKey))) - start;
+    expect(got).to.be.closeTo(1_000_000 * 0.01 * days, 1);
+    expect(got).to.be.lessThan(3_650_000);
+    // aynı anda ikinci kez çekilecek ödül yok
+    await expectError(claimFounder(other), "NothingToClaim");
     await warp(Number(f.unlockTs) - (await now()));
-    const supplyBefore = await supply();
-    const before = await tokenBalance(mstAta(other.publicKey));
     await release(other);
-    // 1.000.000 pay + 1.000.000 × %1 × 365 gün ödül
-    expect((await tokenBalance(mstAta(other.publicKey))) - before).to.be.closeTo(4_650_000, 1e-6);
-    expect((await supply()) - supplyBefore).to.be.closeTo(4_650_000, 1e-6);
+    // toplam: 1.000.000 pay + 365 günlük ödül, ne eksik ne fazla
+    expect((await tokenBalance(mstAta(other.publicKey))) - start).to.be.closeTo(4_650_000, 1e-6);
+    expect((await supply()) - supply0).to.be.closeTo(4_650_000, 1e-6);
     await expectError(release(other), "FounderReleased");
+    await expectError(claimFounder(other), "FounderReleased");
   });
 });
