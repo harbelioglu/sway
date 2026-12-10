@@ -1,0 +1,78 @@
+// Turuncu "dijital yağmur": koyu üst bölümlerin arka planında akan karakter sütunları.
+// Hareketi azalt açıksa tek bir sabit kare çizilir. Sekme gizliyken durur.
+(function () {
+  const GLYPHS = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789$%+-<>=MST";
+  const pick = () => GLYPHS[(Math.random() * GLYPHS.length) | 0];
+
+  function mount(host) {
+    if (!host || host.querySelector(":scope > canvas.rain")) return;
+    const cv = document.createElement("canvas");
+    cv.className = "rain";
+    cv.setAttribute("aria-hidden", "true");
+    host.prepend(cv);
+    const ctx = cv.getContext("2d");
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const SIZE = 16;
+    let w = 0, h = 0, cols = [], raf = 0, last = 0;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = host.clientWidth; h = host.clientHeight;
+      cv.width = w * dpr; cv.height = h * dpr;
+      cv.style.width = w + "px"; cv.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const n = Math.ceil(w / SIZE);
+      cols = Array.from({ length: n }, () => ({ y: Math.random() * -h, v: 0.35 + Math.random() * 0.9, trail: 8 + ((Math.random() * 18) | 0), chars: [] }));
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = `${SIZE - 2}px "JetBrains Mono", ui-monospace, monospace`;
+      ctx.textBaseline = "top";
+      cols.forEach((c, i) => {
+        const x = i * SIZE;
+        const head = Math.floor(c.y / SIZE);
+        for (let k = 0; k < c.trail; k++) {
+          const row = head - k;
+          if (row < 0 || row * SIZE > h) continue;
+          if (!c.chars[k] || Math.random() < 0.02) c.chars[k] = pick();
+          const a = 1 - k / c.trail;
+          if (k === 0) ctx.fillStyle = `rgba(255,226,180,${0.85})`;
+          else ctx.fillStyle = `rgba(255,${(110 + 40 * a) | 0},${(20 + 20 * a) | 0},${(a * 0.55).toFixed(3)})`;
+          ctx.fillText(c.chars[k], x, row * SIZE);
+        }
+      });
+    }
+
+    function step(t) {
+      raf = requestAnimationFrame(step);
+      if (t - last < 33) return; // ~30 kare/sn yeter
+      const dt = last ? Math.min(t - last, 100) : 33;
+      last = t;
+      cols.forEach((c) => {
+        c.y += c.v * dt * 0.12;
+        if ((c.y / SIZE - c.trail) * SIZE > h) { c.y = Math.random() * -h * 0.5; c.v = 0.35 + Math.random() * 0.9; }
+      });
+      draw();
+    }
+
+    resize();
+    if (still) { cols.forEach((c) => (c.y = Math.random() * h * 1.2)); draw(); }
+    else raf = requestAnimationFrame(step);
+
+    const ro = new ResizeObserver(() => { resize(); if (still) { cols.forEach((c) => (c.y = Math.random() * h * 1.2)); draw(); } });
+    ro.observe(host);
+    document.addEventListener("visibilitychange", () => {
+      if (still) return;
+      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+      else if (!raf) { last = 0; raf = requestAnimationFrame(step); }
+    });
+    // Host DOM'dan çıkınca (sayfa değişince) dur.
+    const mo = new MutationObserver(() => {
+      if (!host.isConnected) { cancelAnimationFrame(raf); ro.disconnect(); mo.disconnect(); }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  window.MstRain = { mount };
+})();

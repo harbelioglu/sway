@@ -378,6 +378,7 @@
       S.state = { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };
     }
+    if (window.MstRain) MstRain.mount(document.querySelector(".lp-hero"));
     renderStats(true); calc(); buildStory(); accrue(); fillMarquee(); drawHeroCurve();
     setInterval(refresh, 15000);
   })();

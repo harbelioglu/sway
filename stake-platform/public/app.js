@@ -209,6 +209,7 @@ async function viewAuth(app, params) {
       </div>
     </div></div></section>`;
   const hero = $(".auth-hero", app);
+  if (window.MstRain) MstRain.mount(hero);
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
     hero.onpointermove = (e) => {
       const r = hero.getBoundingClientRect();
