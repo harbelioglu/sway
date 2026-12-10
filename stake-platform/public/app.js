@@ -123,7 +123,7 @@ const isDark = () => (document.documentElement.dataset.theme || (darkQuery.match
 function applyTheme(t) {
   if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
 }
-applyTheme(savedTheme());
+applyTheme(savedTheme() || "light");
 function themeButton() {
   const dark = isDark();
   return `<button type="button" class="theme-btn" data-theme-toggle aria-label="${dark ? L("Aydınlık temaya geç", "Switch to light theme") : L("Koyu temaya geç", "Switch to dark theme")}" title="${dark ? L("Aydınlık tema", "Light theme") : L("Koyu tema", "Dark theme")}">${dark ? SUN : MOON}</button>`;

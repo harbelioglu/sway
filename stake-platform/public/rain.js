@@ -29,6 +29,7 @@
       ctx.clearRect(0, 0, w, h);
       ctx.font = `${SIZE - 2}px "JetBrains Mono", ui-monospace, monospace`;
       ctx.textBaseline = "top";
+      const light = getComputedStyle(host).getPropertyValue("--rain-mode").trim() === "light";
       cols.forEach((c, i) => {
         const x = i * SIZE;
         const head = Math.floor(c.y / SIZE);
@@ -37,7 +38,8 @@
           if (row < 0 || row * SIZE > h) continue;
           if (!c.chars[k] || Math.random() < 0.02) c.chars[k] = pick();
           const a = 1 - k / c.trail;
-          if (k === 0) { ctx.fillStyle = "#fff3dc"; ctx.shadowColor = "rgba(255,150,30,.95)"; ctx.shadowBlur = 10; }
+          if (light) ctx.fillStyle = k === 0 ? "rgba(200,70,0,.75)" : `rgba(${(225 + 30 * a) | 0},${(90 + 60 * a) | 0},0,${(0.05 + a * 0.32).toFixed(3)})`;
+          else if (k === 0) { ctx.fillStyle = "#fff3dc"; ctx.shadowColor = "rgba(255,150,30,.95)"; ctx.shadowBlur = 10; }
           else { ctx.shadowBlur = 0; ctx.fillStyle = `rgba(255,${(90 + 90 * a) | 0},0,${(0.12 + a * 0.78).toFixed(3)})`; }
           ctx.fillText(c.chars[k], x, row * SIZE);
           ctx.shadowBlur = 0;
