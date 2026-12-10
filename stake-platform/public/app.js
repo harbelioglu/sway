@@ -311,12 +311,51 @@ function makeChart(canvas) {
   });
 }
 
+const OB_TICKS = [0.00001, 0.0001, 0.001];
+/** Eğri derinliği: R(S) = k·S(S+2V), fiyat p(S) = 2k(S+V) doğrusal olduğundan kademe başına arz farkı = Δp / 2k. */
+function curveDepth(m, tick, n) {
+  const R = Number(m.curve.reserve) / 1e6, S = Number(m.curve.supply) / 1e6, V = Number(m.curve.virtualSupply) / 1e6;
+  if (!(R > 0 && S > 0)) return { asks: [], bids: [], price: 0 };
+  const k = R / (S * (S + 2 * V));
+  const price = 2 * k * (S + V);
+  const sAt = (p) => p / (2 * k) - V;
+  const rAt = (s) => k * s * (s + 2 * V);
+  const asks = [], bids = [];
+  let p = Math.floor(price / tick + 1e-9) * tick + tick, prevS = S, cum = 0;
+  for (let i = 0; i < n; i++, p += tick) {
+    const s2 = sAt(p);
+    const usdt = rAt(s2) - rAt(prevS);
+    cum += usdt;
+    asks.push({ price: p, mst: s2 - prevS, usdt, cum, cumMst: s2 - S });
+    prevS = s2;
+  }
+  p = Math.ceil(price / tick - 1e-9) * tick - tick; prevS = S; cum = 0;
+  for (let i = 0; i < n && p > 0; i++, p -= tick) {
+    const s2 = sAt(p);
+    if (s2 <= 0) break;
+    const usdt = rAt(prevS) - rAt(s2);
+    cum += usdt;
+    bids.push({ price: p, mst: prevS - s2, usdt, cum, cumMst: S - s2 });
+    prevS = s2;
+  }
+  return { asks, bids, price };
+}
+
 async function viewMarket(app, params) {
   const st = { side: params.get("yon") === "sat" ? "sell" : "buy", m: null, acct: null, last: null };
   const live = viewGuard();
   app.innerHTML = `
     <div class="ticker" id="ticker"></div>
     <div class="mk-grid">
+      <div class="col book-col">
+        <div class="panel ob-panel"><div class="panel-h ob-head"><h2>${L("Emir defteri", "Order book")}</h2>
+          <div class="ob-tools"><div class="seg mini ob-view" role="group" aria-label="${L("Görünüm", "View")}">
+            <button type="button" data-obv="both" aria-pressed="true" title="${L("Alış ve satış", "Bids and asks")}"><i class="ob-ic both"></i></button><button type="button" data-obv="bid" aria-pressed="false" title="${L("Yalnız alış", "Bids only")}"><i class="ob-ic bid"></i></button><button type="button" data-obv="ask" aria-pressed="false" title="${L("Yalnız satış", "Asks only")}"><i class="ob-ic ask"></i></button></div>
+            <select id="obTick" aria-label="${L("Fiyat kademesi", "Price step")}">${OB_TICKS.map((t) => `<option value="${t}"${t === 0.0001 ? " selected" : ""}>${t}</option>`).join("")}</select></div></div>
+          <div class="book ob"><div class="book-h"><span>${L("Fiyat", "Price")}</span><span>${esc(sym())}</span><span>${L("Toplam", "Total")} USDT</span></div>
+          <div id="obAsks" class="ob-side asks"></div><div id="obMid" class="ob-mid"></div><div id="obBids" class="ob-side bids"></div></div>
+          <p class="note pad ob-note">${L("Kademeler programın fiyat eğrisinden hesaplanır: her satır, fiyatı o seviyeye taşıyan alım ya da satım miktarıdır. Satıra tıklayınca tutar forma gelir. %1 ücret hariç.", "Levels are computed from the program's price curve: each row is the buy or sell size that moves the price to that level. Click a row to fill the form. Excludes the 1% fee.")}</p></div>
+      </div>
       <div class="col">
         <div class="panel chart-panel"><div class="chart-tools">
           <div class="seg mini" role="group" aria-label="${L("Grafik türü", "Chart type")}"><button type="button" data-mode="candle" aria-pressed="true">${L("Mum", "Candles")}</button><button type="button" data-mode="line" aria-pressed="false">${L("Çizgi", "Line")}</button></div>
@@ -365,6 +404,35 @@ async function viewMarket(app, params) {
     $("#trades").innerHTML = t.length
       ? t.map((x, i) => `<div class="tr ${x.side}${i < newCount ? " fresh" : ""}"><span class="num">${fmtPrice(x.price)}</span><span class="num">${fmtAmt(x.mst)}</span><span>${new Date(x.t * 1000).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" })}</span></div>`).join("")
       : `<div class="empty">${L("Henüz işlem yok.", "No trades yet.")}</div>`;
+  }
+
+  const ob = { view: "both", tick: 0.0001, prev: null };
+  function renderBook() {
+    const narrow = window.matchMedia("(max-width: 900px)").matches;
+    const n = ob.view === "both" ? (narrow ? 7 : 12) : (narrow ? 14 : 24);
+    const d = curveDepth(st.m, ob.tick, n);
+    const dec = Math.max(0, Math.round(-Math.log10(ob.tick)));
+    const fp = (v) => fmt(v, dec, dec);
+    const max = Math.max(d.asks.at(-1)?.cum || 0, d.bids.at(-1)?.cum || 0) || 1;
+    const row = (x, side) => `<div class="book-row ${side}" role="button" tabindex="0" data-ob="${side}" data-usdt="${x.cum}" data-mst="${x.cumMst}"><i class="bar" style="width:${Math.min(100, (x.cum / max) * 100).toFixed(1)}%"></i><span class="num">${fp(x.price)}</span><span class="num">${fmt(x.mst, 2, 2)}</span><span class="num">${fmt(x.cum, 2, 2)}</span></div>`;
+    $("#obAsks").innerHTML = ob.view === "bid" ? "" : d.asks.slice().reverse().map((x) => row(x, "ask")).join("");
+    $("#obBids").innerHTML = ob.view === "ask" ? "" : d.bids.map((x) => row(x, "bid")).join("");
+    const dir = ob.prev == null || d.price === ob.prev ? "" : d.price > ob.prev ? "up" : "down";
+    $("#obMid").innerHTML = `<b class="num ${dir || (st.m.change24h >= 0 ? "up" : "down")}${dir ? " flash-" + dir : ""}">${fmtPrice(d.price)}</b><span class="arrow ${dir}">${dir === "up" ? "▲" : dir === "down" ? "▼" : ""}</span><span class="ob-spread">${L("Kademe", "Step")} ${fp(ob.tick)}</span>`;
+    ob.prev = d.price;
+    $$("[data-ob]", app).forEach((r) => {
+      const pick = () => {
+        const buy = r.dataset.ob === "ask";
+        st.side = buy ? "buy" : "sell"; st.last = null; renderForm();
+        const fee = (st.m.curve.feeBps || 0) / 10000;
+        $("#fAmt").value = inNum(toApi(buy ? Number(r.dataset.usdt) / (1 - fee) : Number(r.dataset.mst), buy ? 2 : 6));
+        summary();
+        $("#fAmt").focus({ preventScroll: true });
+        if (narrow) $("#orderForm").scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+      r.onclick = pick;
+      r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+    });
   }
 
   async function renderMine() {
@@ -455,13 +523,18 @@ async function viewMarket(app, params) {
     const [m, acct] = await Promise.all([api("GET", "/api/market"), refreshBalances()]);
     if (!live()) return;
     st.m = m; st.acct = acct;
-    renderTicker(); renderChart(); renderTrades();
+    renderTicker(); renderChart(); renderTrades(); renderBook();
     const typed = $("#fAmt")?.value;
     renderForm();
     if (typed) { $("#fAmt").value = typed; summary(); }
     renderMine().catch(() => {});
   }
 
+  $$("[data-obv]", app).forEach((b) => (b.onclick = () => {
+    $$("[data-obv]", app).forEach((x) => x.setAttribute("aria-pressed", x === b));
+    ob.view = b.dataset.obv; renderBook();
+  }));
+  $("#obTick").onchange = (e) => { ob.tick = +e.target.value; renderBook(); };
   $$("[data-mode]", app).forEach((b) => (b.onclick = () => {
     $$("[data-mode]", app).forEach((x) => x.setAttribute("aria-pressed", x === b));
     chart?.setMode(b.dataset.mode);
@@ -482,7 +555,7 @@ async function viewMarket(app, params) {
     const m = await api("GET", "/api/market").catch(() => null);
     if (!m || !live()) return;
     const prev = st.m.price;
-    st.m = m; renderTicker(); renderChart(); renderTrades(); summary();
+    st.m = m; renderTicker(); renderChart(); renderTrades(); renderBook(); summary();
     if (m.price !== prev) {
       const el = $("#ticker .t-last");
       el?.classList.add(m.price > prev ? "flash-up" : "flash-down");
