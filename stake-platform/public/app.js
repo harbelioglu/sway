@@ -204,6 +204,7 @@ async function viewAuth(app, params) {
           ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>
           <label class="field"><span>${L("Davet kodu (isteğe bağlı)", "Invite code (optional)")}</span><div class="input"><input class="text" name="refCode" autocomplete="off" maxlength="8" value="${esc(refCode)}" style="text-transform:uppercase"></div></label>` : ""}
           <p class="error-text" id="authErr" hidden></p>
+          ${window.stakeDemo ? `<p class="note">${L("Demo: hesaplar yalnızca bu tarayıcıda saklanır. Başka bir telefonda, bilgisayarda ya da tarayıcıda açtıysanız orada yeniden kayıt olun.", "Demo: accounts are stored only in this browser. On another phone, computer or browser, sign up again there.")}</p>` : ""}
           <button class="btn block" type="submit">${mode === "kayit" ? L("Hesap oluştur", "Create account") : L("Giriş yap", "Log in")}</button>
         </form>
       </div>
@@ -231,7 +232,7 @@ async function viewAuth(app, params) {
         try { sessionStorage.removeItem("refCode"); } catch { /* yok */ }
         location.hash = params.get("geri") || "#/piyasa";
       } catch (err) {
-        $("#authErr").textContent = err.message;
+        $("#authErr").textContent = err.message + (window.stakeDemo && mode !== "kayit" ? " " + L("Bu hesap bu tarayıcıda açılmamış olabilir; demo hesapları cihazlar arasında paylaşılmaz.", "This account may not have been created in this browser; demo accounts aren't shared between devices.") : "");
         $("#authErr").hidden = false;
       }
     });
