@@ -12,7 +12,7 @@
     host.prepend(cv);
     const ctx = cv.getContext("2d");
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const SIZE = 16;
+    const SIZE = 15;
     let w = 0, h = 0, cols = [], raf = 0, last = 0;
 
     function resize() {
@@ -22,7 +22,7 @@
       cv.style.width = w + "px"; cv.style.height = h + "px";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const n = Math.ceil(w / SIZE);
-      cols = Array.from({ length: n }, () => ({ y: Math.random() * -h, v: 0.35 + Math.random() * 0.9, trail: 8 + ((Math.random() * 18) | 0), chars: [] }));
+      cols = Array.from({ length: n }, () => ({ y: Math.random() * h * 1.4 - h * 0.2, v: 0.5 + Math.random() * 1.1, trail: 12 + ((Math.random() * 22) | 0), chars: [] }));
     }
 
     function draw() {
@@ -37,9 +37,10 @@
           if (row < 0 || row * SIZE > h) continue;
           if (!c.chars[k] || Math.random() < 0.02) c.chars[k] = pick();
           const a = 1 - k / c.trail;
-          if (k === 0) ctx.fillStyle = `rgba(255,226,180,${0.85})`;
-          else ctx.fillStyle = `rgba(255,${(110 + 40 * a) | 0},${(20 + 20 * a) | 0},${(a * 0.55).toFixed(3)})`;
+          if (k === 0) { ctx.fillStyle = "#fff3dc"; ctx.shadowColor = "rgba(255,150,30,.95)"; ctx.shadowBlur = 10; }
+          else { ctx.shadowBlur = 0; ctx.fillStyle = `rgba(255,${(90 + 90 * a) | 0},0,${(0.12 + a * 0.78).toFixed(3)})`; }
           ctx.fillText(c.chars[k], x, row * SIZE);
+          ctx.shadowBlur = 0;
         }
       });
     }
@@ -51,7 +52,7 @@
       last = t;
       cols.forEach((c) => {
         c.y += c.v * dt * 0.12;
-        if ((c.y / SIZE - c.trail) * SIZE > h) { c.y = Math.random() * -h * 0.5; c.v = 0.35 + Math.random() * 0.9; }
+        if ((c.y / SIZE - c.trail) * SIZE > h) { c.y = Math.random() * -h * 0.3; c.v = 0.5 + Math.random() * 1.1; }
       });
       draw();
     }
