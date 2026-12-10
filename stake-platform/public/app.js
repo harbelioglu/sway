@@ -824,7 +824,9 @@ async function viewAdmin(app) {
   function renderRefs() {
     const r = D.ov.referrals ?? { invited: 0, rewarded: 0, bonus: "0" };
     const pc = pct((S.config.referral?.bonusPct ?? 2), 0);
+    const ra = D.ov.referralAuthority;
     body().innerHTML = `
+      ${ra && !ra.ready ? `<p class="note warn pad">${L(`Referans yetkilisi Solana programında ayarlı değil; davetli üyelerin ilk alımları şu an ödülsüz yapılıyor. Yönetici cüzdanıyla şunu çalıştırın: <code class="wrap">node scripts/set-referral-authority.js &lt;yönetici-anahtar-dosyası&gt; ${esc(ra.address)}</code>`, `The referral authority isn't set in the Solana program, so invited members' first buys get no reward right now. Run this with the admin wallet: <code class="wrap">node scripts/set-referral-authority.js &lt;admin-key-file&gt; ${esc(ra.address)}</code>`)}</p>` : ""}
       <div class="adm-bigs">
         ${big(L("Davetle gelen üye", "Invited members"), `${r.invited}`, L(`${r.rewarded} tanesi ilk alımını yaptı`, `${r.rewarded} made their first buy`))}
         ${big(L("Verilen referans ödülü", "Referral rewards given"), `${fmtAmt(r.bonus)} <small>${esc(T)}</small>`, L("Program bastı, 90 gün kilitli stake", "Minted by the program, locked 90-day stake"))}

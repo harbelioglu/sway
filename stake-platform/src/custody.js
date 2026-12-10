@@ -70,7 +70,9 @@ function init(ctx) {
   const { Keypair } = require("@solana/web3.js");
   ctx.chain = { kind: "solana" }; // seedHex için
   const feePayer = Keypair.fromSeed(derivedSeed(ctx, "mst-fee-payer"));
-  ctx.chain = require("./chain/rpc").createRpcChain({ rpcUrl: c.rpcUrl, programId: c.programId, feePayer });
+  // Davet kayıtlarına ortak imza atan anahtar; yalnızca bu yetkiye sahiptir (para hareket ettiremez)
+  const referralAuthority = Keypair.fromSeed(derivedSeed(ctx, "mst-referral-authority"));
+  ctx.chain = require("./chain/rpc").createRpcChain({ rpcUrl: c.rpcUrl, programId: c.programId, feePayer, referralAuthority });
   return ctx.chain;
 }
 
@@ -271,7 +273,13 @@ function buy(ctx, userId, { usdt }) {
       refChain = await ctx.chain.referral(signer.address);
       if (refChain?.rewarded) referrals.markRewarded(ctx, userId, 0n, null); // zincirde zaten verilmiş
     }
-    const referrerAddr = ref && !refChain?.rewarded ? (refChain?.referrer ?? addressOf(ctx, ref.referrer_id)) : null;
+    let referrerAddr = ref && !refChain?.rewarded ? (refChain?.referrer ?? addressOf(ctx, ref.referrer_id)) : null;
+    // Zincirde referans yetkilisi bu sunucunun anahtarı değilse davet kaydı açılamaz: alım ödülsüz yapılır,
+    // davet bekler (yönetim panelinde uyarı görünür). Alım hiçbir zaman bu yüzden başarısız olmaz.
+    if (referrerAddr && !refChain && ctx.chain.referralReady && !(await ctx.chain.referralReady())) {
+      console.warn(`Referans yetkilisi zincirde ayarlı değil (${ctx.chain.referralAuthority}); üye ${userId} için ödül verilmedi.`);
+      referrerAddr = null;
+    }
     const m = await measured(ctx, userId, () =>
       referrerAddr
         ? ctx.chain.buyReferred(signer, amount, slip(ctx, q.tokens), referrerAddr, !refChain)

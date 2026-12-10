@@ -49,6 +49,7 @@ export function createClient({ rpcUrl, programId }) {
   const mstAta = (owner) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID);
   const positionPda = (owner, nonce) => pda(Buffer.from("position"), owner.toBuffer(), new BN(nonce.toString()).toArrayLike(Buffer, "le", 8));
   const referralPda = (owner) => pda(Buffer.from("referral"), owner.toBuffer());
+  const referralAuthPda = pda(Buffer.from("referral_auth"));
   const errors = new Map((IDL.errors ?? []).map((e) => [e.code, e.msg]));
   let cfg = null;
 
@@ -193,6 +194,19 @@ export function createClient({ rpcUrl, programId }) {
         .instruction();
       return send(wallet, [ix]);
     },
+    /** Zincirde kayıtlı referans yetkilisi (yoksa null) */
+    async referralAuthority() {
+      const a = await program.account.referralAuthority.fetchNullable(referralAuthPda);
+      return a ? a.authority.toBase58() : null;
+    },
+    /** Yalnızca yönetici: davet kayıtlarına ortak imza atacak anahtarı belirler */
+    async setReferralAuthority(adminWallet, authorityStr) {
+      const ix = await program.methods
+        .setReferralAuthority(new PublicKey(authorityStr))
+        .accountsPartial({ admin: pk(adminWallet), referralAuthority: referralAuthPda })
+        .instruction();
+      return send(adminWallet, [ix]);
+    },
     /** Üyenin zincirdeki davet kaydı: { referrer, rewarded } ya da null */
     async referral(ownerStr) {
       const r = await program.account.referral.fetchNullable(referralPda(new PublicKey(ownerStr)));
@@ -202,13 +216,23 @@ export function createClient({ rpcUrl, programId }) {
      * Referanslı alım: davet kaydı yoksa aynı işlemde açılır; davet edene basılan MST'nin %2'si
      * kilitli stake olarak eklenir. Dönen nonce davet edenin yeni stake kaydını gösterir.
      */
-    async buyReferred(wallet, usdt, minTokens, referrerStr, register) {
+    async buyReferred(wallet, usdt, minTokens, referrerStr, register, authority) {
       const buyer = pk(wallet);
       const referrer = new PublicKey(referrerStr);
       const nonce = BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
       const ixs = [];
-      if (register)
-        ixs.push(await program.methods.registerReferrer(referrer).accountsPartial({ buyer, referral: referralPda(buyer) }).instruction());
+      if (register) {
+        // Davet kaydına sitenin referans yetkilisi ortak imza atar
+        if (!authority) throw new Error("Referans yetkilisi anahtarı yok");
+        ixs.push(
+          await program.methods
+            .registerReferrer(referrer)
+            .accountsPartial({ buyer, referral: referralPda(buyer), authority: authority.publicKey, referralAuthority: referralAuthPda })
+            .instruction(),
+        );
+        const inner = wallet;
+        wallet = { publicKey: inner.publicKey, async signTransaction(tx) { tx.partialSign(authority); return inner.signTransaction(tx); } };
+      }
       ixs.push(
         await program.methods
           .buyReferred(new BN(usdt.toString()), new BN(minTokens.toString()), new BN(nonce.toString()))

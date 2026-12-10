@@ -49,6 +49,7 @@ pub const REFERRAL_PLAN: usize = 0;
 pub const MAX_VIRTUAL_SUPPLY: u64 = 10_000_000_000 * 1_000_000;
 
 const CONFIG_SEED: &[u8] = b"config";
+const REFERRAL_AUTH_SEED: &[u8] = b"referral_auth";
 const E18: u128 = 1_000_000_000_000_000_000;
 const E12: u128 = 1_000_000_000_000;
 const E9: u128 = 1_000_000_000;
@@ -206,6 +207,18 @@ pub mod mst_protocol {
     }
 
     /// Davet edenini zincire kaydet (bir üye için yalnızca bir kez). Kendini davet edemezsin.
+    /// Davet kayıtlarını onaylayacak anahtarı belirler (yalnızca yönetici). Bu anahtar sitenin
+    /// sunucusunda durur ve yalnızca davet kaydına ortak imza atabilir; para hareket ettiremez.
+    /// `Pubkey::default()` verilirse yeni davet kaydı açılamaz.
+    pub fn set_referral_authority(ctx: Context<SetReferralAuthority>, authority: Pubkey) -> Result<()> {
+        let a = &mut ctx.accounts.referral_authority;
+        a.authority = authority;
+        a.bump = ctx.bumps.referral_authority;
+        Ok(())
+    }
+
+    /// Davet kaydı: yalnızca referans yetkilisi ortak imza atarsa açılır. Böylece biri programı
+    /// doğrudan çağırıp kendi cüzdanlarıyla ödül toplayamaz.
     pub fn register_referrer(ctx: Context<RegisterReferrer>, referrer: Pubkey) -> Result<()> {
         require!(referrer != ctx.accounts.buyer.key(), MstError::SelfReferral);
         let r = &mut ctx.accounts.referral;
@@ -516,6 +529,14 @@ pub struct Referral {
     pub bump: u8,
 }
 
+/// Davet kayıtlarına ortak imza atan anahtar (tek kayıt).
+#[account]
+#[derive(InitSpace)]
+pub struct ReferralAuthority {
+    pub authority: Pubkey,
+    pub bump: u8,
+}
+
 /// Kilitli kurucu payı. Token kilit bitene kadar basılmaz.
 #[account]
 #[derive(InitSpace)]
@@ -660,6 +681,11 @@ pub struct Buy<'info> {
 pub struct RegisterReferrer<'info> {
     #[account(mut)]
     pub buyer: Signer<'info>,
+    /// Sitenin referans yetkilisi; ortak imzası olmadan davet kaydı açılmaz.
+    pub authority: Signer<'info>,
+    #[account(seeds = [REFERRAL_AUTH_SEED], bump = referral_authority.bump,
+        constraint = referral_authority.authority == authority.key() @ MstError::Unauthorized)]
+    pub referral_authority: Box<Account<'info, ReferralAuthority>>,
     #[account(init, payer = buyer, space = 8 + Referral::INIT_SPACE, seeds = [b"referral", buyer.key().as_ref()], bump)]
     pub referral: Box<Account<'info, Referral>>,
     pub system_program: Program<'info, System>,
@@ -843,6 +869,17 @@ pub struct ReleaseFounder<'info> {
     pub beneficiary_token: Box<InterfaceAccount<'info, TokenAccount>>,
     pub token_program: Program<'info, Token2022>,
     pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct SetReferralAuthority<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(init_if_needed, payer = admin, space = 8 + ReferralAuthority::INIT_SPACE, seeds = [REFERRAL_AUTH_SEED], bump)]
+    pub referral_authority: Box<Account<'info, ReferralAuthority>>,
     pub system_program: Program<'info, System>,
 }
 

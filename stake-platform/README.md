@@ -58,6 +58,10 @@ fiyat ve ücret programın formülüyle birebir hesaplanır), fiyat kayması sı
 - Bu stake günlük %1 kazandırır; kazancı her an çekilebilir. Stake'in kendisi vade dolmadan bozdurulamaz (`StakeLocked`), vade dolunca normal stake gibi serbest kalır.
 - Ödül her davetli için bir kez verilir; zincirdeki `referral` hesabı bunu garanti eder. Kişi kendini davet edemez.
 - Yönetim → Üyeler sekmesinde kimin kimi davet ettiği ve toplam referans ödülü görünür.
+- **Referans yetkilisi (kurulumda bir kez):** Davet kaydını Solana programı yalnızca sitenin "referans yetkilisi" anahtarı ortak imza atarsa açar. Böylece kimse programı doğrudan çağırıp kendi cüzdanlarıyla ödül toplayamaz. Bu anahtar `CUSTODY_MASTER_SEED`'den türetilir ve yalnızca davet kaydına imza atabilir, para hareket ettiremez. Sunucu açılırken adresini yazar; yönetici cüzdanıyla bir kez şunu çalıştırın:
+  `node scripts/set-referral-authority.js <yönetici-anahtar-dosyası.json> <yazılan-adres>`
+  Ayarlanmamışsa alımlar yine çalışır ama referans ödülü verilmez; Yönetim → Referanslar'da uyarı görünür.
+- **Sınırlama:** Aynı kişi ikinci bir e-postayla hesap açıp kendi kodunu kullanırsa, o hesabın ilk alımından %2 alır. Kimlik doğrulama olmadan bu tamamen engellenemez.
 
 ## Kurulum
 
@@ -147,6 +151,8 @@ Programın kendi testleri `solana/` klasöründedir.
 4. `data/` klasörünü (veritabanı) ve `CUSTODY_MASTER_SEED` değerini ayrı ve güvenli yerlerde yedekleyin.
 
 ## Güvenlik
+
+- **Sunucuyu tek süreç olarak çalıştırın.** Aynı üyenin işlemleri (çekim talebi, alım, stake) bellekte sıraya alınır; aynı veritabanıyla birden fazla sunucu süreci çalıştırılırsa bu sıra korunmaz.
 
 - `CUSTODY_MASTER_SEED` bütün üye adreslerinin anahtarıdır. Kaybolursa adreslerdeki paraya erişilemez,
   sızarsa çalınabilir. Sunucuya erişimi sıkı tutun, değeri şifreli bir yerde yedekleyin.

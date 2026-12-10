@@ -313,8 +313,17 @@ describe("MST protokolü", () => {
     context.setAccount(invited.publicKey, { lamports: 10 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
     setUsdtAccount(invited.publicKey, 2_000);
     const referral = PublicKey.findProgramAddressSync([Buffer.from("referral"), invited.publicKey.toBuffer()], program.programId)[0];
-    const register = (ref: PublicKey) =>
-      program.methods.registerReferrer(ref).accountsPartial({ buyer: invited.publicKey, referral }).signers([invited]).rpc();
+    const refAuth = Keypair.generate();
+    const register = (ref: PublicKey, auth: Keypair = refAuth) =>
+      program.methods.registerReferrer(ref).accountsPartial({ buyer: invited.publicKey, referral, authority: auth.publicKey }).signers([invited, auth]).rpc();
+    // yetkili ayarlanmadan kayıt açılamaz; yalnızca yönetici ayarlayabilir
+    await expectError(register(other.publicKey), "Error");
+    await expectError(
+      program.methods.setReferralAuthority(refAuth.publicKey).accountsPartial({ admin: user.publicKey }).signers([user]).rpc(),
+      "Unauthorized"
+    );
+    await program.methods.setReferralAuthority(refAuth.publicKey).accountsPartial({ admin: admin.publicKey }).rpc();
+    await expectError(register(other.publicKey, Keypair.generate()), "Unauthorized"); // başka anahtarla olmaz
     await expectError(register(invited.publicKey), "SelfReferral");
     await register(other.publicKey);
     await expectError(register(user.publicKey), "Error"); // ikinci kez kaydedilemez
@@ -357,6 +366,31 @@ describe("MST protokolü", () => {
     const before2 = await tokenBalance(mstAta(other.publicKey));
     await unstake();
     expect((await tokenBalance(mstAta(other.publicKey))) - before2).to.be.closeTo(num(pos.amount) * (1 + 0.01 * 89), 1e-3);
+  });
+
+  it("GÜVENLİK: siteyi kullanmadan, kendi cüzdanlarıyla referans ödülü toplanamaz", async () => {
+    // Saldırgan: her alımı yeni bir cüzdandan yapıp kendi "kasa" cüzdanını davet eden yazar.
+    const attackerVault = Keypair.generate();
+    let got = 0;
+    for (let i = 0; i < 3; i++) {
+      const w = Keypair.generate();
+      context.setAccount(w.publicKey, { lamports: 10 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
+      setUsdtAccount(w.publicKey, 1_000);
+      const referral = PublicKey.findProgramAddressSync([Buffer.from("referral"), w.publicKey.toBuffer()], program.programId)[0];
+      try {
+        // saldırganın elinde referans yetkilisinin anahtarı yok; kendi anahtarıyla imzalamayı dener
+        await program.methods.registerReferrer(attackerVault.publicKey).accountsPartial({ buyer: w.publicKey, referral, authority: w.publicKey }).signers([w]).rpc();
+        await program.methods
+          .buyReferred(units(1_000), new BN(0), new BN(900 + i))
+          .accountsPartial({ buyer: w.publicKey, reserveMint: usdtMint, feeRecipient: usdtAta(admin.publicKey), buyerReserve: usdtAta(w.publicKey), referral, position: positionPda(attackerVault.publicKey, 900 + i), reserveTokenProgram: TOKEN_PROGRAM_ID })
+          .signers([w])
+          .rpc();
+        got++;
+      } catch {
+        /* engellendi */
+      }
+    }
+    expect(got, "saldırganın topladığı referans ödülü sayısı").to.equal(0);
   });
 
   it("kasa her zaman yeter: herkes her şeyini satsa bile ödeme kasayı aşmaz", async () => {

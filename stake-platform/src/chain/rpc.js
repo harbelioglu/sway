@@ -11,7 +11,7 @@ const DECIMALS = 6;
 const MIN_SOL = 0.006 * LAMPORTS_PER_SOL;
 const TOPUP_SOL = 0.012 * LAMPORTS_PER_SOL;
 
-function createRpcChain({ rpcUrl, programId, feePayer }) {
+function createRpcChain({ rpcUrl, programId, feePayer, referralAuthority }) {
   const client = M.createClient({ rpcUrl, programId });
   const { connection } = client;
   let stateCache = null;
@@ -70,6 +70,12 @@ function createRpcChain({ rpcUrl, programId, feePayer }) {
     connection,
     state,
     feePayer: feePayer.publicKey.toBase58(),
+    referralAuthority: referralAuthority?.publicKey.toBase58() ?? null,
+    /** Zincirdeki referans yetkilisi bu sunucunun anahtarı mı? (değilse davet kaydı açılamaz) */
+    async referralReady() {
+      if (!referralAuthority) return false;
+      return (await client.referralAuthority().catch(() => null)) === referralAuthority.publicKey.toBase58();
+    },
     async feePayerSol() {
       return (await connection.getBalance(feePayer.publicKey, "confirmed")) / LAMPORTS_PER_SOL;
     },
@@ -121,7 +127,7 @@ function createRpcChain({ rpcUrl, programId, feePayer }) {
     buy: (signer, usdt, minTokens) => withTopUp(signer, (w) => client.buy(w, usdt, minTokens)),
     referral: (owner) => client.referral(owner),
     buyReferred: (signer, usdt, minTokens, referrer, register) =>
-      withTopUp(signer, (w) => client.buyReferred(w, usdt, minTokens, referrer, register)),
+      withTopUp(signer, (w) => client.buyReferred(w, usdt, minTokens, referrer, register, referralAuthority)),
     sell: (signer, tokens, minUsdt) => withTopUp(signer, (w) => client.sell(w, tokens, minUsdt)),
     stake: (signer, planIndex, amount) => withTopUp(signer, (w) => client.stake(w, planIndex, amount)),
     claim: async (signer, address, compound) => withTopUp(signer, async (w) => client.claim(w, await findPos(signer, address), compound)),

@@ -44,6 +44,7 @@ async function overview(ctx) {
     pool: { reserve: F(st.reserve), supply: F(st.supply), price: st.price, totalStaked: F(st.totalStaked), feePct: st.feeBps / 100 },
     feeIncome: F(fees),
     feePayer: ctx.chain.feePayer ? { address: ctx.chain.feePayer, sol: await ctx.chain.feePayerSol() } : null,
+    referralAuthority: ctx.chain.referralAuthority ? { address: ctx.chain.referralAuthority, ready: await ctx.chain.referralReady() } : null,
     members: { count: accs.size, usdt: F(usdt), mst: F(mst) },
     staking: { stakers, staked: F(staked), dailyReward: F(daily), pendingRewards: F(pendingRewards) },
     pendingPayouts: count("SELECT COUNT(*) AS n FROM payouts WHERE status IN ('pending', 'sending')"),
