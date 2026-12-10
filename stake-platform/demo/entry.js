@@ -27,6 +27,8 @@ Object.assign(config, {
   admin: { email: "admin@demo.dev", password: "Admin12345" },
   chain: { ...config.chain, mode: "sim", programId: "", cluster: "demo" },
   custody: { ...config.custody, masterSeed: "" },
+  // Vercel yayınında erken alım sayfası da var; tarihleri derleme ayarlar (DEMO_PRESALE_START/END).
+  presale: __DEMO_PRESALE__ || config.presale,
 });
 
 let ctx, app, sid = store.get(K.sid) || "";
