@@ -2,7 +2,7 @@
 // `npm run build:web` bu dosyayı ../public/chain.js olarak paketler; window.MstChain olarak açılır.
 // Fiyat ve ödül hesapları programdaki tam sayı formülleriyle birebir aynıdır.
 import { BN, BorshCoder, Program } from "@coral-xyz/anchor";
-import { Connection, PublicKey, Transaction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import {
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
@@ -37,19 +37,39 @@ export function findWallet() {
   return w && typeof w.connect === "function" ? w : null;
 }
 
-export function createClient({ rpcUrl, programId }) {
+/** İmzalanacak işlemi base64'ten geri kurar (tarayıcıda cüzdana imzalatmak için). */
+export const txFromBase64 = (b64) => Transaction.from(Buffer.from(b64, "base64"));
+export const txToBase64 = (tx, requireAll = false) => tx.serialize({ requireAllSignatures: requireAll, verifySignatures: false }).toString("base64");
+/** Yeni bir token için rastgele market anahtarı (yalnızca tohum; imza gerekmez) */
+export const newMarket = () => Keypair.generate().publicKey.toBase58();
+
+/**
+ * Bir token (market) için istemci. Aynı program birden çok tokeni barındırır; her token kendi
+ * `market` anahtarından türeyen config hesabına ve ona bağlı basım/kasa/stake hesaplarına sahiptir.
+ */
+export function createClient({ rpcUrl, programId, market }) {
+  if (!market) throw new Error("Token (market) adresi yok");
   const connection = new Connection(rpcUrl, "confirmed");
   const program = new Program({ ...IDL, address: programId }, { connection });
   const pid = program.programId;
+  const marketKey = new PublicKey(market);
   const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, pid)[0];
-  const configPda = pda(Buffer.from("config"));
-  const mint = pda(Buffer.from("mint"));
-  const reserveVault = pda(Buffer.from("reserve"));
-  const founderPda = pda(Buffer.from("founder"));
+  const configPda = pda(Buffer.from("config"), marketKey.toBuffer());
+  const cpda = (seed, ...more) => pda(Buffer.from(seed), configPda.toBuffer(), ...more);
+  const mint = cpda("mint");
+  const reserveVault = cpda("reserve");
+  const stakeVault = cpda("stake_vault");
+  const founderPda = cpda("founder");
   const mstAta = (owner) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID);
-  const positionPda = (owner, nonce) => pda(Buffer.from("position"), owner.toBuffer(), new BN(nonce.toString()).toArrayLike(Buffer, "le", 8));
-  const referralPda = (owner) => pda(Buffer.from("referral"), owner.toBuffer());
-  const referralAuthPda = pda(Buffer.from("referral_auth"));
+  const positionPda = (owner, nonce) => cpda("position", owner.toBuffer(), new BN(nonce.toString()).toArrayLike(Buffer, "le", 8));
+  const referralPda = (owner) => cpda("referral", owner.toBuffer());
+  const referralAuthPda = cpda("referral_auth");
+  // Pozisyon: 8 bayt ayırt edici + sahip (32) + config (32)
+  const positionFilters = (owner) => [
+    { dataSize: program.account.position.size },
+    ...(owner ? [{ memcmp: { offset: 8, bytes: owner.toBase58() } }] : []),
+    { memcmp: { offset: 40, bytes: configPda.toBase58() } },
+  ];
   const errors = new Map((IDL.errors ?? []).map((e) => [e.code, e.msg]));
   let cfg = null;
 
@@ -109,7 +129,7 @@ export function createClient({ rpcUrl, programId }) {
       balanceOf(reserveAta(owner)),
       balanceOf(mstAta(owner)),
       connection.getBalance(owner),
-      program.account.position.all([{ dataSize: program.account.position.size }, { memcmp: { offset: 8, bytes: owner.toBase58() } }]),
+      program.account.position.all(positionFilters(owner)),
     ]);
     const positions = raw
       .map(({ publicKey, account: a }) => ({
@@ -175,9 +195,80 @@ export function createClient({ rpcUrl, programId }) {
     return e?.message ?? "İşlem başarısız oldu";
   }
 
+  /**
+   * Token başlatma işlemleri (yönetici cüzdanı imzalar ve ücretleri öder):
+   *  1) token + kasa + stake kasası + ad/sembol/logo adresi
+   *  2) geliştirici payı (varsa), ilk likidite, referans yetkilisi
+   * İşlemler sırayla gönderilmelidir. Hiçbiri sunucunun ya da başka birinin imzasını istemez.
+   */
+  async function buildLaunch(p) {
+    const admin = new PublicKey(p.admin);
+    const reserveMint = new PublicKey(p.reserveMint);
+    const adminReserve = getAssociatedTokenAddressSync(reserveMint, admin, false, TOKEN_PROGRAM_ID);
+    const plans = p.plans.map((x) => ({ lockDays: x.lockDays, dailyBps: x.dailyBps, penaltyBps: x.penaltyBps, minAmount: new BN(x.minAmount.toString()), active: !!x.active }));
+    while (plans.length < 4) plans.push({ lockDays: 0, dailyBps: 0, penaltyBps: 0, minAmount: new BN(0), active: false });
+    const ix1 = [
+      createAssociatedTokenAccountIdempotentInstruction(admin, adminReserve, admin, reserveMint, TOKEN_PROGRAM_ID),
+      await program.methods
+        .initialize({ market: marketKey, name: p.name, symbol: p.symbol, uri: p.uri, feeBps: p.feeBps, plans })
+        .accountsPartial({ config: configPda, payer: admin, mint, reserveVault, stakeVault, reserveMint, feeRecipient: adminReserve, reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .instruction(),
+    ];
+    const ix2 = [];
+    if (p.founder && BigInt(p.founder.amount) > 0n) {
+      ix2.push(
+        await program.methods
+          .createFounderStake(new PublicKey(p.founder.beneficiary), new BN(p.founder.amount.toString()), p.founder.lockDays, p.founder.dailyBps)
+          .accountsPartial({ config: configPda, admin, founder: founderPda })
+          .instruction(),
+      );
+    }
+    ix2.push(
+      await program.methods
+        .seedLiquidity(new BN(p.seed.reserve.toString()), new BN(p.seed.tokens.toString()), new BN(p.seed.virtualSupply.toString()))
+        .accountsPartial({ config: configPda, admin, mint, reserveMint, reserveVault, adminReserve, adminToken: mstAta(admin), reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .instruction(),
+    );
+    if (p.referralAuthority) {
+      ix2.push(
+        await program.methods
+          .setReferralAuthority(new PublicKey(p.referralAuthority))
+          .accountsPartial({ config: configPda, admin, referralAuthority: referralAuthPda })
+          .instruction(),
+      );
+    }
+    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+    const txs = [ix1, ix2].map((ixs) => new Transaction({ feePayer: admin, blockhash, lastValidBlockHeight }).add(...ixs));
+    return { txs, lastValidBlockHeight, config: configPda.toBase58(), mint: mint.toBase58() };
+  }
+
+  /** Cüzdanın imzaladığı işlemleri sırayla gönderir ve her birinin onayını bekler. */
+  async function sendSigned(b64s) {
+    const sigs = [];
+    for (const b64 of b64s) {
+      const tx = Transaction.from(Buffer.from(b64, "base64"));
+      if (!tx.verifySignatures()) throw new Error("İşlem imzası eksik ya da geçersiz");
+      let sig;
+      try {
+        sig = await connection.sendRawTransaction(tx.serialize());
+      } catch (e) {
+        throw new Error(explain(e));
+      }
+      const { lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      await confirm(sig, lastValidBlockHeight + 150);
+      sigs.push(sig);
+    }
+    return sigs;
+  }
+
   return {
     connection,
     program,
+    market: marketKey.toBase58(),
+    configAddress: configPda,
+    positionFilters,
+    buildLaunch,
+    sendSigned,
     mintAddress: mint,
     mstAta,
     reserveAta,
@@ -190,7 +281,7 @@ export function createClient({ rpcUrl, programId }) {
     async buy(wallet, usdt, minTokens) {
       const ix = await program.methods
         .buy(new BN(usdt.toString()), new BN(minTokens.toString()))
-        .accountsPartial({ buyer: pk(wallet), buyerReserve: reserveAta(pk(wallet)), ...tradeAccounts() })
+        .accountsPartial({ config: configPda, buyer: pk(wallet), buyerReserve: reserveAta(pk(wallet)), ...tradeAccounts() })
         .instruction();
       return send(wallet, [ix]);
     },
@@ -203,7 +294,7 @@ export function createClient({ rpcUrl, programId }) {
     async setReferralAuthority(adminWallet, authorityStr) {
       const ix = await program.methods
         .setReferralAuthority(new PublicKey(authorityStr))
-        .accountsPartial({ admin: pk(adminWallet), referralAuthority: referralAuthPda })
+        .accountsPartial({ config: configPda, admin: pk(adminWallet), referralAuthority: referralAuthPda })
         .instruction();
       return send(adminWallet, [ix]);
     },
@@ -227,7 +318,7 @@ export function createClient({ rpcUrl, programId }) {
         ixs.push(
           await program.methods
             .registerReferrer(referrer)
-            .accountsPartial({ buyer, referral: referralPda(buyer), authority: authority.publicKey, referralAuthority: referralAuthPda })
+            .accountsPartial({ config: configPda, buyer, referral: referralPda(buyer), authority: authority.publicKey, referralAuthority: referralAuthPda })
             .instruction(),
         );
         const inner = wallet;
@@ -236,7 +327,7 @@ export function createClient({ rpcUrl, programId }) {
       ixs.push(
         await program.methods
           .buyReferred(new BN(usdt.toString()), new BN(minTokens.toString()), new BN(nonce.toString()))
-          .accountsPartial({ buyer, buyerReserve: reserveAta(buyer), referral: referralPda(buyer), position: positionPda(referrer, nonce), ...tradeAccounts() })
+          .accountsPartial({ config: configPda, buyer, buyerReserve: reserveAta(buyer), referral: referralPda(buyer), position: positionPda(referrer, nonce), ...tradeAccounts() })
           .instruction(),
       );
       return send(wallet, ixs);
@@ -246,7 +337,7 @@ export function createClient({ rpcUrl, programId }) {
       const ata = createAssociatedTokenAccountIdempotentInstruction(owner, reserveAta(owner), owner, cfg.reserveMint, TOKEN_PROGRAM_ID);
       const ix = await program.methods
         .sell(new BN(tokens.toString()), new BN(minUsdt.toString()))
-        .accountsPartial({ seller: owner, sellerToken: mstAta(owner), sellerReserve: reserveAta(owner), ...tradeAccounts() })
+        .accountsPartial({ config: configPda, seller: owner, sellerToken: mstAta(owner), sellerReserve: reserveAta(owner), ...tradeAccounts() })
         .instruction();
       return send(wallet, [...preIxs, ata, ix]);
     },
@@ -254,14 +345,14 @@ export function createClient({ rpcUrl, programId }) {
       const nonce = BigInt(Date.now());
       const ix = await program.methods
         .stake(new BN(nonce.toString()), planIndex, new BN(amount.toString()))
-        .accountsPartial({ owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: positionPda(pk(wallet), nonce) })
+        .accountsPartial({ config: configPda, owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: positionPda(pk(wallet), nonce) })
         .instruction();
       return send(wallet, [ix]);
     },
     async claimIx(wallet, pos, compound) {
       return program.methods
         .claim(compound)
-        .accountsPartial({ owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: new PublicKey(pos.address) })
+        .accountsPartial({ config: configPda, owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: new PublicKey(pos.address) })
         .instruction();
     },
     async claim(wallet, pos, compound) {
@@ -274,13 +365,13 @@ export function createClient({ rpcUrl, programId }) {
     /** Herhangi bir token hesabının bakiyesi (hesap yoksa 0) */
     tokenBalance: (addr) => balanceOf(new PublicKey(addr)),
     async releaseFounder(wallet) {
-      const ix = await program.methods.releaseFounder().accountsPartial({ beneficiary: pk(wallet), founder: founderPda }).instruction();
+      const ix = await program.methods.releaseFounder().accountsPartial({ config: configPda, beneficiary: pk(wallet), founder: founderPda }).instruction();
       return send(wallet, [ix]);
     },
     async unstake(wallet, pos) {
       const ix = await program.methods
         .unstake()
-        .accountsPartial({ owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: new PublicKey(pos.address) })
+        .accountsPartial({ config: configPda, owner: pk(wallet), ownerToken: mstAta(pk(wallet)), position: new PublicKey(pos.address) })
         .instruction();
       return send(wallet, [mstAtaIx(pk(wallet)), ix]);
     },

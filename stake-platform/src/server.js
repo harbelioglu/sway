@@ -13,10 +13,11 @@ try {
 }
 seed(ctx);
 createApp(ctx).listen(config.port, () => {
-  const mode = ctx.chain.kind === "sim" ? "DEMO: Solana programının taklidi, gerçek para yok" : `Solana ${config.chain.cluster}, program ${config.chain.programId}`;
+  const mode = ctx.chain.kind === "sim" ? "DEMO: Solana programının taklidi, gerçek para yok" : `Solana ${config.chain.cluster}, program ${config.chain.programId}${ctx.token?.market ? `, token ${ctx.token.market}` : ""}`;
   console.log(`Stake platformu çalışıyor: http://localhost:${config.port}  (${mode})`);
   if (ctx.chain.feePayer) console.log(`Ücret cüzdanı (SOL gönderin): ${ctx.chain.feePayer}`);
-  if (ctx.chain.referralAuthority)
+  if (ctx.token === null) console.log("Token henüz kurulmadı: yönetici hesabıyla giriş yapıp kurulum sihirbazını tamamlayın.");
+  if (ctx.chain.referralAuthority && ctx.token)
     ctx.chain.referralReady().then((ok) => {
       if (!ok) console.log(`UYARI: Referans yetkilisi zincirde ayarlı değil. Yönetici cüzdanıyla şunu çalıştırın:\n  node scripts/set-referral-authority.js <yönetici-anahtar-dosyası> ${ctx.chain.referralAuthority}`);
     });

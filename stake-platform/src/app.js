@@ -6,6 +6,7 @@ const auth = require("./auth");
 const custody = require("./custody");
 const admin = require("./admin");
 const referrals = require("./referrals");
+const token = require("./token");
 const C = require("./chain/curve");
 const { tx } = require("./db");
 
@@ -27,7 +28,10 @@ function createApp(ctx) {
     });
     next();
   });
-  app.use(express.json({ limit: "20kb" }));
+  // Token kurulumunda logo gönderildiği için o rotada sınır daha geniş
+  const jsonSmall = express.json({ limit: "20kb" });
+  const jsonSetup = express.json({ limit: "400kb" });
+  app.use((req, res, next) => (req.path.startsWith("/api/admin/setup") ? jsonSetup : jsonSmall)(req, res, next));
 
   // Oturum + CSRF: durum değiştiren her API isteği özel başlık taşımalı (SameSite=Strict çerezle birlikte).
   app.use("/api", (req, res, next) => {
@@ -55,7 +59,8 @@ function createApp(ctx) {
 
   // --- Genel ---
   app.get("/api/config", h(() => ({
-    token: ctx.config.token,
+    token: token.needsSetup(ctx) ? { name: "Token", symbol: "TOKEN", logo: null } : { ...ctx.config.token, ...token.publicInfo(ctx) },
+    setupNeeded: token.needsSetup(ctx),
     demoMode: ctx.config.demoMode,
     chain: { kind: ctx.chain.kind, cluster: ctx.config.chain.cluster, programId: ctx.config.chain.programId || null },
     slippagePct: ctx.config.custody.slippageBps / 100,
@@ -63,6 +68,17 @@ function createApp(ctx) {
     presale: ctx.config.presale?.start && ctx.config.presale?.end ? ctx.config.presale : null,
   })));
   app.get("/api/market", h(() => custody.market(ctx)));
+  // Token bilgi dosyası ve logosu (zincirdeki token bu adresi gösterir)
+  app.get("/token.json", (req, res) => {
+    const j = token.metadataJson(ctx);
+    if (!j) return res.status(404).json({ error: "Token henüz kurulmadı." });
+    res.set("Cache-Control", "public, max-age=300").json(j);
+  });
+  app.get("/token-logo", (req, res) => {
+    const l = token.logo(ctx);
+    if (!l) return res.status(404).end();
+    res.set({ "Content-Type": l.type, "Cache-Control": "public, max-age=86400", "Content-Security-Policy": "default-src 'none'" }).send(l.data);
+  });
 
   // --- Üyelik ---
   app.post("/api/auth/register", h((req, res) => {
@@ -121,6 +137,9 @@ function createApp(ctx) {
 
   // --- Yönetim ---
   app.use("/api/admin", requireAdmin);
+  // Token kurulumu (yalnızca token henüz yokken): önizleme/işlem hazırlama ve gönderme
+  app.post("/api/admin/setup/prepare", h((req) => token.prepare(ctx, req.body ?? {})));
+  app.post("/api/admin/setup/complete", h((req) => token.complete(ctx, req.body ?? {}, req.user.id)));
   app.get("/api/admin/overview", h(() => admin.overview(ctx)));
   app.get("/api/admin/payouts", h(() => admin.payouts(ctx)));
   app.get("/api/admin/users", h(() => admin.users(ctx)));

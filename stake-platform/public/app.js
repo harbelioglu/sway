@@ -106,6 +106,7 @@ async function refreshBalances() {
 
 // ---------------------------------------------------------------- Üst çubuk
 
+const brandMark = () => (S.config?.token.logo ? `<img class="brand-logo" src="${esc(S.config.token.logo)}" alt="" width="26" height="26">` : LOGO);
 const LOGO = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="currentColor"/><path d="M7 18V8l6 6 6-6v10" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 
 // Tema: kayıtlı seçim varsa onu, yoksa sistem ayarını kullanır.
@@ -147,7 +148,7 @@ function renderTopbar(route) {
   const bar = $("#topbar");
   if (!S.me) return (bar.hidden = true);
   bar.hidden = false;
-  const links = [
+  const links = S.config.setupNeeded ? (S.me.role === "admin" ? [["kurulum", L("Token kurulumu", "Token setup")]] : []) : [
     ["piyasa", L("Piyasa", "Market")],
     ["stake", "Stake"],
     ["cuzdan", L("Cüzdan", "Wallet")],
@@ -155,7 +156,7 @@ function renderTopbar(route) {
     ...(S.me.role === "admin" ? [["yonetim", L("Yönetim", "Admin")]] : []),
   ];
   bar.innerHTML = `<div class="topbar-in">
-    <a class="brand" href="#/piyasa">${LOGO}<span>${esc(sym())}</span></a>
+    <a class="brand" href="#/piyasa">${brandMark()}<span>${esc(sym())}</span></a>
     <nav class="nav">${links.map(([r, l]) => `<a href="#/${r}" ${r === route ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
     <div class="top-right">
       <div class="top-bal" id="topBal"></div>
@@ -181,7 +182,7 @@ async function viewAuth(app, params) {
   const psOpen = ps && Date.now() < Date.parse(ps.end);
   app.innerHTML = `<section class="auth">
     <div class="auth-hero"><div class="auth-spot" aria-hidden="true"></div>
-      <div class="auth-top"><span class="brand">${LOGO}<span>${esc(sym())}</span></span>
+      <div class="auth-top"><span class="brand">${brandMark()}<span>${esc(sym())}</span></span>
         <span class="auth-links">${psOpen ? `<a href="/erken-alim">${L("Erken alım haftası", "Early buy week")}</a>` : ""}${I18N.button()}${themeButton()}</span></div>
       <div class="auth-intro">
         <h1>${L(`${esc(sym())} alın, stake edin, ödülünüzü USDT olarak çekin.`, `Buy ${esc(sym())}, stake it, take your rewards in USDT.`)}</h1>
@@ -237,6 +238,7 @@ async function viewAuth(app, params) {
       }
     });
   };
+  if (S.config.setupNeeded) return;
   try {
     const m = await api("GET", "/api/market");
     const ticker = { last: m.price, changePct: m.change24h * 100 };
@@ -365,6 +367,7 @@ async function viewMarket(app, params) {
           <div class="chart-box tall"><canvas id="chart" aria-label="${L("Fiyat grafiği", "Price chart")}"></canvas></div>
           <p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın, sürükleyerek geçmişe gidin, çift tıklayınca başa dönün.", "Zoom with the wheel or two fingers, drag to go back in time, double-click to reset.")}</p>
           <p class="note pad">${L(`Fiyatı Solana programındaki formül belirler: alımda ${esc(sym())} basılır ve fiyat yükselir, satımda yakılır ve fiyat düşer. Kasadaki USDT her satışı karşılar.`, `Price comes from the Solana program's formula: buying mints ${esc(sym())} and lifts the price, selling burns it and lowers the price. The vault's USDT covers every sale.`)}</p></div>
+        <div class="panel dev-panel" id="devPanel" hidden></div>
         <div class="panel"><div class="panel-h"><h2>${L("İşlemlerim", "My trades")}</h2></div><div id="myTrades"></div></div>
       </div>
       <div class="col form-col">
@@ -433,6 +436,21 @@ async function viewMarket(app, params) {
       r.onclick = pick;
       r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
     });
+  }
+
+  function renderDev() {
+    const d = st.m.dev, el = $("#devPanel");
+    if (!d || !el) return;
+    el.hidden = false;
+    const days = Math.max(0, Math.ceil((d.unlockTs - st.m.now) / 86400));
+    el.innerHTML = `<div class="panel-h"><h2>${L("Geliştirici payı", "Developer allocation")}</h2><span class="tag">${d.released ? L("Basıldı", "Minted") : L(`${days} gün kilitli`, `Locked ${days} days`)}</span></div>
+      <div class="panel-b"><div class="rows">
+        <div><span>${L("Pay", "Allocation")}</span><span class="num">${fmtAmt(d.amount)} ${esc(sym())}</span></div>
+        <div><span>${L("Kilit boyunca ödül", "Reward over the lock")} (${L("günlük", "daily")} ${pct(d.dailyPct, 0)})</span><span class="num">${fmtAmt(d.reward)} ${esc(sym())}</span></div>
+        <div><span>${L("Kilit açılınca basılacak", "Minted when unlocked")}</span><b class="num">${fmtAmt(d.total)} ${esc(sym())}</b></div>
+        <div><span>${L("Açılış", "Unlocks")}</span><span>${fmtDay(d.unlockTs)}</span></div>
+        <div><span>${L("Cüzdan", "Wallet")}</span><code class="wrap">${esc(d.wallet)}</code></div></div>
+        <p class="note">${L("Kilit açılınca bu tokenler basılır ve arz artar; satılırlarsa fiyat düşer. Kurallar Solana programında, herkes doğrulayabilir.", "When unlocked these tokens are minted and supply grows; if sold, the price falls. The rules live in the Solana program for anyone to verify.")}</p></div>`;
   }
 
   async function renderMine() {
@@ -523,7 +541,7 @@ async function viewMarket(app, params) {
     const [m, acct] = await Promise.all([api("GET", "/api/market"), refreshBalances()]);
     if (!live()) return;
     st.m = m; st.acct = acct;
-    renderTicker(); renderChart(); renderTrades(); renderBook();
+    renderTicker(); renderChart(); renderTrades(); renderBook(); renderDev();
     const typed = $("#fAmt")?.value;
     renderForm();
     if (typed) { $("#fAmt").value = typed; summary(); }
@@ -1068,7 +1086,221 @@ async function viewInvite(app) {
   $("#copyCode").onclick = () => copyText(r.code);
 }
 
-const ROUTES = { giris: viewAuth, piyasa: viewMarket, stake: viewStake, cuzdan: viewWallet, davet: viewInvite, yonetim: viewAdmin };
+// ---------------------------------------------------------------- Token kurulumu (white label)
+
+function viewNotReady(app) {
+  app.innerHTML = `<div class="page-head"><div><h1>${L("Site hazırlanıyor", "Getting ready")}</h1>
+    <p>${L("Token henüz kurulmadı. Yönetici kurulumu tamamlayınca alım ve stake burada açılacak.", "The token isn't set up yet. Buying and staking open here once the admin finishes setup.")}</p></div></div>`;
+}
+
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    if ([...document.scripts].some((x) => x.src.endsWith(src))) return ok();
+    const el = document.createElement("script");
+    el.src = src;
+    el.onload = ok;
+    el.onerror = () => fail(new Error(L("Cüzdan modülü yüklenemedi", "Couldn't load the wallet module")));
+    document.head.append(el);
+  });
+}
+
+/** Logoyu 256 px kare PNG'ye küçültür (en fazla 256 KB). */
+function readLogo(file) {
+  return new Promise((ok, fail) => {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return fail(new Error(L("Logo PNG, JPEG ya da WebP olmalı", "The logo must be PNG, JPEG or WebP")));
+    const img = new Image();
+    img.onload = () => {
+      const n = 256, c = document.createElement("canvas");
+      c.width = c.height = n;
+      const k = Math.max(n / img.width, n / img.height);
+      const w = img.width * k, h = img.height * k;
+      c.getContext("2d").drawImage(img, (n - w) / 2, (n - h) / 2, w, h);
+      URL.revokeObjectURL(img.src);
+      ok(c.toDataURL("image/png"));
+    };
+    img.onerror = () => fail(new Error(L("Görsel okunamadı", "Couldn't read the image")));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function viewSetup(app) {
+  const sim = S.config.chain.kind === "sim";
+  const st = { wallet: null, provider: null, logo: null, summary: null, err: null };
+  const MOTIONS = [
+    ["low", L("Sakin", "Calm"), L("500 USDT'lik alım fiyatı ~%0,1 oynatır", "A 500 USDT buy moves the price ~0.1%")],
+    ["mid", L("Orta", "Medium"), L("500 USDT'lik alım fiyatı ~%0,5 oynatır", "A 500 USDT buy moves the price ~0.5%")],
+    ["high", L("Hareketli", "Lively"), L("500 USDT'lik alım fiyatı ~%2 oynatır", "A 500 USDT buy moves the price ~2%")],
+  ];
+  app.innerHTML = `
+    <div class="page-head"><div><h1>${L("Tokeninizi kurun", "Set up your token")}</h1>
+      <p>${L("Bir kez yapılır. Cüzdanınız imzalar ve ağ ücretlerini öder; sonrasında alımda basım, satımda yakım, stake ve davet ödülleri kendiliğinden işler.", "You do this once. Your wallet signs and pays the network fees; after that, minting on buys, burning on sells, staking and invite rewards run on their own.")}</p></div></div>
+    <div class="setup">
+      <form class="setup-form" id="setupForm" autocomplete="off" novalidate>
+        <section class="panel setup-step"><h2>${L("Cüzdan", "Wallet")}</h2>
+          ${sim
+            ? `<p class="note">${L("Demo: gerçek cüzdan yerine yönetici hesabınızın adresi kullanılır; kasaya konacak test USDT otomatik eklenir.", "Demo: your admin account's address stands in for a wallet; the test USDT for the vault is added automatically.")}</p>`
+            : `<div class="wallet-row"><button type="button" class="btn" id="connect">${L("Cüzdanı bağla", "Connect wallet")}</button><code id="walletAddr" class="wrap"></code></div>
+               <p class="note">${L("Phantom ya da Solflare. Bu cüzdan tokenin yöneticisi olur; kasaya konacak USDT ve yaklaşık 0,05 SOL bulunmalı.", "Phantom or Solflare. This wallet becomes the token's admin; it needs the vault's USDT and about 0.05 SOL.")}</p>`}
+        </section>
+        <section class="panel setup-step"><h2>${L("Token", "Token")}</h2>
+          <div class="setup-id">
+            <label class="logo-pick" id="logoPick"><input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp"><span class="logo-img" id="logoImg">${L("Logo", "Logo")}</span></label>
+            <div class="setup-fields">
+              <label class="field"><span>${L("Ad", "Name")}</span><div class="input"><input name="name" maxlength="32" placeholder="${L("Ör. Acme Coin", "e.g. Acme Coin")}"></div></label>
+              <label class="field"><span>${L("Sembol", "Symbol")}</span><div class="input"><input name="symbol" maxlength="10" placeholder="ACME" style="text-transform:uppercase"></div></label>
+            </div>
+          </div>
+          <p class="note">${L("Logo kare olarak 256 px'e küçültülür. Ad, sembol ve logo Solana'daki token bilgisine yazılır.", "The logo is cropped square to 256 px. Name, symbol and logo are written to the token's Solana metadata.")}</p>
+        </section>
+        <section class="panel setup-step"><h2>${L("Fiyat ve başlangıç arzı", "Price and starting supply")}</h2>
+          <div class="grid2">
+            <label class="field"><span>${L("Başlangıç fiyatı", "Starting price")}</span><div class="input"><input name="price" inputmode="decimal" value="${inNum("0.1")}"><span class="unit">USDT</span></div></label>
+            <label class="field"><span>${L("Başlangıç arzı (size verilir)", "Starting supply (yours)")}</span><div class="input"><input name="initialSupply" inputmode="decimal" value="${inNum("10000")}"><span class="unit" data-sym>TOKEN</span></div></label>
+          </div>
+          <fieldset class="motion"><legend>${L("Fiyat hareketi", "Price movement")}</legend>
+            ${MOTIONS.map(([v, t, d], i) => `<label><input type="radio" name="motion" value="${v}"${i === 0 ? " checked" : ""}><b>${t}</b><span>${d}</span></label>`).join("")}</fieldset>
+          <p class="note">${L("Sonrasında arz sabit değildir: her alımda yeni token basılır, her satışta yakılır. Başlangıç arzının karşılığı olan USDT kasaya konur.", "Supply isn't fixed afterwards: every buy mints new tokens, every sale burns them. USDT matching the starting supply goes into the vault.")}</p>
+        </section>
+        <section class="panel setup-step"><h2>${L("Geliştirici payı", "Developer allocation")}</h2>
+          <div class="grid2">
+            <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input name="devAmount" inputmode="decimal" value="0"><span class="unit" data-sym>TOKEN</span></div></label>
+            ${sim ? "" : `<label class="field"><span>${L("Cüzdan", "Wallet")}</span><div class="input"><input name="devWallet" placeholder="${L("Boşsa bağlanan cüzdan", "Connected wallet if empty")}"></div></label>`}
+          </div>
+          <p class="note">${L("90 günlük planda kilitli stake olarak başlar ve günlük %1 kazanır. Kilit açılınca pay ve ödülü birlikte basılır; o güne kadar arz ve fiyat etkilenmez. Pay herkese açık olarak Piyasa sayfasında görünür.", "Starts as a stake locked in the 90-day plan, earning 1% a day. When the lock ends the allocation and its reward are minted together; until then supply and price are untouched. It's shown publicly on the Market page.")}</p>
+        </section>
+      </form>
+      <aside class="panel setup-sum"><div class="panel-b">
+        <div class="sum-head"><span class="logo-img sm" id="sumLogo"></span><div><b id="sumName">–</b><span id="sumSym" class="note"></span></div></div>
+        <div class="rows" id="sumRows"><div><span>${L("Bilgileri girin", "Fill in the details")}</span><span></span></div></div>
+        <div id="sumWarn"></div>
+        <button class="btn block" id="launch" type="button">${L("Tokeni oluştur", "Create token")}</button>
+        <p class="note" id="launchNote">${sim ? L("Demo: işlem gerçekleşmez, taklit zincirde kurulur.", "Demo: nothing real happens; it's set up on the simulated chain.") : L("İki işlem imzalanır: tokeni oluşturma ve ilk likidite. Ağ ücreti yaklaşık 0,03 SOL.", "You'll sign two transactions: creating the token and the first liquidity. Network fee about 0.03 SOL.")}</p>
+      </div></aside>
+    </div>`;
+
+  const form = $("#setupForm");
+  const input = () => {
+    const f = new FormData(form);
+    return {
+      name: String(f.get("name") || "").trim(),
+      symbol: String(f.get("symbol") || "").trim().toUpperCase(),
+      logo: st.logo,
+      price: toApi(f.get("price") || ""),
+      initialSupply: toApi(f.get("initialSupply") || ""),
+      motion: f.get("motion"),
+      devAmount: toApi(f.get("devAmount") || "0") || "0",
+      devWallet: String(f.get("devWallet") || "").trim() || undefined,
+      wallet: st.wallet,
+    };
+  };
+
+  function renderSum() {
+    const x = input();
+    $("#sumName").textContent = x.name || L("Token adı", "Token name");
+    $("#sumSym").textContent = x.symbol ? ` ${x.symbol}` : "";
+    $$("[data-sym]", app).forEach((e) => (e.textContent = x.symbol || "TOKEN"));
+    $("#sumLogo").style.backgroundImage = st.logo ? `url(${st.logo})` : "";
+    const s = st.summary;
+    if (!s) {
+      $("#sumRows").innerHTML = `<div><span>${esc(st.err || L("Bilgileri girin", "Fill in the details"))}</span><span></span></div>`;
+      $("#sumWarn").innerHTML = "";
+      return;
+    }
+    const sy = esc(s.symbol);
+    $("#sumRows").innerHTML = `
+      <div><span>${L("Başlangıç fiyatı", "Starting price")}</span><b class="num">${fmtPrice(s.startPrice)} USDT</b></div>
+      <div><span>${L("Size verilecek", "You receive")}</span><span class="num">${fmtAmt(s.initialSupply)} ${sy}</span></div>
+      <div><span>${L("Kasaya konacak", "Into the vault")}</span><b class="num">${fmtAmt(s.reserveUsdt)} USDT</b></div>
+      <div><span>${L("500 USDT alımın etkisi", "Impact of a 500 USDT buy")}</span><span class="num">+${pct(s.impact500 * 100, 2)}</span></div>
+      <div><span>${L("İşlem ücreti", "Trading fee")}</span><span>${pct(s.feePct, 0)}</span></div>
+      <div><span>${L("Stake planı", "Staking plan")}</span><span>${s.plan.lockDays} ${L("gün", "days")}, ${L("günlük", "daily")} ${pct(s.plan.dailyPct, 0)}</span></div>
+      ${s.dev ? `<div><span>${L("Geliştirici payı", "Developer allocation")}</span><span class="num">${fmtAmt(s.dev.amount)} ${sy}</span></div>
+      <div><span>${L(`${s.dev.lockDays} gün sonra basılacak`, `Minted after ${s.dev.lockDays} days`)}</span><b class="num">${fmtAmt(s.dev.total)} ${sy}</b></div>` : ""}
+      ${st.walletInfo ? `<div><span>${L("Cüzdanda", "In wallet")}</span><span class="num">${fmtAmt(st.walletInfo.usdt)} USDT · ${fmt(st.walletInfo.sol, 3)} SOL</span></div>` : ""}`;
+    const devShare = s.dev ? s.dev.total / (s.initialSupply + s.dev.total) : 0;
+    $("#sumWarn").innerHTML = s.dev && devShare > 0.2
+      ? `<div class="warn">${L(`Kilit açıldığında arz birden ${fmtAmt(s.dev.total)} ${sy} artar. Bu tokenler satılırsa ödeme alıcıların kasaya koyduğu USDT'den yapılır ve fiyat sert düşer. Alıcılar bunu Piyasa sayfasında görür.`, `When the lock ends, supply jumps by ${fmtAmt(s.dev.total)} ${sy}. If they're sold, payment comes from the USDT buyers put in the vault and the price drops sharply. Buyers see this on the Market page.`)}</div>`
+      : "";
+  }
+
+  let t = null, seq = 0;
+  const refresh = () => {
+    clearTimeout(t);
+    renderSum();
+    t = setTimeout(async () => {
+      const my = ++seq;
+      const x = input();
+      if (!x.name || !x.symbol || !x.price || !x.initialSupply) { st.summary = null; st.err = null; return renderSum(); }
+      try {
+        const r = await api("POST", "/api/admin/setup/prepare", { ...x, logo: undefined });
+        if (my !== seq) return;
+        st.summary = r.summary; st.err = null; st.walletInfo = r.wallet || null;
+      } catch (e) {
+        if (my !== seq) return;
+        st.summary = null; st.err = e.message;
+      }
+      renderSum();
+    }, 350);
+  };
+  form.addEventListener("input", refresh);
+  $("#logoFile").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      st.logo = await readLogo(f);
+      $("#logoImg").style.backgroundImage = `url(${st.logo})`;
+      $("#logoImg").textContent = "";
+      renderSum();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  };
+
+  if (!sim) {
+    $("#connect").onclick = () => busy($("#connect"), async () => {
+      await loadScript("/chain.js");
+      const w = window.MstChain.findWallet();
+      if (!w) throw new Error(L("Solana cüzdanı bulunamadı. Phantom ya da Solflare eklentisini kurun.", "No Solana wallet found. Install the Phantom or Solflare extension."));
+      await w.connect();
+      st.provider = w;
+      st.wallet = w.publicKey.toString();
+      $("#walletAddr").textContent = st.wallet;
+      $("#connect").textContent = L("Bağlandı", "Connected");
+      refresh();
+    });
+  }
+
+  $("#launch").onclick = () => busy($("#launch"), async () => {
+    const x = input();
+    if (!sim && !st.wallet) throw new Error(L("Önce cüzdanı bağlayın.", "Connect your wallet first."));
+    const s = st.summary;
+    if (!s) throw new Error(st.err || L("Bilgileri tamamlayın.", "Complete the details."));
+    const ok = await confirmDialog({
+      title: L(`${s.symbol} oluşturulsun mu?`, `Create ${s.symbol}?`),
+      body: `<p>${L("Bu işlem geri alınamaz. Ad, sembol, başlangıç fiyatı ve geliştirici payı sonradan değiştirilemez.", "This can't be undone. Name, symbol, starting price and the developer allocation can't be changed later.")}</p>`,
+      confirm: L("Oluştur", "Create"),
+    });
+    if (!ok) return;
+    let done;
+    if (sim) {
+      done = await api("POST", "/api/admin/setup/complete", x);
+    } else {
+      const prep = await api("POST", "/api/admin/setup/prepare", { ...x, build: true });
+      const txs = prep.txs.map((b) => window.MstChain.txFromBase64(b));
+      const signed = st.provider.signAllTransactions ? await st.provider.signAllTransactions(txs) : await Promise.all(txs.map((tx) => st.provider.signTransaction(tx)));
+      $("#launchNote").textContent = L("İşlemler gönderiliyor, onay bekleniyor…", "Sending transactions, waiting for confirmation…");
+      done = await api("POST", "/api/admin/setup/complete", { market: prep.market, signed: signed.map((tx) => window.MstChain.txToBase64(tx, true)) });
+    }
+    S.config = await api("GET", "/api/config");
+    document.title = `${S.config.token.symbol} Stake`;
+    toast(L(`${done.token.symbol} oluşturuldu.`, `${done.token.symbol} created.`));
+    location.hash = "#/piyasa";
+    router();
+  });
+  renderSum();
+}
+
+const ROUTES = { kurulum: viewSetup, hazirlaniyor: viewNotReady, giris: viewAuth, piyasa: viewMarket, stake: viewStake, cuzdan: viewWallet, davet: viewInvite, yonetim: viewAdmin };
 
 // Üye ekranlarında sayfa başlığını ve özet rakamları erken alım sayfasındaki gibi
 // koyu, tam genişlikte bir üst bölüme taşır ve arkasına dijital yağmuru ekler.
@@ -1099,6 +1331,8 @@ async function router() {
     return;
   }
   if (S.me && route === "giris") route = "piyasa";
+  if (S.config.setupNeeded && S.me) route = S.me.role === "admin" ? "kurulum" : "hazirlaniyor";
+  if (!S.config.setupNeeded && (route === "kurulum" || route === "hazirlaniyor")) route = "piyasa";
   renderTopbar(route);
   const app = $("#app");
   if (app.dataset.route !== route) window.scrollTo(0, 0);

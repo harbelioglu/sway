@@ -11,12 +11,15 @@
 //!   arzın tamamı satılsa bile ödenen toplam kasadaki USDT'yi aşamaz.
 //! - Stake: kullanıcı MST'yi programa kilitler, ödül günlük orana göre program tarafından basılır.
 //!   Basılan ödül arzı artırır, kasa değişmez; bu yüzden ödül basıldıkça fiyat düşer.
-//! - Kurucu payı: ilk likiditeden önce, yalnızca bir kez, en az 180 gün kilitli bir kurucu stake'i
+//! - Kurucu (geliştirici) payı: ilk likiditeden önce, yalnızca bir kez, en az 90 gün kilitli bir kurucu stake'i
 //!   açılabilir. Kilit bitene kadar hiçbir token basılmaz (arz ve fiyat etkilenmez); kilit bitince
 //!   pay ve kilit boyunca biriken ödül birlikte basılır. Miktar, oran ve tarih zincirde herkese açıktır.
 //! - Referans: bir üyenin davet edeni zincirde bir kez kaydedilir. Davet edilenin referanslı ilk
 //!   alımında, basılan MST'nin %2'si kadar MST davet edenin adına basılır ve 1 numaralı planın
 //!   (plan 0) koşullarıyla kilitli stake olarak açılır. Bu stake vade dolmadan bozdurulamaz.
+//! - Çok müşterili: tek program birden çok tokeni barındırır. Her token kendi `config` hesabı
+//!   (tohumu kurucunun seçtiği `market` anahtarı) ve ona bağlı basım, kasa, stake ve kayıt hesaplarıyla
+//!   tamamen ayrıdır.
 //! - Yönetici yalnızca planları, ücreti ve duraklatmayı değiştirebilir; token basamaz,
 //!   kasadan para çekemez. Yönetici yetkisi kalıcı olarak bırakılabilir.
 
@@ -38,7 +41,7 @@ pub const MAX_FEE_BPS: u16 = 500; // %5
 pub const MAX_DAILY_BPS: u16 = 1_000; // günlük %10
 pub const MAX_PENALTY_BPS: u16 = 5_000; // %50
 /// Kurucu payı en az bu kadar gün kilitli kalır
-pub const MIN_FOUNDER_LOCK_DAYS: u16 = 180;
+pub const MIN_FOUNDER_LOCK_DAYS: u16 = 90;
 /// Kurucu payı üst sınırı (1 milyar MST)
 pub const MAX_FOUNDER_AMOUNT: u64 = 1_000_000_000 * 1_000_000;
 /// Sanal arz üst sınırı (10 milyar MST): (S + V)² hesabı taşmasın diye
@@ -66,7 +69,9 @@ pub mod mst_protocol {
         }
         require!(args.name.len() <= 32 && args.symbol.len() <= 10 && args.uri.len() <= 200, MstError::MetadataTooLong);
 
+        require!(args.market != Pubkey::default(), MstError::InvalidMarket);
         let config = &mut ctx.accounts.config;
+        config.market = args.market;
         config.admin = ctx.accounts.payer.key();
         config.mint = ctx.accounts.mint.key();
         config.reserve_mint = ctx.accounts.reserve_mint.key();
@@ -93,7 +98,8 @@ pub mod mst_protocol {
             ),
             lamports,
         )?;
-        let seeds: &[&[u8]] = &[CONFIG_SEED, &[ctx.bumps.config]];
+        let market = args.market;
+        let seeds: &[&[u8]] = &[CONFIG_SEED, market.as_ref(), &[ctx.bumps.config]];
         token_interface::token_metadata_initialize(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.to_account_info(),
@@ -256,6 +262,7 @@ pub mod mst_protocol {
         let now = Clock::get()?.unix_timestamp;
         let pos = &mut ctx.accounts.position;
         pos.owner = ctx.accounts.referral.referrer;
+        pos.config = ctx.accounts.config.key();
         pos.nonce = nonce;
         pos.plan_index = REFERRAL_PLAN as u8;
         pos.amount = bonus;
@@ -349,6 +356,7 @@ pub mod mst_protocol {
         let now = Clock::get()?.unix_timestamp;
         let pos = &mut ctx.accounts.position;
         pos.owner = ctx.accounts.owner.key();
+        pos.config = ctx.accounts.config.key();
         pos.nonce = nonce;
         pos.plan_index = plan_index;
         pos.amount = amount;
@@ -396,7 +404,8 @@ pub mod mst_protocol {
         require!(!(early && pos.locked), MstError::StakeLocked);
         let penalty = if early { mul_div(amount as u128, pos.penalty_bps as u128, BPS) as u64 } else { 0 };
         let reward = if early { 0 } else { pending_reward(pos, now) };
-        let seeds: &[&[u8]] = &[CONFIG_SEED, &[ctx.accounts.config.bump]];
+        let market = ctx.accounts.config.market;
+        let seeds: &[&[u8]] = &[CONFIG_SEED, market.as_ref(), &[ctx.accounts.config.bump]];
 
         if penalty > 0 {
             token_interface::burn(
@@ -474,6 +483,8 @@ pub mod mst_protocol {
 #[account]
 #[derive(InitSpace)]
 pub struct Config {
+    /// Bu tokenin tohum anahtarı (config PDA'sı [b"config", market])
+    pub market: Pubkey,
     pub admin: Pubkey,
     pub mint: Pubkey,
     pub reserve_mint: Pubkey,
@@ -505,6 +516,7 @@ pub struct Plan {
 #[derive(InitSpace)]
 pub struct Position {
     pub owner: Pubkey,
+    pub config: Pubkey,
     pub nonce: u64,
     pub plan_index: u8,
     pub amount: u64,
@@ -552,6 +564,7 @@ pub struct FounderStake {
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
 pub struct InitArgs {
+    pub market: Pubkey,
     pub name: String,
     pub symbol: String,
     pub uri: String,
@@ -560,15 +573,16 @@ pub struct InitArgs {
 }
 
 #[derive(Accounts)]
+#[instruction(args: InitArgs)]
 pub struct Initialize<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
-    #[account(init, payer = payer, space = 8 + Config::INIT_SPACE, seeds = [CONFIG_SEED], bump)]
+    #[account(init, payer = payer, space = 8 + Config::INIT_SPACE, seeds = [CONFIG_SEED, args.market.as_ref()], bump)]
     pub config: Box<Account<'info, Config>>,
     #[account(
         init,
         payer = payer,
-        seeds = [b"mint"],
+        seeds = [b"mint", config.key().as_ref()],
         bump,
         mint::decimals = DECIMALS,
         mint::authority = config,
@@ -582,7 +596,7 @@ pub struct Initialize<'info> {
     #[account(
         init,
         payer = payer,
-        seeds = [b"reserve"],
+        seeds = [b"reserve", config.key().as_ref()],
         bump,
         token::mint = reserve_mint,
         token::authority = config,
@@ -592,7 +606,7 @@ pub struct Initialize<'info> {
     #[account(
         init,
         payer = payer,
-        seeds = [b"stake_vault"],
+        seeds = [b"stake_vault", config.key().as_ref()],
         bump,
         token::mint = mint,
         token::authority = config,
@@ -612,7 +626,7 @@ pub struct SeedLiquidity<'info> {
     pub admin: Signer<'info>,
     #[account(
         mut,
-        seeds = [CONFIG_SEED],
+        seeds = [CONFIG_SEED, config.market.as_ref()],
         bump = config.bump,
         has_one = admin @ MstError::Unauthorized,
         has_one = mint,
@@ -646,7 +660,7 @@ pub struct Buy<'info> {
     #[account(mut)]
     pub buyer: Signer<'info>,
     #[account(
-        seeds = [CONFIG_SEED],
+        seeds = [CONFIG_SEED, config.market.as_ref()],
         bump = config.bump,
         has_one = mint,
         has_one = reserve_mint,
@@ -683,10 +697,12 @@ pub struct RegisterReferrer<'info> {
     pub buyer: Signer<'info>,
     /// Sitenin referans yetkilisi; ortak imzası olmadan davet kaydı açılmaz.
     pub authority: Signer<'info>,
-    #[account(seeds = [REFERRAL_AUTH_SEED], bump = referral_authority.bump,
+    #[account(seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [REFERRAL_AUTH_SEED, config.key().as_ref()], bump = referral_authority.bump,
         constraint = referral_authority.authority == authority.key() @ MstError::Unauthorized)]
     pub referral_authority: Box<Account<'info, ReferralAuthority>>,
-    #[account(init, payer = buyer, space = 8 + Referral::INIT_SPACE, seeds = [b"referral", buyer.key().as_ref()], bump)]
+    #[account(init, payer = buyer, space = 8 + Referral::INIT_SPACE, seeds = [b"referral", config.key().as_ref(), buyer.key().as_ref()], bump)]
     pub referral: Box<Account<'info, Referral>>,
     pub system_program: Program<'info, System>,
 }
@@ -698,7 +714,7 @@ pub struct BuyReferred<'info> {
     pub buyer: Signer<'info>,
     #[account(
         mut,
-        seeds = [CONFIG_SEED],
+        seeds = [CONFIG_SEED, config.market.as_ref()],
         bump = config.bump,
         has_one = mint,
         has_one = reserve_mint,
@@ -726,13 +742,13 @@ pub struct BuyReferred<'info> {
         associated_token::token_program = token_program,
     )]
     pub buyer_token: Box<InterfaceAccount<'info, TokenAccount>>,
-    #[account(mut, seeds = [b"referral", buyer.key().as_ref()], bump = referral.bump, has_one = buyer @ MstError::Unauthorized)]
+    #[account(mut, seeds = [b"referral", config.key().as_ref(), buyer.key().as_ref()], bump = referral.bump, has_one = buyer @ MstError::Unauthorized)]
     pub referral: Box<Account<'info, Referral>>,
     #[account(
         init,
         payer = buyer,
         space = 8 + Position::INIT_SPACE,
-        seeds = [b"position", referral.referrer.as_ref(), &nonce.to_le_bytes()],
+        seeds = [b"position", config.key().as_ref(), referral.referrer.as_ref(), &nonce.to_le_bytes()],
         bump,
     )]
     pub position: Box<Account<'info, Position>>,
@@ -747,7 +763,7 @@ pub struct Sell<'info> {
     #[account(mut)]
     pub seller: Signer<'info>,
     #[account(
-        seeds = [CONFIG_SEED],
+        seeds = [CONFIG_SEED, config.market.as_ref()],
         bump = config.bump,
         has_one = mint,
         has_one = reserve_mint,
@@ -775,7 +791,7 @@ pub struct Sell<'info> {
 pub struct Stake<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
-    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = mint, has_one = stake_vault)]
+    #[account(mut, seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = mint, has_one = stake_vault)]
     pub config: Box<Account<'info, Config>>,
     pub mint: Box<InterfaceAccount<'info, Mint>>,
     #[account(mut)]
@@ -786,7 +802,7 @@ pub struct Stake<'info> {
         init,
         payer = owner,
         space = 8 + Position::INIT_SPACE,
-        seeds = [b"position", owner.key().as_ref(), &nonce.to_le_bytes()],
+        seeds = [b"position", config.key().as_ref(), owner.key().as_ref(), &nonce.to_le_bytes()],
         bump,
     )]
     pub position: Box<Account<'info, Position>>,
@@ -797,7 +813,7 @@ pub struct Stake<'info> {
 #[derive(Accounts)]
 pub struct Claim<'info> {
     pub owner: Signer<'info>,
-    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = mint, has_one = stake_vault)]
+    #[account(mut, seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = mint, has_one = stake_vault)]
     pub config: Box<Account<'info, Config>>,
     #[account(mut)]
     pub mint: Box<InterfaceAccount<'info, Mint>>,
@@ -807,7 +823,7 @@ pub struct Claim<'info> {
     pub owner_token: Box<InterfaceAccount<'info, TokenAccount>>,
     #[account(
         mut,
-        seeds = [b"position", owner.key().as_ref(), &position.nonce.to_le_bytes()],
+        seeds = [b"position", config.key().as_ref(), owner.key().as_ref(), &position.nonce.to_le_bytes()],
         bump = position.bump,
         has_one = owner @ MstError::Unauthorized,
     )]
@@ -819,7 +835,7 @@ pub struct Claim<'info> {
 pub struct Unstake<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
-    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = mint, has_one = stake_vault)]
+    #[account(mut, seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = mint, has_one = stake_vault)]
     pub config: Box<Account<'info, Config>>,
     #[account(mut)]
     pub mint: Box<InterfaceAccount<'info, Mint>>,
@@ -830,7 +846,7 @@ pub struct Unstake<'info> {
     #[account(
         mut,
         close = owner,
-        seeds = [b"position", owner.key().as_ref(), &position.nonce.to_le_bytes()],
+        seeds = [b"position", config.key().as_ref(), owner.key().as_ref(), &position.nonce.to_le_bytes()],
         bump = position.bump,
         has_one = owner @ MstError::Unauthorized,
     )]
@@ -842,9 +858,9 @@ pub struct Unstake<'info> {
 pub struct CreateFounderStake<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
+    #[account(seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
     pub config: Box<Account<'info, Config>>,
-    #[account(init, payer = admin, space = 8 + FounderStake::INIT_SPACE, seeds = [b"founder"], bump)]
+    #[account(init, payer = admin, space = 8 + FounderStake::INIT_SPACE, seeds = [b"founder", config.key().as_ref()], bump)]
     pub founder: Box<Account<'info, FounderStake>>,
     pub system_program: Program<'info, System>,
 }
@@ -853,11 +869,11 @@ pub struct CreateFounderStake<'info> {
 pub struct ReleaseFounder<'info> {
     #[account(mut)]
     pub beneficiary: Signer<'info>,
-    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = mint)]
+    #[account(seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = mint)]
     pub config: Box<Account<'info, Config>>,
     #[account(mut)]
     pub mint: Box<InterfaceAccount<'info, Mint>>,
-    #[account(mut, seeds = [b"founder"], bump = founder.bump, has_one = beneficiary @ MstError::Unauthorized)]
+    #[account(mut, seeds = [b"founder", config.key().as_ref()], bump = founder.bump, has_one = beneficiary @ MstError::Unauthorized)]
     pub founder: Box<Account<'info, FounderStake>>,
     #[account(
         init_if_needed,
@@ -876,9 +892,9 @@ pub struct ReleaseFounder<'info> {
 pub struct SetReferralAuthority<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
+    #[account(seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
     pub config: Box<Account<'info, Config>>,
-    #[account(init_if_needed, payer = admin, space = 8 + ReferralAuthority::INIT_SPACE, seeds = [REFERRAL_AUTH_SEED], bump)]
+    #[account(init_if_needed, payer = admin, space = 8 + ReferralAuthority::INIT_SPACE, seeds = [REFERRAL_AUTH_SEED, config.key().as_ref()], bump)]
     pub referral_authority: Box<Account<'info, ReferralAuthority>>,
     pub system_program: Program<'info, System>,
 }
@@ -886,7 +902,7 @@ pub struct SetReferralAuthority<'info> {
 #[derive(Accounts)]
 pub struct Admin<'info> {
     pub admin: Signer<'info>,
-    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
+    #[account(mut, seeds = [CONFIG_SEED, config.market.as_ref()], bump = config.bump, has_one = admin @ MstError::Unauthorized)]
     pub config: Box<Account<'info, Config>>,
 }
 
@@ -982,6 +998,8 @@ pub enum MstError {
     ReferralUsed,
     #[msg("Bu stake vade dolmadan bozdurulamaz")]
     StakeLocked,
+    #[msg("Token anahtarı geçersiz")]
+    InvalidMarket,
 }
 
 // ---------------------------------------------------------------------- yardımcılar
@@ -1160,7 +1178,8 @@ fn mint_tokens<'info>(
     config: &Account<'info, Config>,
     amount: u64,
 ) -> Result<()> {
-    let seeds: &[&[u8]] = &[CONFIG_SEED, &[config.bump]];
+    let market = config.market;
+    let seeds: &[&[u8]] = &[CONFIG_SEED, market.as_ref(), &[config.bump]];
     token_interface::mint_to(
         CpiContext::new_with_signer(
             token_program.to_account_info(),
@@ -1202,7 +1221,8 @@ fn transfer_reserve_out<'info>(
     config: &Account<'info, Config>,
     amount: u64,
 ) -> Result<()> {
-    let seeds: &[&[u8]] = &[CONFIG_SEED, &[config.bump]];
+    let market = config.market;
+    let seeds: &[&[u8]] = &[CONFIG_SEED, market.as_ref(), &[config.bump]];
     token_interface::transfer_checked(
         CpiContext::new_with_signer(
             program.to_account_info(),
@@ -1304,6 +1324,7 @@ mod tests {
     fn odul_vade_sonunda_durur() {
         let p = Position {
             owner: Pubkey::default(),
+            config: Pubkey::default(),
             nonce: 0,
             plan_index: 0,
             amount: 1_000_000_000, // 1.000 MST

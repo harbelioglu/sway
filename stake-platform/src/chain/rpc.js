@@ -11,9 +11,16 @@ const DECIMALS = 6;
 const MIN_SOL = 0.006 * LAMPORTS_PER_SOL;
 const TOPUP_SOL = 0.012 * LAMPORTS_PER_SOL;
 
-function createRpcChain({ rpcUrl, programId, feePayer, referralAuthority }) {
-  const client = M.createClient({ rpcUrl, programId });
-  const { connection } = client;
+function createRpcChain({ rpcUrl, programId, market, feePayer, referralAuthority }) {
+  // Token kurulmadan önce market yoktur; kurulum sihirbazı tamamlanınca setMarket ile bağlanır.
+  let current = market ? M.createClient({ rpcUrl, programId, market }) : null;
+  const client = new Proxy({}, {
+    get(_, k) {
+      if (!current) throw new Error("Token henüz kurulmadı");
+      return current[k];
+    },
+  });
+  const connection = new web3.Connection(rpcUrl, "confirmed");
   let stateCache = null;
 
   const walletOf = (signer) => ({
@@ -66,6 +73,38 @@ function createRpcChain({ rpcUrl, programId, feePayer, referralAuthority }) {
 
   return {
     kind: "solana",
+    get market() {
+      return current?.market ?? null;
+    },
+    setMarket(m) {
+      current = M.createClient({ rpcUrl, programId, market: m });
+      stateCache = null;
+    },
+    /** Yeni bir token için başlatma işlemlerini hazırlar (yönetici cüzdanı imzalayacak) */
+    async buildLaunch(market, params) {
+      const c = M.createClient({ rpcUrl, programId, market });
+      const r = await c.buildLaunch(params);
+      return { ...r, txs: r.txs.map((t) => M.txToBase64(t)) };
+    },
+    async sendLaunch(market, signed) {
+      return M.createClient({ rpcUrl, programId, market }).sendSigned(signed);
+    },
+    /** Zincirdeki tokenin yöneticisi (yoksa null) */
+    async launchedAdmin(market) {
+      const c = M.createClient({ rpcUrl, programId, market });
+      const cfg = await c.program.account.config.fetchNullable(c.configAddress);
+      return cfg ? { admin: cfg.admin.toBase58(), seeded: cfg.liquiditySeeded } : null;
+    },
+    newMarket: () => M.newMarket(),
+    async walletBalances(owner, reserveMint) {
+      const o = new PublicKey(owner);
+      const ata = spl.getAssociatedTokenAddressSync(new PublicKey(reserveMint), o, false, spl.TOKEN_PROGRAM_ID);
+      const [sol, usdt] = await Promise.all([
+        connection.getBalance(o, "confirmed"),
+        connection.getTokenAccountBalance(ata).then((r) => BigInt(r.value.amount)).catch(() => 0n),
+      ]);
+      return { sol: sol / LAMPORTS_PER_SOL, usdt };
+    },
     now: () => Math.floor(Date.now() / 1000),
     connection,
     state,
@@ -102,7 +141,7 @@ function createRpcChain({ rpcUrl, programId, feePayer, referralAuthority }) {
       return out;
     },
     async allPositions() {
-      const all = await client.program.account.position.all([{ dataSize: client.program.account.position.size }]);
+      const all = await client.program.account.position.all(client.positionFilters());
       const big = (bn) => BigInt(bn.toString());
       return all
         .map(({ publicKey, account: a }) => ({

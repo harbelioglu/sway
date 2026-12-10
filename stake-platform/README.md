@@ -96,6 +96,31 @@ CUSTODY_MASTER_SEED=<openssl rand -hex 32 çıktısı>
 Sunucu açılırken ağ ücreti cüzdanının adresini konsola yazar; o adrese biraz SOL gönderin
 (0,1 SOL birkaç yüz üye işlemine yeter).
 
+### Token kurulumu (white label)
+
+Her müşteri kendi sunucusunda sitenin bir kopyasını çalıştırır. Solana programı hepsi için ortaktır;
+her tokenin kendi kasası, arzı, stake'leri ve davet kayıtları ayrıdır.
+
+1. `.env` dosyasında `SOLANA_USDT_MINT` (ana ağda boş bırakın) ve `SITE_URL` ayarlayın,
+   `SOLANA_MARKET` boş kalsın.
+2. Siteyi açıp yönetici hesabıyla girin. Site kurulum sihirbazını açar; üyeler kurulum bitene kadar
+   "Site hazırlanıyor" görür.
+3. Phantom ya da Solflare cüzdanınızı bağlayın. Bu cüzdan tokenin yöneticisi olur.
+4. Token adını, sembolünü ve logosunu, başlangıç fiyatını, başlangıç arzını, fiyatın ne kadar
+   hareket edeceğini ve geliştirici payını seçin. Sağdaki özet kasaya konacak USDT'yi gösterir.
+5. "Tokeni oluştur" deyin ve cüzdanınızda iki işlemi imzalayın. Ağ ücreti yaklaşık 0,03 SOL;
+   başlangıç arzının karşılığı olan USDT cüzdanınızdan kasaya geçer.
+
+Sonrasında her şey kendiliğinden çalışır: alımda basım, satımda yakım, 90 günlük stake ve davet ödülü.
+
+**Geliştirici payı** 90 gün kilitli stake olarak başlar ve günlük %1 kazanır. Kilit açılınca pay ve
+ödülü birlikte basılır; o güne kadar arz ve fiyat etkilenmez. Miktar, cüzdan ve açılış tarihi
+Piyasa sayfasında herkese açık görünür. Üst sınırı yoktur: büyük bir pay kilit açıldığında satılırsa
+ödemesi alıcıların kasaya koyduğu USDT'den yapılır ve fiyat sert düşer.
+
+Kurulum sihirbazını demoda denemek için alttaki şeritte "Kendi tokenini kur" düğmesine iki kez basın
+(ya da sunucuyu `DEMO_MODE=true SETUP_DEMO=true` ile başlatın).
+
 ### Hızlı deneme (demo modu)
 
 ```bash

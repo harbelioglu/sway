@@ -6,6 +6,7 @@
       <button type="button" class="btn ghost sm" data-adv="1"></button>
       <button type="button" class="btn ghost sm" data-adv="30"></button>
       <button type="button" class="btn ghost sm" id="demoReset"></button>
+      <button type="button" class="btn ghost sm" id="demoSetup"></button>
     </div>
   </div>
 </div>
@@ -32,6 +33,18 @@
   });
   const reset = document.getElementById("demoReset");
   reset.textContent = resetLabel;
+  const setup = document.getElementById("demoSetup");
+  const setupLabel = L("Kendi tokenini kur", "Set up your own token");
+  setup.textContent = setupLabel;
+  let armedS = null;
+  setup.onclick = () => {
+    if (armedS) return window.stakeDemo.reset(true);
+    setup.textContent = L("Demo silinsin mi?", "Clear the demo?");
+    armedS = setTimeout(() => { armedS = null; setup.textContent = setupLabel; }, 3000);
+  };
+  if (window.stakeDemo.blank()) document.getElementById("demoText").innerHTML = L(
+    "<b>Demo</b> · Token kurulumu. Yönetici: <code>admin@demo.dev</code> / <code>Admin12345</code>",
+    "<b>Demo</b> · Token setup. Admin: <code>admin@demo.dev</code> / <code>Admin12345</code>");
   let armed = null;
   reset.onclick = () => {
     if (armed) return window.stakeDemo.reset();

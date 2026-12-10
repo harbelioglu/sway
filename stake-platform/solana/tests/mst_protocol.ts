@@ -37,13 +37,16 @@ describe("MST protokolü", () => {
   const other = Keypair.generate();
   const usdtMint = Keypair.generate().publicKey;
 
-  const pda = (seed: string) => PublicKey.findProgramAddressSync([Buffer.from(seed)], program.programId)[0];
+  // Her token kendi `market` anahtarıyla ayrı bir config hesabına sahiptir; diğer hesaplar config'e bağlıdır.
+  const market = Keypair.generate().publicKey;
+  const find = (...seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, program.programId)[0];
+  const pda = (seed: string) => find(Buffer.from(seed), config.toBuffer());
   let config: PublicKey, mint: PublicKey, reserveVault: PublicKey, stakeVault: PublicKey;
   const usdtAta = (owner: PublicKey) => getAssociatedTokenAddressSync(usdtMint, owner, false, TOKEN_PROGRAM_ID);
   const mstAta = (owner: PublicKey) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID);
   const positionPda = (owner: PublicKey, nonce: number) =>
     PublicKey.findProgramAddressSync(
-      [Buffer.from("position"), owner.toBuffer(), new BN(nonce).toArrayLike(Buffer, "le", 8)],
+      [Buffer.from("position"), config.toBuffer(), owner.toBuffer(), new BN(nonce).toArrayLike(Buffer, "le", 8)],
       program.programId
     )[0];
 
@@ -124,7 +127,7 @@ describe("MST protokolü", () => {
     setUsdtAccount(user.publicKey, 10_000);
     setUsdtAccount(other.publicKey, 10_000);
 
-    config = pda("config");
+    config = find(Buffer.from("config"), market.toBuffer());
     mint = pda("mint");
     reserveVault = pda("reserve");
     stakeVault = pda("stake_vault");
@@ -132,8 +135,8 @@ describe("MST protokolü", () => {
 
   it("token'ı oluşturur: basma yetkisi programda, ad ve sembol token içinde", async () => {
     await program.methods
-      .initialize({ name: "My Stake Token", symbol: "MST", uri: "https://example.com/mst.json", feeBps: 100, plans })
-      .accountsPartial({
+      .initialize({ market, name: "My Stake Token", symbol: "MST", uri: "https://example.com/mst.json", feeBps: 100, plans })
+      .accountsPartial({ config,
         payer: admin.publicKey,
         reserveMint: usdtMint,
         feeRecipient: usdtAta(admin.publicKey),
@@ -151,13 +154,39 @@ describe("MST protokolü", () => {
   const createFounder = (signer: Keypair, lockDays: number, amount = 1_000_000) =>
     program.methods
       .createFounderStake(other.publicKey, units(amount), lockDays, 100)
-      .accountsPartial({ admin: signer.publicKey })
+      .accountsPartial({ config, admin: signer.publicKey })
       .signers([signer])
       .rpc();
 
-  it("kurucu payı: yalnızca yönetici, en az 180 gün kilitle, bir kez açar; şimdi token basılmaz", async () => {
+  it("aynı programda ikinci token: kendi config, basım ve kasa hesaplarıyla ayrı kurulur", async () => {
+    const market2 = Keypair.generate().publicKey;
+    const config2 = find(Buffer.from("config"), market2.toBuffer());
+    await program.methods
+      .initialize({ market: market2, name: "Second Token", symbol: "TWO", uri: "https://example.com/two.json", feeBps: 50, plans })
+      .accountsPartial({ config: config2, payer: user.publicKey, reserveMint: usdtMint, feeRecipient: usdtAta(user.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+      .signers([user])
+      .rpc();
+    const c2 = await program.account.config.fetch(config2);
+    expect(c2.admin.toBase58()).to.equal(user.publicKey.toBase58());
+    expect(c2.market.toBase58()).to.equal(market2.toBase58());
+    expect(c2.mint.toBase58()).to.not.equal(mint.toBase58());
+    expect(c2.reserveVault.toBase58()).to.not.equal(reserveVault.toBase58());
+    // ikinci tokenin yöneticisi birinci tokeni yönetemez
+    await expectError(program.methods.setPaused(true).accountsPartial({ config, admin: user.publicKey }).signers([user]).rpc(), "Unauthorized");
+    // varsayılan anahtar kabul edilmez
+    await expectError(
+      program.methods
+        .initialize({ market: PublicKey.default, name: "X", symbol: "X", uri: "", feeBps: 50, plans })
+        .accountsPartial({ config: find(Buffer.from("config"), PublicKey.default.toBuffer()), payer: user.publicKey, reserveMint: usdtMint, feeRecipient: usdtAta(user.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .signers([user])
+        .rpc(),
+      "InvalidMarket"
+    );
+  });
+
+  it("kurucu payı: yalnızca yönetici, en az 90 gün kilitle, bir kez açar; şimdi token basılmaz", async () => {
     await expectError(createFounder(user, 365), "Unauthorized");
-    await expectError(createFounder(admin, 100), "InvalidFounderStake");
+    await expectError(createFounder(admin, 60), "InvalidFounderStake");
     await createFounder(admin, 365);
     const f = await program.account.founderStake.fetch(pda("founder"));
     expect(f.beneficiary.toBase58()).to.equal(other.publicKey.toBase58());
@@ -177,19 +206,19 @@ describe("MST protokolü", () => {
     await expectError(
       program.methods
         .seedLiquidity(units(9_900), units(100_000), new BN("18446744073709551615"))
-        .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .accountsPartial({ config, admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
         .rpc(),
       "InvalidCurve"
     );
     await program.methods
       .seedLiquidity(units(9_900), units(100_000), units(V))
-      .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+      .accountsPartial({ config, admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
       .rpc();
     expect(await price()).to.be.closeTo(0.1, 1e-9);
     await expectError(
       program.methods
         .seedLiquidity(units(1), units(1), units(0))
-        .accountsPartial({ admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
+        .accountsPartial({ config, admin: admin.publicKey, reserveMint: usdtMint, adminReserve: usdtAta(admin.publicKey), reserveTokenProgram: TOKEN_PROGRAM_ID })
         .rpc(),
       "AlreadySeeded"
     );
@@ -198,7 +227,7 @@ describe("MST protokolü", () => {
   const buy = (who: Keypair, usdt: number, minOut = 0) =>
     program.methods
       .buy(units(usdt), units(minOut))
-      .accountsPartial({
+      .accountsPartial({ config,
         buyer: who.publicKey,
         reserveMint: usdtMint,
         feeRecipient: usdtAta(admin.publicKey),
@@ -210,7 +239,7 @@ describe("MST protokolü", () => {
   const sell = (who: Keypair, tokens: number, minOut = 0) =>
     program.methods
       .sell(units(tokens), units(minOut))
-      .accountsPartial({
+      .accountsPartial({ config,
         seller: who.publicKey,
         reserveMint: usdtMint,
         feeRecipient: usdtAta(admin.publicKey),
@@ -253,22 +282,22 @@ describe("MST protokolü", () => {
   it("stake: günlük %1 ödül basılır; cüzdana çekilir veya stake'e eklenir", async () => {
     await program.methods
       .stake(new BN(1), 0, units(5_000))
-      .accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey) })
+      .accountsPartial({ config, owner: user.publicKey, ownerToken: mstAta(user.publicKey) })
       .signers([user])
       .rpc();
     await expectError(
-      program.methods.stake(new BN(9), 0, units(50)).accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey) }).signers([user]).rpc(),
+      program.methods.stake(new BN(9), 0, units(50)).accountsPartial({ config, owner: user.publicKey, ownerToken: mstAta(user.publicKey) }).signers([user]).rpc(),
       "BelowMinimum"
     );
     expect(await tokenBalance(stakeVault)).to.be.closeTo(5_000, 1e-6);
 
     await warp(10 * DAY);
     const before = await tokenBalance(mstAta(user.publicKey));
-    await program.methods.claim(false).accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
+    await program.methods.claim(false).accountsPartial({ config, owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
     expect((await tokenBalance(mstAta(user.publicKey))) - before).to.be.closeTo(500, 0.01); // 5.000 × %1 × 10
 
     await warp(10 * DAY);
-    await program.methods.claim(true).accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
+    await program.methods.claim(true).accountsPartial({ config, owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
     const pos = await program.account.position.fetch(positionPda(user.publicKey, 1));
     expect(num(pos.amount)).to.be.closeTo(5_500, 0.01);
     expect(await tokenBalance(stakeVault)).to.be.closeTo(5_500, 0.01);
@@ -278,7 +307,7 @@ describe("MST protokolü", () => {
     await expectError(
       program.methods
         .unstake()
-        .accountsPartial({ owner: other.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) })
+        .accountsPartial({ config, owner: other.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) })
         .signers([other])
         .rpc(),
       "Error"
@@ -288,10 +317,10 @@ describe("MST protokolü", () => {
   it("vadeden önce çıkış: %45 cayma bedeli yakılır, biriken ödül iptal olur", async () => {
     await buy(other, 500);
     const bal = await tokenBalance(mstAta(other.publicKey));
-    await program.methods.stake(new BN(7), 0, units(2_000)).accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey) }).signers([other]).rpc();
+    await program.methods.stake(new BN(7), 0, units(2_000)).accountsPartial({ config, owner: other.publicKey, ownerToken: mstAta(other.publicKey) }).signers([other]).rpc();
     await warp(5 * DAY);
     const supplyBefore = await supply();
-    await program.methods.unstake().accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 7) }).signers([other]).rpc();
+    await program.methods.unstake().accountsPartial({ config, owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 7) }).signers([other]).rpc();
     expect(await tokenBalance(mstAta(other.publicKey))).to.be.closeTo(bal - 900, 1e-6); // 2.000'in %45'i
     expect(await supply()).to.be.closeTo(supplyBefore - 900, 1e-6);
     expect(await context.banksClient.getAccount(positionPda(other.publicKey, 7))).to.equal(null);
@@ -302,7 +331,7 @@ describe("MST protokolü", () => {
     const before = await tokenBalance(mstAta(user.publicKey));
     const pos = await program.account.position.fetch(positionPda(user.publicKey, 1));
     const daysLeft = (Number(pos.unlockTs) - Number(pos.lastTs)) / DAY;
-    await program.methods.unstake().accountsPartial({ owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
+    await program.methods.unstake().accountsPartial({ config, owner: user.publicKey, ownerToken: mstAta(user.publicKey), position: positionPda(user.publicKey, 1) }).signers([user]).rpc();
     const gained = (await tokenBalance(mstAta(user.publicKey))) - before;
     expect(gained).to.be.closeTo(5_500 + 5_500 * 0.01 * daysLeft, 0.01);
     expect(await tokenBalance(stakeVault)).to.be.closeTo(0, 1e-6);
@@ -312,17 +341,17 @@ describe("MST protokolü", () => {
     const invited = Keypair.generate();
     context.setAccount(invited.publicKey, { lamports: 10 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
     setUsdtAccount(invited.publicKey, 2_000);
-    const referral = PublicKey.findProgramAddressSync([Buffer.from("referral"), invited.publicKey.toBuffer()], program.programId)[0];
+    const referral = find(Buffer.from("referral"), config.toBuffer(), invited.publicKey.toBuffer());
     const refAuth = Keypair.generate();
     const register = (ref: PublicKey, auth: Keypair = refAuth) =>
-      program.methods.registerReferrer(ref).accountsPartial({ buyer: invited.publicKey, referral, authority: auth.publicKey }).signers([invited, auth]).rpc();
+      program.methods.registerReferrer(ref).accountsPartial({ config, buyer: invited.publicKey, referral, authority: auth.publicKey }).signers([invited, auth]).rpc();
     // yetkili ayarlanmadan kayıt açılamaz; yalnızca yönetici ayarlayabilir
     await expectError(register(other.publicKey), "Error");
     await expectError(
-      program.methods.setReferralAuthority(refAuth.publicKey).accountsPartial({ admin: user.publicKey }).signers([user]).rpc(),
+      program.methods.setReferralAuthority(refAuth.publicKey).accountsPartial({ config, admin: user.publicKey }).signers([user]).rpc(),
       "Unauthorized"
     );
-    await program.methods.setReferralAuthority(refAuth.publicKey).accountsPartial({ admin: admin.publicKey }).rpc();
+    await program.methods.setReferralAuthority(refAuth.publicKey).accountsPartial({ config, admin: admin.publicKey }).rpc();
     await expectError(register(other.publicKey, Keypair.generate()), "Unauthorized"); // başka anahtarla olmaz
     await expectError(register(invited.publicKey), "SelfReferral");
     await register(other.publicKey);
@@ -331,7 +360,7 @@ describe("MST protokolü", () => {
     const buyReferred = (usdt: number, nonce: number) =>
       program.methods
         .buyReferred(units(usdt), new BN(0), new BN(nonce))
-        .accountsPartial({
+        .accountsPartial({ config,
           buyer: invited.publicKey,
           reserveMint: usdtMint,
           feeRecipient: usdtAta(admin.publicKey),
@@ -356,11 +385,11 @@ describe("MST protokolü", () => {
     await expectError(buyReferred(100, 43), "ReferralUsed"); // ödül bir kez verilir
 
     const unstake = () =>
-      program.methods.unstake().accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 42) }).signers([other]).rpc();
+      program.methods.unstake().accountsPartial({ config, owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 42) }).signers([other]).rpc();
     await warp(DAY);
     await expectError(unstake(), "StakeLocked"); // vadeden önce bozdurulamaz
     const before = await tokenBalance(mstAta(other.publicKey));
-    await program.methods.claim(false).accountsPartial({ owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 42) }).signers([other]).rpc();
+    await program.methods.claim(false).accountsPartial({ config, owner: other.publicKey, ownerToken: mstAta(other.publicKey), position: positionPda(other.publicKey, 42) }).signers([other]).rpc();
     expect((await tokenBalance(mstAta(other.publicKey))) - before).to.be.closeTo(num(pos.amount) * 0.01, 1e-4); // ödülü çekilebilir
     await warp(90 * DAY);
     const before2 = await tokenBalance(mstAta(other.publicKey));
@@ -376,13 +405,13 @@ describe("MST protokolü", () => {
       const w = Keypair.generate();
       context.setAccount(w.publicKey, { lamports: 10 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
       setUsdtAccount(w.publicKey, 1_000);
-      const referral = PublicKey.findProgramAddressSync([Buffer.from("referral"), w.publicKey.toBuffer()], program.programId)[0];
+      const referral = find(Buffer.from("referral"), config.toBuffer(), w.publicKey.toBuffer());
       try {
         // saldırganın elinde referans yetkilisinin anahtarı yok; kendi anahtarıyla imzalamayı dener
-        await program.methods.registerReferrer(attackerVault.publicKey).accountsPartial({ buyer: w.publicKey, referral, authority: w.publicKey }).signers([w]).rpc();
+        await program.methods.registerReferrer(attackerVault.publicKey).accountsPartial({ config, buyer: w.publicKey, referral, authority: w.publicKey }).signers([w]).rpc();
         await program.methods
           .buyReferred(units(1_000), new BN(0), new BN(900 + i))
-          .accountsPartial({ buyer: w.publicKey, reserveMint: usdtMint, feeRecipient: usdtAta(admin.publicKey), buyerReserve: usdtAta(w.publicKey), referral, position: positionPda(attackerVault.publicKey, 900 + i), reserveTokenProgram: TOKEN_PROGRAM_ID })
+          .accountsPartial({ config, buyer: w.publicKey, reserveMint: usdtMint, feeRecipient: usdtAta(admin.publicKey), buyerReserve: usdtAta(w.publicKey), referral, position: positionPda(attackerVault.publicKey, 900 + i), reserveTokenProgram: TOKEN_PROGRAM_ID })
           .signers([w])
           .rpc();
         got++;
@@ -405,17 +434,17 @@ describe("MST protokolü", () => {
 
   it("yönetim: yetkisiz kişi plan değiştiremez; yönetici yetkisi bırakılınca kimse değiştiremez", async () => {
     await expectError(
-      program.methods.setPaused(true).accountsPartial({ admin: user.publicKey }).signers([user]).rpc(),
+      program.methods.setPaused(true).accountsPartial({ config, admin: user.publicKey }).signers([user]).rpc(),
       "Unauthorized"
     );
-    await program.methods.setPlan(0, { ...plans[0], dailyBps: 120 }).accountsPartial({ admin: admin.publicKey }).rpc();
+    await program.methods.setPlan(0, { ...plans[0], dailyBps: 120 }).accountsPartial({ config, admin: admin.publicKey }).rpc();
     expect((await program.account.config.fetch(config)).plans[0].dailyBps).to.equal(120);
-    await program.methods.transferAdmin(PublicKey.default).accountsPartial({ admin: admin.publicKey }).rpc();
-    await expectError(program.methods.setPaused(true).accountsPartial({ admin: admin.publicKey }).rpc(), "Unauthorized");
+    await program.methods.transferAdmin(PublicKey.default).accountsPartial({ config, admin: admin.publicKey }).rpc();
+    await expectError(program.methods.setPaused(true).accountsPartial({ config, admin: admin.publicKey }).rpc(), "Unauthorized");
   });
 
   const release = (who: Keypair) =>
-    program.methods.releaseFounder().accountsPartial({ beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
+    program.methods.releaseFounder().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
 
   it("kurucu payı: kilit bitmeden basılmaz; kilit bitince pay + 365 günlük ödül bir kez basılır", async () => {
     await expectError(release(other), "FounderLocked");

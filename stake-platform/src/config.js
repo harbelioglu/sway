@@ -7,6 +7,8 @@ module.exports = {
   port: Number(env("PORT", 3000)),
   dbPath: env("DB_PATH", "data/stake.db"),
   demoMode,
+  // Demo: token kurulum sihirbazıyla boş başla (white label denemesi)
+  setupDemo: bool("SETUP_DEMO", false),
   secureCookies: bool("SECURE_COOKIES", false),
   trustProxy: bool("TRUST_PROXY", false),
   sessionDays: Number(env("SESSION_DAYS", 7)),
@@ -25,6 +27,10 @@ module.exports = {
     rpcUrl: env("SOLANA_RPC_URL", "https://api.devnet.solana.com"),
     programId: env("SOLANA_PROGRAM_ID", ""),
     cluster: env("SOLANA_CLUSTER", "devnet"), // devnet | mainnet-beta | localnet (gezgin bağlantıları için)
+    // Token kurulum sihirbazının kullanacağı USDT (ana ağda boşsa gerçek USDT)
+    reserveMint: env("SOLANA_USDT_MINT", ""),
+    // Sihirbaz olmadan kurulmuş eski bir token için (boşsa token sihirbazla kurulur)
+    market: env("SOLANA_MARKET", ""),
   },
   // Üyelerin Solana adresleri bu gizli anahtardan türetilir (64 karakter hex). Kaybolursa adreslerdeki
   // paraya erişilemez, sızarsa çalınabilir: gizli tutun ve yedekleyin. (Eski adı: DEPOSIT_MASTER_SEED)

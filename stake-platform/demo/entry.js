@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v5", off: "stakeDemo.offset.v5", sid: "stakeDemo.sid.v5" };
+const K = { db: "stakeDemo.db.v5", off: "stakeDemo.offset.v5", sid: "stakeDemo.sid.v5", blank: "stakeDemo.blank.v5" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -29,6 +29,8 @@ Object.assign(config, {
   custody: { ...config.custody, masterSeed: "" },
   // Vercel yayınında erken alım sayfası da var; tarihleri derleme ayarlar (DEMO_PRESALE_START/END).
   presale: __DEMO_PRESALE__ || config.presale,
+  // "Kendi tokenini kur" ile boş başlar: kurulum sihirbazı açılır.
+  setupDemo: store.get(K.blank) === "1",
 });
 
 let ctx, app, sid = store.get(K.sid) || "";
@@ -91,6 +93,7 @@ async function seedMarket() {
 let lastSave = 0;
 function saveSoon() { if (realNow() - lastSave > 20000) { lastSave = realNow(); save(); } }
 async function simStep() {
+  if (!ctx.token) return; // token henüz kurulmadı
   const bots = botIds();
   if (!bots.length) return;
   const id = bots[Math.floor(Math.random() * bots.length)];
@@ -113,7 +116,7 @@ const ready = (async () => {
   if (saved) try { globalThis.__SAVED = fromB64(saved); } catch {}
   ctx = { db: openDb(":memory:"), config, now: () => seedClock ?? Math.floor(Date.now() / 1000) };
   custody.init(ctx);
-  if (seed(ctx, () => {})) { await seedMarket(); save(); }
+  if (seed(ctx, () => {})) { if (!config.setupDemo) await seedMarket(); save(); }
   app = createApp(ctx);
   setTimeout(simLoop, 3000);
 })();
@@ -150,6 +153,7 @@ window.fetch = async (input, init = {}) => {
 window.stakeDemo = {
   ready,
   advance(days) { return ready.then(() => { offset += days * 86400; save(); window.dispatchEvent(new HashChangeEvent("hashchange")); }); },
-  reset() { store.del(K.db); store.del(K.off); store.del(K.sid); location.reload(); },
+  reset(blank = false) { store.del(K.db); store.del(K.off); store.del(K.sid); if (blank) store.set(K.blank, "1"); else store.del(K.blank); location.reload(); },
+  blank: () => config.setupDemo,
   now: () => Date.now(),
 };

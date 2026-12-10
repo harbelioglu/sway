@@ -59,9 +59,14 @@ const addressOf = (ctx, userId) => signerFor(ctx, userId).address;
 /** ctx.chain'i kurar. Gerçek modda eksik ayar varsa hata verir. */
 function init(ctx) {
   const c = ctx.config.chain;
+  const token = require("./token");
+  token.load(ctx);
   if (c.mode === "sim") {
     if (!ctx.config.demoMode) throw new Error("CHAIN_MODE=sim yalnızca DEMO_MODE=true ile kullanılabilir (gerçek para yoktur).");
-    ctx.chain = require("./chain/sim").createSimChain(ctx);
+    // setupDemo: token kurulum sihirbazını denemek için boş başlar
+    const blank = !ctx.token && !!ctx.config.setupDemo;
+    ctx.chain = require("./chain/sim").createSimChain(ctx, { blank });
+    if (!blank) token.adopt(ctx, "sim");
     // Yalnızca test: bakiye okumasına ağ gecikmesi ekler (yarış durumlarını denemek için)
     const lag = Number(process.env.SIM_LATENCY_MS || 0);
     if (lag > 0) {
@@ -78,7 +83,8 @@ function init(ctx) {
   const feePayer = Keypair.fromSeed(derivedSeed(ctx, "mst-fee-payer"));
   // Davet kayıtlarına ortak imza atan anahtar; yalnızca bu yetkiye sahiptir (para hareket ettiremez)
   const referralAuthority = Keypair.fromSeed(derivedSeed(ctx, "mst-referral-authority"));
-  ctx.chain = require("./chain/rpc").createRpcChain({ rpcUrl: c.rpcUrl, programId: c.programId, feePayer, referralAuthority });
+  if (!ctx.token && c.market) token.adopt(ctx, c.market);
+  ctx.chain = require("./chain/rpc").createRpcChain({ rpcUrl: c.rpcUrl, programId: c.programId, market: ctx.token?.market ?? null, feePayer, referralAuthority });
   return ctx.chain;
 }
 
@@ -227,6 +233,10 @@ async function market(ctx) {
     feePct: st.feeBps / 100,
     paused: st.paused,
     plans: st.plans.map(fmtPlan),
+    // Geliştirici payı: kilitli, kilit açılınca pay + kilit boyunca biriken ödül basılır (herkese açık)
+    dev: st.founder
+      ? { wallet: st.founder.beneficiary, amount: F(st.founder.amount), reward: F(st.founder.reward), total: F(st.founder.total), dailyPct: st.founder.dailyBps / 100, startTs: st.founder.startTs, unlockTs: st.founder.unlockTs, released: !!st.founder.released }
+      : null,
     history: hist,
     trades,
     // Tarayıcının fiyat hesabı (curve.js) için birim cinsinden durum

@@ -71,7 +71,8 @@ function createSimChain(ctx, opts = {}) {
     setBal(owner, asset, b - v);
   };
 
-  if (get("supply") === undefined) {
+  // opts.blank: token kurulum sihirbazı için boş başlar (launch ile kurulur)
+  if (get("supply") === undefined && !opts.blank) {
     const d = { ...DEFAULTS, ...(opts.initial ?? {}) };
     put("supply", d.supply);
     put("virtualSupply", d.virtualSupply);
@@ -96,7 +97,15 @@ function createSimChain(ctx, opts = {}) {
     }
   };
 
+  function founderInfo() {
+    const f = get("founder") && JSON.parse(get("founder"));
+    if (!f) return null;
+    const amount = BigInt(f.amount);
+    const reward = (amount * BigInt(f.dailyBps) * BigInt(Math.max(0, f.unlockTs - f.startTs))) / (10000n * 86400n);
+    return { ...f, amount, reward, total: amount + reward, released: !!f.released };
+  }
   function state() {
+    if (get("supply") === undefined) fail("Token henüz kurulmadı");
     const reserve = bal(VAULT, "USDT");
     const supply = BigInt(get("supply"));
     const virtualSupply = BigInt(get("virtualSupply"));
@@ -111,6 +120,7 @@ function createSimChain(ctx, opts = {}) {
       price: C.spotPrice(reserve, supply, virtualSupply),
       feeRecipient: FEES,
       reserveVault: VAULT,
+      founder: founderInfo(),
       plans: JSON.parse(get("plans")).map((p, index) => ({ index, ...p, minAmount: BigInt(p.minAmount) })),
     };
   }
@@ -160,6 +170,29 @@ function createSimChain(ctx, opts = {}) {
 
   return {
     kind: "sim",
+    get configured() {
+      return get("supply") !== undefined;
+    },
+    /** Token kurulumu (programdaki initialize + create_founder_stake + seed_liquidity ile aynı sonuç) */
+    async launch(admin, p) {
+      return atomic(() => {
+        if (get("supply") !== undefined) fail("Token zaten kurulu");
+        sub(admin, "USDT", p.reserve);
+        setBal(VAULT, "USDT", p.reserve);
+        put("supply", p.supply);
+        add(admin, "MST", p.supply);
+        put("virtualSupply", p.virtualSupply);
+        put("feeBps", p.feeBps);
+        put("paused", 0);
+        put("totalStaked", 0);
+        put("plans", JSON.stringify(p.plans.map((x) => ({ ...x, minAmount: String(x.minAmount) }))));
+        if (p.founder && BigInt(p.founder.amount) > 0n) {
+          const t = now();
+          put("founder", JSON.stringify({ beneficiary: p.founder.beneficiary, amount: String(p.founder.amount), dailyBps: p.founder.dailyBps, startTs: t, unlockTs: t + p.founder.lockDays * 86400, released: false }));
+        }
+        return [sig(), sig()];
+      });
+    },
     now,
     async state() {
       return state();
