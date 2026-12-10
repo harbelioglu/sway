@@ -86,6 +86,16 @@ function createRpcChain({ rpcUrl, programId, market, feePayer, referralAuthority
       const r = await c.buildLaunch(params);
       return { ...r, txs: r.txs.map((t) => M.txToBase64(t)) };
     },
+    async buildRelease(beneficiary) {
+      return M.txToBase64(await client.buildRelease(beneficiary));
+    },
+    async sendRelease(signed) {
+      const tx = M.txFromBase64(signed);
+      if (!tx.instructions.length || tx.instructions.some((ix) => ix.programId.toBase58() !== programId)) throw new Error("Geçersiz işlem");
+      const sigs = await client.sendSigned([signed]);
+      stateCache = null;
+      return sigs[0];
+    },
     async sendLaunch(market, signed) {
       return M.createClient({ rpcUrl, programId, market }).sendSigned(signed);
     },

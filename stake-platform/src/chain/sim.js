@@ -193,6 +193,21 @@ function createSimChain(ctx, opts = {}) {
         return [sig(), sig()];
       });
     },
+    /** Geliştirici payı: kilit açılınca pay + kilit boyunca biriken ödül basılır (bir kez) */
+    async releaseFounder(beneficiary) {
+      return atomic(() => {
+        const f = founderInfo();
+        if (!f) fail("Geliştirici payı yok");
+        if (f.beneficiary !== beneficiary) fail("Yetkisiz işlem");
+        if (f.released) fail("Geliştirici payı zaten basıldı");
+        if (now() < f.unlockTs) fail("Geliştirici payının kilidi henüz açılmadı");
+        add(beneficiary, "MST", f.total);
+        put("supply", BigInt(get("supply")) + f.total);
+        const raw = JSON.parse(get("founder"));
+        put("founder", JSON.stringify({ ...raw, released: true }));
+        return sig();
+      });
+    },
     now,
     async state() {
       return state();

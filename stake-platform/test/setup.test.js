@@ -63,6 +63,19 @@ test("kurulum: boş site, önizleme, kurulum, sonra alım ve geliştirici payı 
     const after = (await anon.get("/api/market")).data;
     const rise = after.price / m.price - 1;
     assert.ok(rise > 0.0008 && rise < 0.0012, String(rise));
+
+    // geliştirici payı: kilit açılmadan basılamaz, açılınca pay + ödül bir kez basılır
+    assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400);
+    assert.equal((await user.post("/api/admin/dev/release", {})).status, 403);
+    app.clock.t += 90 * 86400;
+    const supply0 = Number((await anon.get("/api/market")).data.supply);
+    const rel = await admin.post("/api/admin/dev/release", {});
+    assert.equal(rel.status, 200, JSON.stringify(rel.data));
+    const m2 = (await anon.get("/api/market")).data;
+    assert.ok(Math.abs(Number(m2.supply) - supply0 - 950000) < 0.001, `${m2.supply} ${supply0}`);
+    assert.equal(m2.dev.released, true);
+    assert.ok(m2.price < after.price);
+    assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400);
   } finally {
     await app.close();
   }

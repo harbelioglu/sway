@@ -364,6 +364,13 @@ export function createClient({ rpcUrl, programId, market }) {
     },
     /** Herhangi bir token hesabının bakiyesi (hesap yoksa 0) */
     tokenBalance: (addr) => balanceOf(new PublicKey(addr)),
+    /** Geliştirici payını basma işlemi; geliştirici cüzdanı imzalar ve ücreti öder. */
+    async buildRelease(beneficiary) {
+      const owner = new PublicKey(beneficiary);
+      const ix = await program.methods.releaseFounder().accountsPartial({ config: configPda, beneficiary: owner, founder: founderPda }).instruction();
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      return new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight }).add(ix);
+    },
     async releaseFounder(wallet) {
       const ix = await program.methods.releaseFounder().accountsPartial({ config: configPda, beneficiary: pk(wallet), founder: founderPda }).instruction();
       return send(wallet, [ix]);

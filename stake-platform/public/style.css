@@ -680,3 +680,18 @@ html, body { overflow-x: clip; }
   .setup-id { grid-template-columns: 72px minmax(0, 1fr); }
   .logo-img { width: 72px; height: 72px; border-radius: 18px; }
 }
+
+/* Geliştirici payı kartı */
+.dev-stake .panel-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.dev-stake .panel-b { display: grid; gap: 14px; }
+.dev-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dev-figs > div { display: grid; gap: 4px; min-width: 0; }
+.dev-figs span { font-size: 12px; color: var(--ink-3); }
+.dev-figs b { font-size: 20px; overflow-wrap: anywhere; }
+.dev-figs small { font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.dev-bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.dev-bar i { display: block; height: 100%; background: var(--grad, var(--brand)); border-radius: 3px; transition: width 1s linear; }
+#devSlot .dev-stake { margin-bottom: 14px; }
+.adm-dev { padding: 16px 16px 0; }
+.adm-dev .dev-stake { box-shadow: none; }
+@media (max-width: 640px) { .dev-figs { grid-template-columns: minmax(0, 1fr); } }

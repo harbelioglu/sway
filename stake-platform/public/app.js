@@ -595,6 +595,7 @@ async function viewStake(app, params) {
     <div class="page-head"><div><h1>Stake</h1><p>${L(`${esc(sym())} stake edin; ödülünüz her saniye birikir ve Solana programı tarafından basılır.`, `Stake ${esc(sym())}; your reward grows every second and is minted by the Solana program.`)}</p></div></div>
     ${inviteStrip()}
     <div class="panel stake-sum" id="sum"></div>
+    <div id="devSlot"></div>
     <div class="stake-grid">
       <div class="panel"><div class="panel-h"><h2>${L("Yeni stake", "New stake")}</h2></div><div class="panel-b" id="newStake"></div></div>
       <div class="panel"><div class="panel-h"><h2>${L("Stake'lerim", "My stakes")}</h2><span class="note" id="activeCount"></span></div><div id="myStakes"></div></div>
@@ -718,11 +719,15 @@ async function viewStake(app, params) {
     if (!live()) return;
     st.m = m; st.acct = acct; st.at = Date.now();
     renderSummary(); renderNew(); renderStakes();
+    st.dev = S.me.role === "admin" ? devStakeCard(m, { manage: true }) : null;
+    $("#devSlot").innerHTML = st.dev ? st.dev.html : "";
+    st.dev?.bind(reload);
   }
 
   await reload();
   every(1000, () => {
     if (!st.acct) return;
+    st.dev?.tick();
     const ps = st.acct.staking.positions;
     const total = $("#liveTotal");
     if (total) total.textContent = fmt(ps.reduce((a, p) => a + liveReward(p), 0), 6, 6);
@@ -890,9 +895,9 @@ async function viewAdmin(app) {
   const big = (label, value, sub = "", cls = "") => `<div class="adm-big ${cls}"><span>${label}</span><b class="num">${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
 
   async function load() {
-    const [ov, pay, users, refs] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals")]);
+    const [ov, pay, users, refs, m] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market")]);
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users, refs });
+    Object.assign(D, { ov, pay, users, refs, m });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
       ? `<span class="tag warn">${L("Demo zinciri", "Demo chain")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
@@ -971,7 +976,9 @@ async function viewAdmin(app) {
     const list = D.users
       .filter((u) => !q || `${u.name} ${u.email} ${u.address}`.toLocaleLowerCase(I18N.locale).includes(q))
       .sort((a, b) => +(b.staking?.staked ?? 0) - +(a.staking?.staked ?? 0) || b.id - a.id);
+    const dev = devStakeCard(D.m, { manage: true });
     body().innerHTML = `
+      ${dev ? `<div class="adm-dev">${dev.html}</div>` : ""}
       <div class="adm-bigs">
         ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, L(`${st.stakers} üye stake ediyor`, `${st.stakers} members staking`))}
         ${big(L("Her gün basılan ödül", "Minted per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, program basar", "With today's stakes, minted by the program"))}
@@ -994,6 +1001,11 @@ async function viewAdmin(app) {
         </tbody></table></div>
         <p class="note pad">${L(`Stake ve ödüller ${esc(T)} cinsindendir. Bakiyeler üyenin Solana adresinden okunur. Stake eden bir üyenin satırına tıklayınca stake'leri açılır.`, `Stakes and rewards are in ${esc(T)}. Balances are read from each member's Solana address. Click a staking member's row to see each stake.`)}</p>`
       : `<div class="empty">${D.users.length ? L("Aramaya uyan üye yok.", "No members match.") : L("Henüz üye yok.", "No members yet.")}</div>`}`;
+    if (dev) {
+      dev.bind(async () => { if (await load()) render(); });
+      clearInterval(D.devTimer);
+      D.devTimer = setInterval(() => (live() && tab === "users" ? dev.tick() : clearInterval(D.devTimer)), 1000);
+    }
     const q$ = $("#admQ");
     q$.oninput = () => { D.q = q$.value; const pos = q$.selectionStart; renderUsers(); const n = $("#admQ"); n.focus(); n.setSelectionRange(pos, pos); };
     $$("[data-user]", body()).forEach((r) => {
@@ -1086,6 +1098,76 @@ async function viewInvite(app) {
   $("#copyCode").onclick = () => copyText(r.code);
 }
 
+// ---------------------------------------------------------------- Geliştirici payı kartı
+
+/** Kilitli geliştirici payı; m: /api/market yanıtı. Döner: { html, tick, bind } */
+function devStakeCard(m, { manage = false } = {}) {
+  const d = m.dev;
+  if (!d) return null;
+  const at = Date.now();
+  const nowS = () => m.now + (Date.now() - at) / 1000;
+  const lock = d.unlockTs - d.startTs;
+  const earned = () => +d.amount * (d.dailyPct / 100) * Math.min(Math.max(0, nowS() - d.startTs), lock) / 86400;
+  const daysLeft = () => Math.max(0, Math.ceil((d.unlockTs - nowS()) / 86400));
+  const unlocked = () => nowS() >= d.unlockTs;
+  const T = esc(sym());
+  const html = `<div class="panel dev-stake" id="devStake">
+    <div class="panel-h"><h2>${L("Geliştirici payı", "Developer allocation")}</h2>
+      <span class="tag ${d.released ? "ok" : unlocked() ? "warn" : ""}" id="devTag">${d.released ? L("Basıldı", "Minted") : unlocked() ? L("Kilit açıldı", "Unlocked") : L(`${daysLeft()} gün kilitli`, `Locked ${daysLeft()} days`)}</span></div>
+    <div class="panel-b">
+      <div class="dev-figs">
+        <div><span>${L("Kilitli stake", "Locked stake")}</span><b class="num">${fmtAmt(d.amount)} <small>${T}</small></b></div>
+        <div><span>${L("Biriken ödül", "Accrued reward")} (${L("günlük", "daily")} ${pct(d.dailyPct, 0)})</span><b class="num up" id="devEarned">${fmt(earned(), 4, 4)} <small>${T}</small></b></div>
+        <div><span>${L("Kilit açılınca basılacak", "Minted at unlock")}</span><b class="num">${fmtAmt(d.total)} <small>${T}</small></b></div>
+      </div>
+      <div class="dev-bar" aria-hidden="true"><i id="devBar" style="width:${Math.min(100, ((nowS() - d.startTs) / lock) * 100).toFixed(2)}%"></i></div>
+      <div class="rows">
+        <div><span>${L("Başlangıç", "Started")}</span><span>${fmtDay(d.startTs)}</span></div>
+        <div><span>${L("Kilit açılışı", "Unlocks")}</span><span>${fmtDay(d.unlockTs)}</span></div>
+        <div><span>${L("Cüzdan", "Wallet")}</span>${addrLink(d.wallet)}</div>
+      </div>
+      ${manage && !d.released ? `<button class="btn block" id="devRelease"${unlocked() ? "" : " disabled"}>${unlocked() ? L(`${fmtAmt(d.total)} ${T} bas`, `Mint ${fmtAmt(d.total)} ${T}`) : L(`${daysLeft()} gün sonra basılabilir`, `Can be minted in ${daysLeft()} days`)}</button>` : ""}
+      <p class="note">${d.released
+        ? L("Pay ve ödülü geliştirici cüzdanına basıldı.", "The allocation and its reward were minted to the developer wallet.")
+        : L(`Bu stake bozdurulamaz ve satılamaz. Kilit açılınca pay ve ${lock / 86400} günlük ödülü birlikte geliştirici cüzdanına basılır; o güne kadar arz ve fiyat etkilenmez.`, `This stake can't be withdrawn or sold. At unlock the allocation and its ${lock / 86400}-day reward are minted together to the developer wallet; until then supply and price are untouched.`)}</p>
+    </div></div>`;
+  const tick = () => {
+    const e = $("#devEarned");
+    if (!e) return;
+    e.innerHTML = `${fmt(earned(), 4, 4)} <small>${T}</small>`;
+    const bar = $("#devBar");
+    if (bar) bar.style.width = `${Math.min(100, ((nowS() - d.startTs) / lock) * 100).toFixed(2)}%`;
+  };
+  const bind = (onDone) => {
+    const b = $("#devRelease");
+    if (!b) return;
+    b.onclick = () => busy(b, async () => {
+      const ok = await confirmDialog({
+        title: L("Geliştirici payını bas", "Mint the developer allocation"),
+        body: `<div class="rows"><div><span>${L("Basılacak", "To mint")}</span><b class="num">${fmtAmt(d.total)} ${T}</b></div><div><span>${L("Cüzdan", "Wallet")}</span><code class="wrap">${esc(d.wallet)}</code></div></div>
+          <p class="note">${L("Arz bu kadar artar ve fiyat düşer. Bu işlem bir kez yapılır.", "Supply grows by this much and the price falls. This happens once.")}</p>`,
+        confirm: L("Bas", "Mint"),
+      });
+      if (!ok) return;
+      if (S.config.chain.kind === "sim") {
+        await api("POST", "/api/admin/dev/release", {});
+      } else {
+        await loadScript("/chain.js");
+        const w = window.MstChain.findWallet();
+        if (!w) throw new Error(L("Solana cüzdanı bulunamadı. Phantom ya da Solflare eklentisini kurun.", "No Solana wallet found. Install the Phantom or Solflare extension."));
+        await w.connect();
+        const { tx } = await api("POST", "/api/admin/dev/release", { wallet: w.publicKey.toString() });
+        const signed = await w.signTransaction(window.MstChain.txFromBase64(tx));
+        await api("POST", "/api/admin/dev/release", { signed: window.MstChain.txToBase64(signed, true) });
+      }
+      toast(L("Geliştirici payı basıldı.", "Developer allocation minted."));
+      refreshBalances().catch(() => {});
+      onDone?.();
+    });
+  };
+  return { html, tick, bind };
+}
+
 // ---------------------------------------------------------------- Token kurulumu (white label)
 
 function viewNotReady(app) {
@@ -1155,11 +1237,11 @@ async function viewSetup(app) {
         <section class="panel setup-step"><h2>${L("Fiyat ve başlangıç arzı", "Price and starting supply")}</h2>
           <div class="grid2">
             <label class="field"><span>${L("Başlangıç fiyatı", "Starting price")}</span><div class="input"><input name="price" inputmode="decimal" value="${inNum("0.1")}"><span class="unit">USDT</span></div></label>
-            <label class="field"><span>${L("Başlangıç arzı (size verilir)", "Starting supply (yours)")}</span><div class="input"><input name="initialSupply" inputmode="decimal" value="${inNum("10000")}"><span class="unit" data-sym>TOKEN</span></div></label>
+            <label class="field"><span>${L("Başlangıç arzı (size verilir)", "Starting supply (yours)")}</span><div class="input"><input name="initialSupply" inputmode="decimal" value="${inNum("1000")}"><span class="unit" data-sym>TOKEN</span></div></label>
           </div>
           <fieldset class="motion"><legend>${L("Fiyat hareketi", "Price movement")}</legend>
             ${MOTIONS.map(([v, t, d], i) => `<label><input type="radio" name="motion" value="${v}"${i === 0 ? " checked" : ""}><b>${t}</b><span>${d}</span></label>`).join("")}</fieldset>
-          <p class="note">${L("Sonrasında arz sabit değildir: her alımda yeni token basılır, her satışta yakılır. Başlangıç arzının karşılığı olan USDT kasaya konur.", "Supply isn't fixed afterwards: every buy mints new tokens, every sale burns them. USDT matching the starting supply goes into the vault.")}</p>
+          <p class="note">${L("Başlangıç arzı alıcıların alabileceği miktarı sınırlamaz: her alımda yeni token basılır, her satışta yakılır. Bu tokenler size verilir ve karşılığı olan USDT'yi siz kasaya koyarsınız; düşük tutarsanız (ör. 1.000) kasaya daha az USDT koyarsınız. Fiyatın ne kadar oynayacağını başlangıç arzı değil, “Fiyat hareketi” seçimi belirler.", "The starting supply doesn't limit how much buyers can get: every buy mints new tokens, every sale burns them. These tokens are yours and you put the matching USDT into the vault; keep it low (e.g. 1,000) and you put in less USDT. How much the price moves is set by “Price movement”, not by the starting supply.")}</p>
         </section>
         <section class="panel setup-step"><h2>${L("Geliştirici payı", "Developer allocation")}</h2>
           <div class="grid2">

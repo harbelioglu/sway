@@ -222,4 +222,25 @@ function logo(ctx) {
   return { type: l.type, data: Buffer.from(l.data, "base64") };
 }
 
-module.exports = { load, adopt, needsSetup, publicInfo, prepare, complete, metadataJson, logo, plan, LOGO_TYPES };
+/**
+ * Geliştirici payını bas (kilit açıldıktan sonra, bir kez).
+ * Demo: doğrudan basılır. Solana: önce imzalanacak işlem döner ({ tx }), geliştirici cüzdanı
+ * imzalayınca { signed } ile gönderilir. Tokenler geliştirici cüzdanına basılır.
+ */
+async function releaseDev(ctx, input = {}) {
+  if (!ctx.token) bad("Token henüz kurulmadı");
+  const st = await ctx.chain.state();
+  const f = st.founder;
+  if (!f) bad("Geliştirici payı yok");
+  if (f.released) bad("Geliştirici payı zaten basıldı");
+  if (ctx.chain.now() < f.unlockTs) bad("Geliştirici payının kilidi henüz açılmadı");
+  if (ctx.chain.kind === "sim") return { signature: await ctx.chain.releaseFounder(f.beneficiary) };
+  if (!input.signed) {
+    const w = String(input.wallet ?? "").trim();
+    if (w !== f.beneficiary) bad(`Geliştirici cüzdanını bağlayın (${f.beneficiary})`);
+    return { tx: await ctx.chain.buildRelease(f.beneficiary) };
+  }
+  return { signature: await ctx.chain.sendRelease(String(input.signed)) };
+}
+
+module.exports = { load, adopt, needsSetup, publicInfo, prepare, complete, releaseDev, metadataJson, logo, plan, LOGO_TYPES };
