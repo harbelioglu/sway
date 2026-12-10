@@ -32,6 +32,7 @@ const html = `<!doctype html>
 <script>${esc(read(here("../public/i18n.js")))}</script>
 <script>${esc(read(here("../src/chain/curve.js")))}</script>
 <script>${esc(read(here("../public/rain.js")))}</script>
+<script>${esc(read(here("../public/chart.js")))}</script>
 <script>${esc(read(here("../public/app.js")))}</script>
 ${read(here("bar.html"))}
 </body></html>`;

@@ -583,3 +583,28 @@ html, body { overflow-x: clip; }
 :root[data-theme="light"] .user-menu .name, :root[data-theme="light"] .user-menu { color: var(--ink-2); }
 :root[data-theme="light"] .top-bal span { color: var(--ink-3); }
 :root[data-theme="light"] .top-bal b { color: var(--ink); }
+
+
+/* ===== Tahta: mum grafiği ===== */
+.chart-panel { overflow: hidden; }
+.chart-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line-2); }
+.chart-tools .seg.mini button { padding: 4px 10px; font-size: 12.5px; }
+.chart-tools .zoom { margin-left: auto; display: flex; gap: 4px; }
+.chart-tools .zoom button { width: 30px; height: 28px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 5px; font-size: 15px; line-height: 1; }
+.chart-tools .zoom button:hover { border-color: var(--ink-3); color: var(--ink); }
+.chart-box.tall { height: 460px; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.chart-hint { margin: 0; }
+@media (max-width: 560px) {
+  .chart-box.tall { height: 340px; }
+  .chart-tools { gap: 8px; }
+  .chart-tools .zoom { margin-left: 0; }
+}
+.trades-list .tr.fresh { animation: trade-in 1.4s ease-out; }
+.trades-list .tr.fresh.buy { --flash: var(--buy-soft); }
+.trades-list .tr.fresh.sell { --flash: var(--sell-soft); }
+@keyframes trade-in { 0% { background: var(--flash); transform: translateY(-4px); opacity: .4; } 25% { transform: none; opacity: 1; } 100% { background: transparent; } }
+.t-last.flash-up { animation: px-up 1s ease-out; }
+.t-last.flash-down { animation: px-down 1s ease-out; }
+@keyframes px-up { 0% { filter: drop-shadow(0 0 16px var(--buy)) brightness(1.3); } 100% { filter: none; } }
+@keyframes px-down { 0% { filter: drop-shadow(0 0 16px var(--sell)) brightness(1.3); } 100% { filter: none; } }
+@media (prefers-reduced-motion: reduce) { .trades-list .tr.fresh, .t-last.flash-up, .t-last.flash-down { animation: none; } }

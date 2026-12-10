@@ -200,7 +200,10 @@ function pendingPayouts(ctx, userId) {
 async function market(ctx) {
   const st = await ctx.chain.state();
   const now = ctx.chain.now();
-  const hist = ctx.db.prepare("SELECT created_at AS t, price AS p FROM activity WHERE price IS NOT NULL AND created_at >= ? ORDER BY id").all(now - 7 * 86400);
+  const hist = ctx.db
+    .prepare("SELECT created_at AS t, price AS p, CASE WHEN kind IN ('buy', 'sell', 'claim_usdt') THEN usdt ELSE 0 END AS v FROM activity WHERE price IS NOT NULL AND created_at >= ? ORDER BY id")
+    .all(now - 7 * 86400)
+    .map((h) => ({ t: h.t, p: h.p, v: Number(h.v) / 1e6 }));
   const day = hist.filter((h) => h.t >= now - 86400);
   const before = ctx.db.prepare("SELECT price FROM activity WHERE price IS NOT NULL AND created_at < ? ORDER BY id DESC LIMIT 1").get(now - 86400)?.price;
   const open = before ?? day[0]?.p ?? st.price;

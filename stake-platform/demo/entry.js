@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v4", off: "stakeDemo.offset.v4", sid: "stakeDemo.sid.v4" };
+const K = { db: "stakeDemo.db.v5", off: "stakeDemo.offset.v5", sid: "stakeDemo.sid.v5" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -58,16 +58,18 @@ async function seedMarket() {
   // Son 7 günün işlemleri (grafik için): simüle alıcılar eğriden alıp satar.
   seedClock = now - 7 * 86400;
   for (const id of bots) for (let k = 0; k < 6; k++) await custody.faucet(ctx, id);
-  for (let k = 0; k < 140; k++) {
-    seedClock = now - 7 * 86400 + Math.floor((k / 140) * (7 * 86400 - 3600)) + Math.floor(r() * 1200);
+  const N = 1400; // ~7 dakikada bir işlem: mum grafiği dolu görünsün
+  for (let k = 0; k < N; k++) {
+    seedClock = now - 7 * 86400 + Math.floor((k / N) * (7 * 86400 - 3600)) + Math.floor(r() * 300);
     const id = bots[k % bots.length];
-    const acc = await custody.account(ctx, id);
+    let acc = await custody.account(ctx, id);
+    if (+acc.balances.USDT.available < 300) { await custody.faucet(ctx, id); acc = await custody.account(ctx, id); }
     try {
-      if (r() < 0.62 && +acc.balances.USDT.available > 40) await custody.buy(ctx, id, { usdt: (20 + r() ** 2 * 260).toFixed(2) });
+      if (r() < 0.6 && +acc.balances.USDT.available > 40) await custody.buy(ctx, id, { usdt: (20 + r() ** 2 * 260).toFixed(2) });
       else if (+acc.balances.MST.available > 300) await custody.sell(ctx, id, { mst: String(Math.round(200 + r() * 2000)) });
     } catch {}
     // Örnek üye: 10 gün önce değil, grafiğin ortasında alıp stake etmiş olsun.
-    if (k === 30) {
+    if (k === 300) {
       await custody.faucet(ctx, ayse);
       await custody.buy(ctx, ayse, { usdt: "900" });
       seedClock += 600;
@@ -75,7 +77,7 @@ async function seedMarket() {
       await custody.stake(ctx, ayse, { planIndex: 0, amount: String(Math.floor(+a.balances.MST.available * 0.8)) });
     }
     // Ayşe'nin davet ettiği üye ilk alımını yapar: Ayşe'ye %2 kilitli referans stake'i açılır.
-    if (k === 60) {
+    if (k === 600) {
       const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user" });
       referrals.attach(ctx, mehmet, ayse);
       await custody.faucet(ctx, mehmet);
@@ -101,7 +103,7 @@ async function simStep() {
   saveSoon();
 }
 function simLoop() {
-  simStep().catch(console.error).finally(() => setTimeout(simLoop, 4000 + Math.random() * 6000));
+  simStep().catch(console.error).finally(() => setTimeout(simLoop, 1500 + Math.random() * 3500));
 }
 
 const ready = (async () => {

@@ -293,65 +293,38 @@ const KIND = {
 
 // ---------------------------------------------------------------- Piyasa
 
-function drawLine(canvas, points, price) {
-  const css = getComputedStyle(document.documentElement);
-  const color = (v) => css.getPropertyValue(v).trim();
-  const dpr = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  canvas.width = w * dpr; canvas.height = h * dpr;
-  const g = canvas.getContext("2d");
-  g.scale(dpr, dpr);
-  g.clearRect(0, 0, w, h);
-  const now = Date.now() / 1000;
-  const pts = [...points, { t: now, p: price }];
-  if (pts.length < 2) pts.unshift({ t: now - 86400, p: price });
-  const padR = 64, padT = 12, padB = 24;
-  let lo = Math.min(...pts.map((x) => x.p)), hi = Math.max(...pts.map((x) => x.p));
-  if (hi - lo < hi * 0.002) { hi *= 1.002; lo *= 0.998; }
-  const pad = (hi - lo) * 0.12; hi += pad; lo -= pad;
-  const t0 = pts[0].t, t1 = now;
-  const x = (t) => ((t - t0) / Math.max(1, t1 - t0)) * (w - padR);
-  const y = (p) => padT + (1 - (p - lo) / (hi - lo)) * (h - padT - padB);
-  g.font = `11px ${color("--f-mono")}`;
-  g.strokeStyle = color("--line"); g.fillStyle = color("--ink-3"); g.lineWidth = 1;
-  const tick = (p) => p.toLocaleString(I18N.locale, { minimumFractionDigits: 4, maximumFractionDigits: 5 });
-  const ly = Math.round(y(price)) + 0.5;
-  for (let i = 0; i <= 4; i++) {
-    const p = lo + ((hi - lo) * i) / 4, yy = Math.round(y(p)) + 0.5;
-    g.beginPath(); g.moveTo(0, yy); g.lineTo(w - padR, yy); g.stroke();
-    if (Math.abs(yy - ly) > 16) g.fillText(tick(p), w - padR + 8, yy + 4);
-  }
-  for (let i = 0; i <= 4; i++) {
-    const t = t0 + ((t1 - t0) * i) / 4;
-    const d = new Date(t * 1000);
-    const lab = t1 - t0 > 2 * 86400 ? d.toLocaleDateString(I18N.locale, { day: "numeric", month: "short" }) : d.toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" });
-    g.fillText(lab, Math.min(x(t), w - padR - 40), h - 6);
-  }
-  const up = price >= pts[0].p;
-  const line = color(up ? "--buy" : "--sell");
-  g.beginPath();
-  pts.forEach((pt, i) => (i ? g.lineTo(x(pt.t), y(pt.p)) : g.moveTo(x(pt.t), y(pt.p))));
-  g.strokeStyle = line; g.lineWidth = 2; g.lineJoin = "round"; g.stroke();
-  g.lineTo(x(now), h - padB); g.lineTo(x(pts[0].t), h - padB); g.closePath();
-  const grad = g.createLinearGradient(0, padT, 0, h - padB);
-  grad.addColorStop(0, color(up ? "--buy-soft" : "--sell-soft")); grad.addColorStop(1, "transparent");
-  g.fillStyle = grad; g.fill();
-  g.setLineDash([3, 3]); g.strokeStyle = color("--ink-3"); g.lineWidth = 1;
-  g.beginPath(); g.moveTo(0, ly); g.lineTo(w - padR, ly); g.stroke(); g.setLineDash([]);
-  g.fillStyle = color("--ink"); g.fillRect(w - padR + 2, ly - 9, padR - 4, 18);
-  g.fillStyle = color("--panel"); g.fillText(tick(price), w - padR + 6, ly + 4);
+const IVS = [[300, () => L("5dk", "5m")], [900, () => L("15dk", "15m")], [3600, () => L("1s", "1h")], [14400, () => L("4s", "4h")], [86400, () => L("1g", "1D")]];
+function makeChart(canvas) {
+  const pad2 = (n) => String(n).padStart(2, "0");
+  return window.MstChart.create(canvas, {
+    mode: "candle", interval: 900,
+    fmtPrice: (p) => p.toLocaleString(I18N.locale, { minimumFractionDigits: 5, maximumFractionDigits: 5 }),
+    fmtVol: (v) => v.toLocaleString(I18N.locale, { maximumFractionDigits: v < 100 ? 2 : 0 }),
+    fmtTime: (t, iv, full) => {
+      const d = new Date(t * 1000);
+      const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      const dm = d.toLocaleDateString(I18N.locale, { day: "numeric", month: "short" });
+      if (full) return iv >= 86400 ? dm : `${dm} ${hm}`;
+      return iv >= 86400 || (d.getHours() === 0 && d.getMinutes() === 0) ? dm : hm;
+    },
+    labels: { o: L("A", "O"), h: L("Y", "H"), l: L("D", "L"), c: L("K", "C"), vol: L("Hacim", "Vol"), price: "" },
+  });
 }
 
 async function viewMarket(app, params) {
-  const st = { side: params.get("yon") === "sat" ? "sell" : "buy", range: 1, m: null, acct: null, last: null };
+  const st = { side: params.get("yon") === "sat" ? "sell" : "buy", m: null, acct: null, last: null };
   const live = viewGuard();
   app.innerHTML = `
     <div class="ticker" id="ticker"></div>
     <div class="mk-grid">
       <div class="col">
-        <div class="panel"><div class="panel-h"><h2>${L("Fiyat", "Price")}</h2>
-          <div class="seg mini" role="group" aria-label="${L("Zaman aralığı", "Time range")}"><button type="button" data-range="1" aria-pressed="true">24${L("s", "h")}</button><button type="button" data-range="7" aria-pressed="false">7${L("g", "d")}</button></div></div>
-          <div class="chart-box"><canvas id="chart"></canvas></div>
+        <div class="panel chart-panel"><div class="chart-tools">
+          <div class="seg mini" role="group" aria-label="${L("Grafik türü", "Chart type")}"><button type="button" data-mode="candle" aria-pressed="true">${L("Mum", "Candles")}</button><button type="button" data-mode="line" aria-pressed="false">${L("Çizgi", "Line")}</button></div>
+          <div class="seg mini" role="group" aria-label="${L("Mum aralığı", "Candle interval")}">${IVS.map(([s, l]) => `<button type="button" data-iv="${s}" aria-pressed="${s === 900}">${l()}</button>`).join("")}</div>
+          <div class="zoom" role="group" aria-label="${L("Yakınlaştırma", "Zoom")}"><button type="button" data-zoom="out" aria-label="${L("Uzaklaştır", "Zoom out")}">−</button><button type="button" data-zoom="in" aria-label="${L("Yakınlaştır", "Zoom in")}">+</button><button type="button" data-zoom="reset" aria-label="${L("Sıfırla", "Reset")}">⟲</button></div>
+          </div>
+          <div class="chart-box tall"><canvas id="chart" aria-label="${L("Fiyat grafiği", "Price chart")}"></canvas></div>
+          <p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın, sürükleyerek geçmişe gidin, çift tıklayınca başa dönün.", "Zoom with the wheel or two fingers, drag to go back in time, double-click to reset.")}</p>
           <p class="note pad">${L(`Fiyatı Solana programındaki formül belirler: alımda ${esc(sym())} basılır ve fiyat yükselir, satımda yakılır ve fiyat düşer. Kasadaki USDT her satışı karşılar.`, `Price comes from the Solana program's formula: buying mints ${esc(sym())} and lifts the price, selling burns it and lowers the price. The vault's USDT covers every sale.`)}</p></div>
         <div class="panel"><div class="panel-h"><h2>${L("İşlemlerim", "My trades")}</h2></div><div id="myTrades"></div></div>
       </div>
@@ -376,15 +349,21 @@ async function viewMarket(app, params) {
       <div class="t-stat"><span>${L("Dolaşımdaki", "Supply")} ${esc(sym())}</span><b class="num">${fmt(m.supply, 0)}</b></div>`;
   }
 
+  let chart = null;
   function renderChart() {
-    const since = Date.now() / 1000 - st.range * 86400;
-    drawLine($("#chart"), st.m.history.filter((h) => h.t >= since), st.m.price);
+    if (!chart) chart = makeChart($("#chart"));
+    chart.setData(st.m.history, st.m.price, st.m.now);
   }
 
+  let seenTrade = null;
   function renderTrades() {
     const t = st.m.trades;
+    const key = (x) => `${x.t}|${x.price}|${x.mst}`;
+    const idx = seenTrade === null ? 0 : t.findIndex((x) => key(x) === seenTrade);
+    const newCount = idx === -1 ? t.length : idx;
+    seenTrade = t.length ? key(t[0]) : seenTrade;
     $("#trades").innerHTML = t.length
-      ? t.map((x) => `<div class="tr ${x.side}"><span class="num">${fmtPrice(x.price)}</span><span class="num">${fmtAmt(x.mst)}</span><span>${new Date(x.t * 1000).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" })}</span></div>`).join("")
+      ? t.map((x, i) => `<div class="tr ${x.side}${i < newCount ? " fresh" : ""}"><span class="num">${fmtPrice(x.price)}</span><span class="num">${fmtAmt(x.mst)}</span><span>${new Date(x.t * 1000).toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" })}</span></div>`).join("")
       : `<div class="empty">${L("Henüz işlem yok.", "No trades yet.")}</div>`;
   }
 
@@ -483,19 +462,31 @@ async function viewMarket(app, params) {
     renderMine().catch(() => {});
   }
 
-  $$("[data-range]", app).forEach((b) => (b.onclick = () => {
-    st.range = +b.dataset.range;
-    $$("[data-range]", app).forEach((x) => x.setAttribute("aria-pressed", x === b));
-    renderChart();
+  $$("[data-mode]", app).forEach((b) => (b.onclick = () => {
+    $$("[data-mode]", app).forEach((x) => x.setAttribute("aria-pressed", x === b));
+    chart?.setMode(b.dataset.mode);
+  }));
+  $$("[data-iv]", app).forEach((b) => (b.onclick = () => {
+    $$("[data-iv]", app).forEach((x) => x.setAttribute("aria-pressed", x === b));
+    chart?.setInterval(+b.dataset.iv);
+  }));
+  $$("[data-zoom]", app).forEach((b) => (b.onclick = () => {
+    const z = b.dataset.zoom;
+    if (z === "reset") chart?.reset(); else chart?.zoom(z === "in" ? 1 / 1.3 : 1.3);
   }));
   await load();
-  const onResize = () => st.m && renderChart();
+  const onResize = () => chart?.render();
   window.addEventListener("resize", onResize);
   S.timers.push({ clear: () => window.removeEventListener("resize", onResize) });
-  every(10000, async () => {
+  every(3000, async () => {
     const m = await api("GET", "/api/market").catch(() => null);
     if (!m || !live()) return;
+    const prev = st.m.price;
     st.m = m; renderTicker(); renderChart(); renderTrades(); summary();
+    if (m.price !== prev) {
+      const el = $("#ticker .t-last");
+      el?.classList.add(m.price > prev ? "flash-up" : "flash-down");
+    }
   });
 }
 
