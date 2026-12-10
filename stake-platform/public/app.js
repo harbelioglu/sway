@@ -1005,6 +1005,24 @@ async function viewInvite(app) {
 
 const ROUTES = { giris: viewAuth, piyasa: viewMarket, stake: viewStake, cuzdan: viewWallet, davet: viewInvite, yonetim: viewAdmin };
 
+// Üye ekranlarında sayfa başlığını ve özet rakamları erken alım sayfasındaki gibi
+// koyu, tam genişlikte bir üst bölüme taşır ve arkasına dijital yağmuru ekler.
+function heroize(app, route) {
+  if (route === "giris" || app.querySelector(":scope > .app-hero")) return;
+  const parts = [];
+  for (const el of app.children) {
+    if (el.matches(".page-head, .ticker, .stake-sum")) parts.push(el);
+    else if (!el.matches(".invite-strip")) break;
+  }
+  if (!parts.length) return;
+  const hero = document.createElement("section");
+  hero.className = "app-hero";
+  hero.innerHTML = '<div class="app-hero-bg" aria-hidden="true"></div>';
+  app.insertBefore(hero, parts[0]);
+  parts.forEach((el) => hero.appendChild(el));
+  if (window.MstRain) MstRain.mount(hero.firstChild);
+}
+
 async function router() {
   clearTimers();
   S.gen++;
@@ -1022,6 +1040,7 @@ async function router() {
   app.dataset.route = route;
   try {
     await ROUTES[route](app, params);
+    heroize(app, route);
   } catch (e) {
     app.innerHTML = `<div class="empty">${esc(e.message)}<button class="btn ghost" id="retry">${L("Tekrar dene", "Try again")}</button></div>`;
     $("#retry").onclick = router;
