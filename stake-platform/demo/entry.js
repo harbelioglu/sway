@@ -92,27 +92,68 @@ async function seedMarket() {
 // ---- Simülasyon: diğer alıcı ve satıcılar (yalnızca demo) ----
 let lastSave = 0;
 function saveSoon() { if (realNow() - lastSave > 20000) { lastSave = realNow(); save(); } }
+// Simüle alıcılar (yalnızca demo): tahta canlı görünsün diye sürekli alıp satar.
+// Her işlem fiyatı küçük ve rastgele bir oranda oynatır (%0,05–0,7); zaman zaman kısa yükseliş
+// ya da düşüş dalgaları olur. Fiyat ortalamasından uzaklaştıkça ters yönde işlem olasılığı artar:
+// fiyat inip çıkar ama hep dengeye çekilir. Alımda token basılır, satımda yakılır.
+const C = require("../src/chain/curve.js");
+let anchor = null, base = null, wave = 0;
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const U = 1e6;
+
 async function simStep() {
   if (!ctx.token) return; // token henüz kurulmadı
   let bots = botIds();
-  // "Kendi tokenini kur" ile kurulan tokende simüle alıcılar ilk adımda açılır; tahta hep hareketli kalır.
+  // "Kendi tokenini kur" ile kurulan tokende simüle alıcılar ilk adımda açılır.
   if (!bots.length) {
     for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user" });
     bots = botIds();
   }
-  const id = bots[Math.floor(Math.random() * bots.length)];
-  const acc = await custody.account(ctx, id);
-  if (+acc.balances.USDT.available < 200) await custody.faucet(ctx, id);
-  const held = +acc.balances.MST.available;
+  const st = await ctx.chain.state();
+  const R = BigInt(st.reserve), S = BigInt(st.supply), V = BigInt(st.virtualSupply ?? 0);
+  const p = C.spotPrice(R, S, V);
+  if (!(p > 0)) return;
+  if (base === null) base = anchor = p;
+  anchor += (p - anchor) * 0.03; // yakın ortalama
+  anchor += (base - anchor) * 0.004; // uzun vadede başlangıç düzeyine çekim
+  if (Math.random() < 0.07) wave = (Math.random() - 0.5) * 0.7; // kısa dalga
+  wave *= 0.88;
+  const dev = p / anchor - 1;
+  const buy = Math.random() < clamp(0.5 - dev * 30 + wave, 0.1, 0.9);
+  const target = 0.0005 + Math.random() ** 2 * 0.0065;
+
+  const accs = await Promise.all(bots.map(async (id) => ({ id, acc: await custody.account(ctx, id) })));
   try {
-    // Alım USDT ile, satım elde tutulanın bir kısmı: her fiyat düzeyindeki tokende ölçek doğru kalır.
-    if ((Math.random() < 0.55 || held <= 0) && +acc.balances.USDT.available > 30) await custody.buy(ctx, id, { usdt: (15 + Math.random() ** 2 * 220).toFixed(2) });
-    else if (held > 0) await custody.sell(ctx, id, { mst: (held * (0.1 + Math.random() * 0.4)).toFixed(6) });
+    if (!buy) {
+      // Satış: fiyatı hedef oranda düşürecek token miktarı (küçük bir deneme satışından ölçeklenir)
+      const probe = BigInt(Math.max(1, Math.round((100 / p) * U)));
+      const gross = C.reserveForTokens(R, S, V, probe);
+      if (gross !== null) {
+        const per = (1 - C.spotPrice(R - gross, S - probe, V) / p) / Number(probe);
+        const want = per > 0 ? target / per / U : 0;
+        const seller = accs.sort((x, y) => +y.acc.balances.MST.available - +x.acc.balances.MST.available)[0];
+        const held = +seller.acc.balances.MST.available;
+        const qty = Math.min(want, held * 0.9, (Number(S) / U) * 0.2);
+        if (qty > 0 && qty >= want * 0.25) {
+          await custody.sell(ctx, seller.id, { mst: qty.toFixed(6) });
+          return saveSoon();
+        }
+      }
+    }
+    // Alış: fiyatı hedef oranda yükseltecek USDT (deneme alımından ölçeklenir); alıcıya test USDT eklenir.
+    const net = 100n * BigInt(U);
+    const tok = C.tokensForReserve(R, S, V, net);
+    const per = (C.spotPrice(R + net, S + tok, V) / p - 1) / 100;
+    const usdt = clamp(per > 0 ? target / per : 50, 5, 250000);
+    const buyer = accs[Math.floor(Math.random() * accs.length)];
+    const have = +buyer.acc.balances.USDT.available;
+    if (have < usdt * 1.05) await ctx.chain.faucet(custody.addressOf(ctx, buyer.id), BigInt(Math.ceil((usdt * 1.05 - have + 100) * U)));
+    await custody.buy(ctx, buyer.id, { usdt: usdt.toFixed(2) });
   } catch {}
   saveSoon();
 }
 function simLoop() {
-  simStep().catch(console.error).finally(() => setTimeout(simLoop, 1500 + Math.random() * 3500));
+  simStep().catch(console.error).finally(() => setTimeout(simLoop, 1000 + Math.random() * 2500));
 }
 
 const ready = (async () => {
