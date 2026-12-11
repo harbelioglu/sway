@@ -1237,9 +1237,9 @@ async function viewSetup(app) {
   const sim = S.config.chain.kind === "sim";
   const st = { wallet: null, provider: null, logo: null, summary: null, err: null };
   const MOTIONS = [
-    ["low", L("Sakin", "Calm"), L("500 USDT'lik alım fiyatı ~%0,1 oynatır", "A 500 USDT buy moves the price ~0.1%")],
-    ["mid", L("Orta", "Medium"), L("500 USDT'lik alım fiyatı ~%0,5 oynatır", "A 500 USDT buy moves the price ~0.5%")],
-    ["high", L("Hareketli", "Lively"), L("500 USDT'lik alım fiyatı ~%2 oynatır", "A 500 USDT buy moves the price ~2%")],
+    ["mid", L("Dengeli", "Balanced"), L("500 USDT'lik alım ya da satım fiyatı ~%0,5 oynatır", "A 500 USDT buy or sell moves the price ~0.5%")],
+    ["high", L("Hareketli", "Lively"), L("500 USDT'lik alım ya da satım fiyatı ~%1 oynatır", "A 500 USDT buy or sell moves the price ~1%")],
+    ["low", L("Sakin", "Calm"), L("500 USDT'lik alım ya da satım fiyatı ~%0,1 oynatır", "A 500 USDT buy or sell moves the price ~0.1%")],
   ];
   app.innerHTML = `
     <div class="page-head"><div><h1>${L("Tokeninizi kurun", "Set up your token")}</h1>

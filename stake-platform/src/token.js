@@ -10,7 +10,7 @@ const MAX_FOUNDER = 1_000_000_000n * U; // programdaki MAX_FOUNDER_AMOUNT
 const LOGO_MAX = 256 * 1024;
 const LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 // 500 USDT'lik alımın fiyatı ne kadar oynatacağı
-const MOTION = { low: 0.001, mid: 0.005, high: 0.02 };
+const MOTION = { low: 0.001, mid: 0.005, high: 0.01 };
 // Varsayılan plan (bugünkü sistemle aynı): 90 gün, günlük %1, erken çıkışta %45 cayma bedeli
 const PLANS = [{ lockDays: 90, dailyBps: 100, penaltyBps: 4500, minAmount: 100n * U, active: true }];
 const FEE_BPS = 100;
@@ -80,7 +80,7 @@ function plan(ctx, input, adminWallet) {
   const supply = decimalUnits(input.initialSupply, "Başlangıç arzı");
   if (supply < U) bad("Başlangıç arzı en az 1 token olmalı");
   if (supply > 1_000_000_000n * U) bad("Başlangıç arzı en fazla 1 milyar token olabilir");
-  const motion = MOTION[input.motion] ?? MOTION.low;
+  const motion = MOTION[input.motion] ?? MOTION.mid;
 
   // Fiyat eğrisi: p = 2R(S+V) / (S(S+2V)). 500 USDT'lik alımın fiyatı ~`motion` oranında oynatması için
   // S + V ≈ 500 / (p × motion). Kasaya konacak USDT: R = p × S(S+2V) / (2(S+V)).
