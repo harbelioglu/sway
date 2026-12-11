@@ -443,32 +443,48 @@ describe("MST protokolü", () => {
     await expectError(program.methods.setPaused(true).accountsPartial({ config, admin: admin.publicKey }).rpc(), "Unauthorized");
   });
 
+  // Aynı işlem iki kez gönderilince bankrun "already processed" der; her işleme farklı öncelik ücreti eklenir.
+  let nonce = 1;
+  const uniq = () => [anchor.web3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports: nonce++ })];
   const release = (who: Keypair) =>
-    program.methods.releaseFounder().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
+    program.methods.releaseFounder().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).preInstructions(uniq()).signers([who]).rpc();
 
   const claimFounder = (who: Keypair) =>
-    program.methods.claimFounderReward().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).signers([who]).rpc();
+    program.methods.claimFounderReward().accountsPartial({ config, beneficiary: who.publicKey, founder: pda("founder") }).preInstructions(uniq()).signers([who]).rpc();
 
-  it("kurucu payı: kilit sürerken ödül çekilir, pay kilitli kalır; kilit bitince pay + kalan ödül bir kez basılır", async () => {
+  it("kurucu payı: ödül kilit sürerken çekilir; basımlar arzın %1'iyle ve saatte bir sınırlı; toplam pay + ödül", async () => {
     await expectError(release(other), "FounderLocked");
     await expectError(release(user), "Unauthorized");
     await expectError(claimFounder(user), "Unauthorized");
     const f = await program.account.founderStake.fetch(pda("founder"));
     const start = await tokenBalance(mstAta(other.publicKey));
     const supply0 = await supply();
-    // kilit sürerken: o ana kadar biriken ödül basılır (1.000.000 × %1 × geçen gün)
+    // kilit sürerken: biriken ödül basılır ama tek seferde en fazla arzın %1'i
     await claimFounder(other);
-    const days = ((await now()) - Number(f.startTs)) / DAY;
     const got = (await tokenBalance(mstAta(other.publicKey))) - start;
-    expect(got).to.be.closeTo(1_000_000 * 0.01 * days, 1);
-    expect(got).to.be.lessThan(3_650_000);
-    // aynı anda ikinci kez çekilecek ödül yok
-    await expectError(claimFounder(other), "NothingToClaim");
+    expect(got).to.be.greaterThan(0);
+    expect(got).to.be.at.most(supply0 * 0.01 + 1e-6);
+    // aynı saat içinde ikinci basım yok
+    await expectError(claimFounder(other), "MintCooldown");
     await warp(Number(f.unlockTs) - (await now()));
-    await release(other);
+    // kilit açıldı: kalan ödül ve pay saatte bir, her seferinde arzın en fazla %1'i kadar basılır
+    let rounds = 0;
+    for (;;) {
+      const before = await supply();
+      await release(other);
+      const minted = (await supply()) - before;
+      expect(minted).to.be.at.most(before * 0.01 + 1e-6);
+      rounds++;
+      const fs = await program.account.founderStake.fetch(pda("founder"));
+      if (fs.released) break;
+      await expectError(release(other), "MintCooldown");
+      await warp(3600);
+    }
+    expect(rounds).to.be.greaterThan(10);
     // toplam: 1.000.000 pay + 365 günlük ödül, ne eksik ne fazla
     expect((await tokenBalance(mstAta(other.publicKey))) - start).to.be.closeTo(4_650_000, 1e-6);
     expect((await supply()) - supply0).to.be.closeTo(4_650_000, 1e-6);
+    await warp(3600);
     await expectError(release(other), "FounderReleased");
     await expectError(claimFounder(other), "FounderReleased");
   });

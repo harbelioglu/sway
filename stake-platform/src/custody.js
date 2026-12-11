@@ -235,7 +235,7 @@ async function market(ctx) {
     plans: st.plans.map(fmtPlan),
     // Geliştirici payı: kilitli, kilit açılınca pay + kilit boyunca biriken ödül basılır (herkese açık)
     dev: st.founder
-      ? { wallet: st.founder.beneficiary, amount: F(st.founder.amount), reward: F(st.founder.reward), total: F(st.founder.total), dailyPct: st.founder.dailyBps / 100, startTs: st.founder.startTs, unlockTs: st.founder.unlockTs, released: !!st.founder.released, rewardClaimed: F(st.founder.rewardClaimed ?? 0n) }
+      ? { wallet: st.founder.beneficiary, amount: F(st.founder.amount), reward: F(st.founder.reward), total: F(st.founder.total), dailyPct: st.founder.dailyBps / 100, startTs: st.founder.startTs, unlockTs: st.founder.unlockTs, released: !!st.founder.released, rewardClaimed: F(st.founder.rewardClaimed ?? 0n), principalMinted: F(st.founder.principalMinted ?? 0n), lastMintTs: st.founder.lastMintTs ?? 0, mintCap: F((st.supply * 100n) / 10000n), mintInterval: 3600 }
       : null,
     history: hist,
     trades,

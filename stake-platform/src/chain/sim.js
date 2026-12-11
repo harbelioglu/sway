@@ -4,6 +4,9 @@
 // cayma bedeli yakılır. Referanslı ilk alımda davet edene basılan MST'nin %2'si kilitli stake olur. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
 const crypto = require("crypto");
 const C = require("./curve");
+// Programdaki FOUNDER_MINT_CAP_BPS / FOUNDER_MINT_INTERVAL ile aynı
+const FOUNDER_MINT_CAP_BPS = 100n;
+const FOUNDER_MINT_INTERVAL = 3600;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sim_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -102,7 +105,7 @@ function createSimChain(ctx, opts = {}) {
     if (!f) return null;
     const amount = BigInt(f.amount);
     const reward = (amount * BigInt(f.dailyBps) * BigInt(Math.max(0, f.unlockTs - f.startTs))) / (10000n * 86400n);
-    return { ...f, amount, reward, total: amount + reward, released: !!f.released, rewardClaimed: BigInt(f.rewardClaimed ?? 0) };
+    return { ...f, amount, reward, total: amount + reward, released: !!f.released, rewardClaimed: BigInt(f.rewardClaimed ?? 0), principalMinted: BigInt(f.principalMinted ?? 0), lastMintTs: Number(f.lastMintTs ?? 0) };
   }
   function state() {
     if (get("supply") === undefined) fail("Token henüz kurulmadı");
@@ -201,20 +204,25 @@ function createSimChain(ctx, opts = {}) {
         if (!f) fail("Geliştirici payı yok");
         if (f.beneficiary !== beneficiary) fail("Yetkisiz işlem");
         if (f.released) fail("Geliştirici payı zaten basıldı");
+        // Programdaki founder_mint ile aynı: önce ödül, kilit açıldıysa pay; tek seferde arzın en fazla %1'i, saatte bir.
+        if (kind === "release" && now() < f.unlockTs) fail("Geliştirici payının kilidi henüz açılmadı");
+        if (now() < f.lastMintTs + FOUNDER_MINT_INTERVAL) fail("Geliştirici payından saatte bir basım yapılabilir");
         const accrued = (f.amount * BigInt(f.dailyBps) * BigInt(Math.max(0, Math.min(now(), f.unlockTs) - f.startTs))) / (10000n * 86400n);
-        const reward = accrued - f.rewardClaimed;
-        let mint;
-        if (kind === "claim") {
-          if (reward <= 0n) fail("Çekilecek ödül yok");
-          mint = reward;
-        } else {
-          if (now() < f.unlockTs) fail("Geliştirici payının kilidi henüz açılmadı");
-          mint = f.amount + reward;
-        }
+        const rewardDue = accrued - f.rewardClaimed;
+        const principalDue = kind === "release" ? f.amount - f.principalMinted : 0n;
+        if (rewardDue <= 0n && principalDue <= 0n) fail("Çekilecek ödül yok");
+        const supply = BigInt(get("supply"));
+        let cap = (supply * FOUNDER_MINT_CAP_BPS) / 10000n;
+        if (cap < 1n) cap = 1n;
+        const reward = rewardDue < cap ? rewardDue : cap;
+        const principal = principalDue < cap - reward ? principalDue : cap - reward;
+        const mint = reward + principal;
         add(beneficiary, "MST", mint);
-        put("supply", BigInt(get("supply")) + mint);
+        put("supply", supply + mint);
         const raw = JSON.parse(get("founder"));
-        put("founder", JSON.stringify({ ...raw, rewardClaimed: String(f.rewardClaimed + reward), released: kind === "release" }));
+        const rewardClaimed = f.rewardClaimed + reward, principalMinted = f.principalMinted + principal;
+        const released = now() >= f.unlockTs && principalMinted >= f.amount && rewardClaimed >= f.reward;
+        put("founder", JSON.stringify({ ...raw, rewardClaimed: String(rewardClaimed), principalMinted: String(principalMinted), lastMintTs: now(), released }));
         return sig();
       });
     },

@@ -24,7 +24,9 @@ function founderInfo(f) {
   const startTs = f.startTs.toNumber(), unlockTs = f.unlockTs.toNumber();
   const reward = (amount * BigInt(f.dailyBps) * BigInt(Math.max(0, unlockTs - startTs))) / (BPS * DAY);
   const rewardClaimed = BigInt((f.rewardClaimed ?? 0).toString());
-  return { beneficiary: f.beneficiary.toBase58(), amount, dailyBps: f.dailyBps, startTs, unlockTs, released: f.released, reward, total: amount + reward, rewardClaimed };
+  const principalMinted = BigInt((f.principalMinted ?? 0).toString());
+  const lastMintTs = Number((f.lastMintTs ?? 0).toString());
+  return { beneficiary: f.beneficiary.toBase58(), amount, dailyBps: f.dailyBps, startTs, unlockTs, released: f.released, reward, total: amount + reward, rewardClaimed, principalMinted, lastMintTs };
 }
 
 const big = (bn) => BigInt(bn.toString());

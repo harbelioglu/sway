@@ -22,7 +22,7 @@ Zincir üstünde çalışan token ve stake programı (Anchor 0.31, Solana).
 - **Ücret:** Alım ve satımda %1 (en fazla %5), belirlenen USDT hesabına gider.
 - **Kurucu payı:** İlk likiditeden önce, yalnızca bir kez ve en az 180 gün kilitli bir kurucu stake'i
   açılabilir (`create_founder_stake`). Kilit bitene kadar hiçbir token basılmaz; arz ve fiyat etkilenmez.
-  Kilit bitince kurucu `release_founder` ile payı ve kilit boyunca biriken ödülü bir kerede alır.
+  Kilit sürerken `claim_founder_reward` ile biriken ödül, kilit bitince `release_founder` ile pay ve kalan ödül basılır. Fiyat sert düşmesin diye her basım dolaşımdaki arzın en fazla %1'i kadardır ve saatte bir yapılabilir (`FOUNDER_MINT_CAP_BPS`, `FOUNDER_MINT_INTERVAL`).
   Varsayılan: 1.000.000 MST, 365 gün, günlük %1; kilit açılınca 4.650.000 MST basılır.
   **Bu basım arzı artırır ama kasaya USDT eklemez; o anda fiyat düşer ve satılırsa ödeme kullanıcıların
   kasaya yatırdığı USDT'den yapılır.** Alıcılara açıkça duyurulmalıdır.

@@ -50,6 +50,11 @@ pub const REFERRAL_BPS: u128 = 200;
 /// Referans ödülünün açıldığı plan
 pub const REFERRAL_PLAN: usize = 0;
 pub const MAX_VIRTUAL_SUPPLY: u64 = 10_000_000_000 * 1_000_000;
+/// Kurucu payından tek seferde basılabilecek en fazla miktar: dolaşımdaki arzın %1'i.
+/// Basım arzı artırıp fiyatı düşürdüğü için büyük pay bir anda değil, parça parça basılır.
+pub const FOUNDER_MINT_CAP_BPS: u64 = 100;
+/// Kurucu payından iki basım arasında en az geçmesi gereken süre (saniye)
+pub const FOUNDER_MINT_INTERVAL: i64 = 3600;
 
 const CONFIG_SEED: &[u8] = b"config";
 const REFERRAL_AUTH_SEED: &[u8] = b"referral_auth";
@@ -143,6 +148,8 @@ pub mod mst_protocol {
         f.unlock_ts = now + lock_days as i64 * DAY;
         f.released = false;
         f.reward_claimed = 0;
+        f.principal_minted = 0;
+        f.last_mint_ts = 0;
         f.bump = ctx.bumps.founder;
         founder_total(f)?; // toplam u64'e sığmalı
         Ok(())
@@ -151,45 +158,16 @@ pub mod mst_protocol {
     /// Kilit bitince kurucu payını ve kilit boyunca biriken ödülü kurucunun cüzdanına basar. Bir kez çalışır.
     pub fn release_founder(ctx: Context<ReleaseFounder>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        let f = &ctx.accounts.founder;
-        require!(!f.released, MstError::FounderReleased);
-        require!(now >= f.unlock_ts, MstError::FounderLocked);
-        // pay + henüz çekilmemiş ödül
-        let reward = founder_reward(f).saturating_sub(f.reward_claimed);
-        let total = f.amount.checked_add(reward).ok_or(error!(MstError::MathOverflow))?;
-        mint_tokens(
-            &ctx.accounts.token_program,
-            &ctx.accounts.mint,
-            &ctx.accounts.beneficiary_token.to_account_info(),
-            &ctx.accounts.config,
-            total,
-        )?;
-        let f = &mut ctx.accounts.founder;
-        f.released = true;
-        f.reward_claimed = f.reward_claimed.saturating_add(reward);
-        emit!(FounderReleaseEvent { beneficiary: ctx.accounts.beneficiary.key(), amount: total - reward, reward });
-        Ok(())
+        require!(now >= ctx.accounts.founder.unlock_ts, MstError::FounderLocked);
+        founder_mint(ctx, now, true)
     }
 
     /// Kurucu payının kilit sürerken biriken ödülünü basar; pay kilitli kalır.
     /// Diğer stake'ler gibi ödül saniye saniye birikir ve kilit bitince durur.
+    /// Tek seferde en fazla arzın %1'i, saatte bir basılır.
     pub fn claim_founder_reward(ctx: Context<ReleaseFounder>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        let f = &ctx.accounts.founder;
-        require!(!f.released, MstError::FounderReleased);
-        let reward = founder_accrued(f, now).saturating_sub(f.reward_claimed);
-        require!(reward > 0, MstError::NothingToClaim);
-        mint_tokens(
-            &ctx.accounts.token_program,
-            &ctx.accounts.mint,
-            &ctx.accounts.beneficiary_token.to_account_info(),
-            &ctx.accounts.config,
-            reward,
-        )?;
-        let f = &mut ctx.accounts.founder;
-        f.reward_claimed = f.reward_claimed.saturating_add(reward);
-        emit!(FounderReleaseEvent { beneficiary: ctx.accounts.beneficiary.key(), amount: 0, reward });
-        Ok(())
+        founder_mint(ctx, now, false)
     }
 
     /// İlk likidite: yönetici kasaya USDT koyar, karşılığında MST alır ve eğrinin sanal arzını
@@ -587,6 +565,10 @@ pub struct FounderStake {
     pub bump: u8,
     /// Kilit sürerken çekilmiş ödül (pay kilitli kalır, ödül diğer stake'ler gibi çekilebilir)
     pub reward_claimed: u64,
+    /// Kilit açıldıktan sonra basılmış pay
+    pub principal_minted: u64,
+    /// Son basım zamanı (basımlar arasında en az FOUNDER_MINT_INTERVAL geçer)
+    pub last_mint_ts: i64,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
@@ -1017,6 +999,8 @@ pub enum MstError {
     InvalidFounderStake,
     #[msg("Kurucu payının kilidi henüz açılmadı")]
     FounderLocked,
+    #[msg("Geliştirici payından saatte bir basım yapılabilir")]
+    MintCooldown,
     #[msg("Kurucu payı zaten serbest bırakıldı")]
     FounderReleased,
     #[msg("Kendinizi davet edemezsiniz")]
@@ -1128,6 +1112,39 @@ pub fn reserve_for_tokens(r: u64, s: u64, v: u64, tokens: u64) -> Result<u64> {
 }
 
 /// Kurucu payının kilit boyunca biriktirdiği ödül
+/// Kurucu payından basım: önce birikmiş ödül, kilit açıldıysa sonra pay.
+/// Tek seferde en fazla arzın %1'i ve saatte bir; fiyat sert değil kademeli düşer.
+fn founder_mint(ctx: Context<ReleaseFounder>, now: i64, with_principal: bool) -> Result<()> {
+    let f = &ctx.accounts.founder;
+    require!(!f.released, MstError::FounderReleased);
+    require!(now >= f.last_mint_ts.saturating_add(FOUNDER_MINT_INTERVAL), MstError::MintCooldown);
+    let reward_due = founder_accrued(f, now).saturating_sub(f.reward_claimed);
+    let principal_due = if with_principal { f.amount.saturating_sub(f.principal_minted) } else { 0 };
+    require!(reward_due > 0 || principal_due > 0, MstError::NothingToClaim);
+    let supply = ctx.accounts.mint.supply;
+    let cap = ((supply as u128 * FOUNDER_MINT_CAP_BPS as u128 / BPS) as u64).max(1);
+    let reward = reward_due.min(cap);
+    let principal = principal_due.min(cap - reward);
+    let total = reward + principal;
+    require!(total > 0, MstError::NothingToClaim);
+    mint_tokens(
+        &ctx.accounts.token_program,
+        &ctx.accounts.mint,
+        &ctx.accounts.beneficiary_token.to_account_info(),
+        &ctx.accounts.config,
+        total,
+    )?;
+    let f = &mut ctx.accounts.founder;
+    f.reward_claimed = f.reward_claimed.saturating_add(reward);
+    f.principal_minted = f.principal_minted.saturating_add(principal);
+    f.last_mint_ts = now;
+    if now >= f.unlock_ts && f.principal_minted >= f.amount && f.reward_claimed >= founder_reward(f) {
+        f.released = true;
+    }
+    emit!(FounderReleaseEvent { beneficiary: ctx.accounts.beneficiary.key(), amount: principal, reward });
+    Ok(())
+}
+
 pub fn founder_reward(f: &FounderStake) -> u64 {
     let dt = (f.unlock_ts - f.start_ts).max(0) as u128;
     (f.amount as u128 * f.daily_bps as u128 * dt / (BPS * DAY as u128)) as u64
@@ -1349,6 +1366,8 @@ mod tests {
             released: false,
             bump: 0,
             reward_claimed: 0,
+            principal_minted: 0,
+            last_mint_ts: 0,
         };
         assert_eq!(founder_reward(&f), 3_650_000 * 1_000_000);
         assert_eq!(founder_accrued(&f, 10 * DAY), 100_000 * 1_000_000);

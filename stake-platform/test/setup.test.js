@@ -64,31 +64,46 @@ test("kurulum: boş site, önizleme, kurulum, sonra alım ve geliştirici payı 
     const rise = after.price / m.price - 1;
     assert.ok(rise > 0.0008 && rise < 0.0012, String(rise));
 
-    // geliştirici payı: kilit sürerken ödül çekilir ve sitede satılabilir; pay kilit açılınca basılır
+    // geliştirici payı: ödül kilit sürerken çekilir ve satılabilir; her basım arzın en fazla %1'i, saatte bir
     assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400);
     assert.equal((await user.post("/api/admin/dev/claim", {})).status, 403);
     const bal = async () => Number((await admin.get("/api/me/account")).data.balances.MST.available);
-    const supply0 = Number((await anon.get("/api/market")).data.supply);
+    const mk = async () => (await anon.get("/api/market")).data;
     const b0 = await bal();
     app.clock.t += 10 * 86400;
+    const pre1 = await mk();
     const cl = await admin.post("/api/admin/dev/claim", {});
     assert.equal(cl.status, 200, JSON.stringify(cl.data));
-    assert.ok(Math.abs((await bal()) - b0 - 50000) < 0.001, "10 gün × %1 × 500.000");
-    assert.equal((await admin.post("/api/admin/dev/claim", {})).status, 400); // aynı anda tekrar yok
-    const sold = await admin.post("/api/trade/sell", { mst: "20000" });
+    const got = (await bal()) - b0;
+    assert.ok(got > 0 && got <= Number(pre1.supply) * 0.01 + 1e-6, `tek basım arzın %1'ini aşmaz: ${got}`);
+    const post = await mk();
+    assert.ok(post.price / pre1.price > 0.985, `fiyat tek basımda sert düşmez: ${post.price / pre1.price}`);
+    assert.equal((await admin.post("/api/admin/dev/claim", {})).status, 400); // aynı saat içinde tekrar yok
+    const sold = await admin.post("/api/trade/sell", { mst: (got / 2).toFixed(6) });
     assert.equal(sold.status, 200, JSON.stringify(sold.data));
-    assert.equal(Number((await anon.get("/api/market")).data.dev.rewardClaimed), 50000);
+    assert.ok(Math.abs(Number(post.dev.rewardClaimed) - got) < 1e-6);
+    // kilit açıldı: kalan ödül ve pay saatte bir, parça parça basılır; toplam pay + 90 günlük ödül
     app.clock.t += 80 * 86400;
-    const s1 = Number((await anon.get("/api/market")).data.supply);
-    const rel = await admin.post("/api/admin/dev/release", {});
-    assert.equal(rel.status, 200, JSON.stringify(rel.data));
-    const m2 = (await anon.get("/api/market")).data;
-    // pay (500.000) + kalan ödül (450.000 − 50.000)
-    assert.ok(Math.abs(Number(m2.supply) - s1 - 900000) < 0.001, `${m2.supply} ${s1}`);
-    assert.ok(Number(m2.supply) - supply0 > 0);
+    let minted = got, rounds = 0, worst = 1;
+    for (;;) {
+      const m0 = await mk();
+      const r = await admin.post("/api/admin/dev/release", {});
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      const m1 = await mk();
+      const d = Number(m1.supply) - Number(m0.supply);
+      assert.ok(d <= Number(m0.supply) * 0.01 + 1e-6, `basım ${d} arz ${m0.supply}`);
+      worst = Math.min(worst, m1.price / m0.price);
+      minted += d;
+      rounds++;
+      if (m1.dev.released) break;
+      assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400); // saatte bir
+      app.clock.t += 3600;
+    }
+    assert.ok(rounds > 10, String(rounds));
+    assert.ok(worst > 0.985, `her basımda fiyat en fazla ~%1 düşer: ${worst}`);
+    assert.ok(Math.abs(minted - 950000) < 0.01, `toplam ${minted}`);
+    app.clock.t += 3600;
     assert.equal((await admin.post("/api/admin/dev/claim", {})).status, 400);
-    assert.equal(m2.dev.released, true);
-    assert.ok(m2.price < after.price);
     assert.equal((await admin.post("/api/admin/dev/release", {})).status, 400);
   } finally {
     await app.close();

@@ -24,6 +24,7 @@ const fmtPrice = (v) => fmt(v, 6, 4);
 const fmtAmt = (v) => fmt(v, 4, 2);
 const fmtDate = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "short", timeStyle: "short" });
 const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(I18N.locale, { day: "numeric", month: "long", year: "numeric" });
+const fmtTime = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 /** Ondalık sayıyı API'nin beklediği "12.5" biçimine getirir (virgülü noktaya çevirir, 6 basamağa kısaltır). */
 const toApi = (n, d = 6) => {
   const s = (I18N.en ? String(n).replace(/,/g, "") : String(n).replace(",", ".")).trim();
@@ -1110,7 +1111,14 @@ function devStakeCard(m, { manage = false } = {}) {
   const earned = () => +d.amount * (d.dailyPct / 100) * Math.min(Math.max(0, nowS() - d.startTs), lock) / 86400;
   const claimed = +(d.rewardClaimed ?? 0);
   const claimable = () => Math.max(0, earned() - claimed);
-  const remaining = +d.amount + Math.max(0, +d.reward - claimed);
+  const remaining = Math.max(0, +d.amount - +(d.principalMinted ?? 0)) + Math.max(0, +d.reward - claimed);
+  // Tek basım arzın en fazla %1'i ve saatte bir: büyük pay fiyatı bir anda değil kademeli etkiler.
+  const cap = +(d.mintCap ?? Infinity);
+  const nextAt = (d.lastMintTs ?? 0) + (d.mintInterval ?? 0);
+  const cooling = () => nowS() < nextAt;
+  const claimNow = () => Math.min(claimable(), cap);
+  const releaseNow = () => Math.min(remaining, cap);
+  const nextTxt = () => fmtTime(nextAt);
   const daysLeft = () => Math.max(0, Math.ceil((d.unlockTs - nowS()) / 86400));
   const unlocked = () => nowS() >= d.unlockTs;
   const T = esc(sym());
@@ -1128,14 +1136,16 @@ function devStakeCard(m, { manage = false } = {}) {
         <div><span>${L("Başlangıç", "Started")}</span><span>${fmtDay(d.startTs)}</span></div>
         <div><span>${L("Kilit açılışı", "Unlocks")}</span><span>${fmtDay(d.unlockTs)}</span></div>
         <div><span>${L("Çekilen ödül", "Reward claimed")}</span><span class="num">${fmtAmt(claimed)} ${T}</span></div>
+        ${d.released ? "" : `<div><span>${L("Tek basımda en fazla", "Most per mint")}</span><span class="num">${fmtAmt(cap)} ${T} <small>(${L("arzın %1'i, saatte bir", "1% of supply, hourly")})</small></span></div>`}
+        ${!d.released && cooling() ? `<div><span>${L("Sonraki basım", "Next mint")}</span><span>${nextTxt()}</span></div>` : ""}
         <div><span>${L("Cüzdan", "Wallet")}</span>${addrLink(d.wallet)}</div>
       </div>
       ${manage && !d.released ? `<div class="dev-act">
-        <button class="btn buy" id="devClaim">${L("Ödülü çek", "Claim reward")}</button>
-        <button class="btn${unlocked() ? "" : " ghost"}" id="devRelease"${unlocked() ? "" : " disabled"}>${unlocked() ? L(`Payı bas (${fmtAmt(remaining)} ${T})`, `Mint allocation (${fmtAmt(remaining)} ${T})`) : L(`Pay ${daysLeft()} gün sonra basılır`, `Allocation mints in ${daysLeft()} days`)}</button></div>` : ""}
+        <button class="btn buy" id="devClaim"${cooling() ? " disabled" : ""}>${cooling() ? L(`Sonraki çekim ${nextTxt()}`, `Next claim ${nextTxt()}`) : L("Ödülü çek", "Claim reward")}</button>
+        <button class="btn${unlocked() && !cooling() ? "" : " ghost"}" id="devRelease"${unlocked() && !cooling() ? "" : " disabled"}>${!unlocked() ? L(`Pay ${daysLeft()} gün sonra basılır`, `Allocation mints in ${daysLeft()} days`) : cooling() ? L(`Sonraki basım ${nextTxt()}`, `Next mint ${nextTxt()}`) : L(`Payı bas (${fmtAmt(releaseNow())} ${T})`, `Mint allocation (${fmtAmt(releaseNow())} ${T})`)}</button></div>` : ""}
       <p class="note">${d.released
         ? L("Pay ve ödülü geliştirici cüzdanına basıldı.", "The allocation and its reward were minted to the developer wallet.")
-        : L(`Pay ${lock / 86400} gün kilitli kalır, bozdurulamaz ve satılamaz. Ödülü diğer stake'ler gibi her an çekebilirsiniz; çekilen ödül geliştirici cüzdanına basılır ve satılabilir. Kilit açılınca pay ve kalan ödül birlikte basılır.`, `The allocation stays locked for ${lock / 86400} days and can't be withdrawn or sold. Like any stake, you can claim the reward at any time; it's minted to the developer wallet and can be sold. At unlock the allocation and any remaining reward are minted together.`)}</p>
+        : L(`Pay ${lock / 86400} gün kilitli kalır, bozdurulamaz ve satılamaz. Ödülü diğer stake'ler gibi çekebilirsiniz; çekilen ödül geliştirici cüzdanına basılır ve satılabilir. Kilit açılınca pay ve kalan ödül basılır. Fiyat sert düşmesin diye her basım arzın en fazla %1'i kadardır ve saatte bir yapılabilir.`, `The allocation stays locked for ${lock / 86400} days and can't be withdrawn or sold. Like any stake, you can claim the reward; it's minted to the developer wallet and can be sold. At unlock the allocation and any remaining reward are minted. So the price doesn't drop sharply, each mint is at most 1% of supply and can happen once an hour.`)}</p>
     </div></div>`;
   const tick = () => {
     const e = $("#devEarned");
@@ -1160,7 +1170,7 @@ function devStakeCard(m, { manage = false } = {}) {
   const bind = (onDone) => {
     const c = $("#devClaim");
     if (c) c.onclick = () => busy(c, async () => {
-      const amt = claimable();
+      const amt = claimNow();
       if (amt <= 0) throw new Error(L("Çekilecek ödül yok.", "No reward to claim."));
       await act("claim");
       toast(L(`${fmtAmt(amt)} ${T} ödül çekildi.`, `Claimed ${fmtAmt(amt)} ${T}.`));
@@ -1171,13 +1181,14 @@ function devStakeCard(m, { manage = false } = {}) {
     if (b) b.onclick = () => busy(b, async () => {
       const ok = await confirmDialog({
         title: L("Geliştirici payını bas", "Mint the developer allocation"),
-        body: `<div class="rows"><div><span>${L("Basılacak", "To mint")}</span><b class="num">${fmtAmt(remaining)} ${T}</b></div><div><span>${L("Cüzdan", "Wallet")}</span><code class="wrap">${esc(d.wallet)}</code></div></div>
-          <p class="note">${L("Arz bu kadar artar ve fiyat düşer. Bu işlem bir kez yapılır.", "Supply grows by this much and the price falls. This happens once.")}</p>`,
+        body: `<div class="rows"><div><span>${L("Bu seferde basılacak", "Minted now")}</span><b class="num">${fmtAmt(releaseNow())} ${T}</b></div><div><span>${L("Kalan", "Remaining")}</span><span class="num">${fmtAmt(remaining - releaseNow())} ${T}</span></div><div><span>${L("Cüzdan", "Wallet")}</span><code class="wrap">${esc(d.wallet)}</code></div></div>
+          <p class="note">${L("Arz bu kadar artar ve fiyat en fazla yaklaşık %1 düşer. Kalan kısım saatte bir, her seferinde arzın en fazla %1'i olarak basılır.", "Supply grows by this much and the price falls by about 1% at most. The rest mints hourly, at most 1% of supply each time.")}</p>`,
         confirm: L("Bas", "Mint"),
       });
       if (!ok) return;
+      const amt = releaseNow();
       await act("release");
-      toast(L("Geliştirici payı basıldı.", "Developer allocation minted."));
+      toast(L(`${fmtAmt(amt)} ${T} basıldı.`, `Minted ${fmtAmt(amt)} ${T}.`));
       refreshBalances().catch(() => {});
       onDone?.();
     });
