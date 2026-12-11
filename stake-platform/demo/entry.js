@@ -52,7 +52,7 @@ const botIds = () => BOTS.map((e) => ctx.db.prepare("SELECT id FROM users WHERE 
 async function seedMarket() {
   const now = Math.floor(Date.now() / 1000);
   for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user" });
-  const ayse = auth.createUser(ctx, { email: "ayse@demo.dev", name: "Ayşe Yılmaz", password: "Demo12345", role: "user" });
+  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user" });
   const bots = botIds();
   let rnd = 20261209;
   const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
@@ -78,7 +78,7 @@ async function seedMarket() {
       const a = await custody.account(ctx, ayse);
       await custody.stake(ctx, ayse, { planIndex: 0, amount: String(Math.floor(+a.balances.MST.available * 0.8)) });
     }
-    // Ayşe'nin davet ettiği üye ilk alımını yapar: Ayşe'ye %2 kilitli referans stake'i açılır.
+    // Demo üyenin davet ettiği üye ilk alımını yapar: demo üyeye %2 kilitli referans stake'i açılır.
     if (k === 600) {
       const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user" });
       referrals.attach(ctx, mehmet, ayse);
@@ -122,6 +122,8 @@ const ready = (async () => {
   if (saved) try { globalThis.__SAVED = fromB64(saved); } catch {}
   ctx = { db: openDb(":memory:"), config, now: () => seedClock ?? Math.floor(Date.now() / 1000) };
   custody.init(ctx);
+  // Eski demo hesabı (ayse@demo.dev) verisiyle birlikte yeni adına taşınır.
+  try { ctx.db.prepare("UPDATE users SET email = 'demo@demo.dev', name = 'Demo Üye' WHERE email = 'ayse@demo.dev'").run(); } catch {}
   if (seed(ctx, () => {})) { if (!config.setupDemo) await seedMarket(); save(); }
   app = createApp(ctx);
   setTimeout(simLoop, 3000);
