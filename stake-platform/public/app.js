@@ -24,6 +24,8 @@ const fmtPrice = (v) => fmt(v, 6, 4);
 const fmtAmt = (v) => fmt(v, 4, 2);
 const fmtDate = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "short", timeStyle: "short" });
 const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(I18N.locale, { day: "numeric", month: "long", year: "numeric" });
+/** Simülasyon modunda (gerçek blokzincir yok) her sayfanın sol üstünde görünen uyarı */
+const simBadge = () => (S.config?.chain?.kind === "sim" ? `<span class="sim-badge" title="${L("Gerçek para ve gerçek token yok; tüm işlemler simülasyondur.", "No real money or real tokens; every transaction is simulated.")}">${L("Bu bir simülasyondur", "This is a simulation")}</span>` : "");
 const fmtTime = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 /** Ondalık sayıyı API'nin beklediği "12.5" biçimine getirir (virgülü noktaya çevirir, 6 basamağa kısaltır). */
 const toApi = (n, d = 6) => {
@@ -157,7 +159,7 @@ function renderTopbar(route) {
     ...(S.me.role === "admin" ? [["yonetim", L("Yönetim", "Admin")]] : []),
   ];
   bar.innerHTML = `<div class="topbar-in">
-    <a class="brand" href="#/piyasa">${brandMark()}<span>${esc(sym())}</span></a>
+    <a class="brand" href="#/piyasa">${brandMark()}<span>${esc(sym())}</span></a>${simBadge()}
     <nav class="nav">${links.map(([r, l]) => `<a href="#/${r}" ${r === route ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
     <div class="top-right">
       <div class="top-bal" id="topBal"></div>
@@ -183,7 +185,7 @@ async function viewAuth(app, params) {
   const psOpen = ps && Date.now() < Date.parse(ps.end);
   app.innerHTML = `<section class="auth">
     <div class="auth-hero"><div class="auth-spot" aria-hidden="true"></div>
-      <div class="auth-top"><span class="brand">${brandMark()}<span>${esc(sym())}</span></span>
+      <div class="auth-top"><span class="brand-wrap"><span class="brand">${brandMark()}<span>${esc(sym())}</span></span>${simBadge()}</span>
         <span class="auth-links">${psOpen ? `<a href="/erken-alim">${L("Erken alım haftası", "Early buy week")}</a>` : ""}${I18N.button()}${themeButton()}</span></div>
       <div class="auth-intro">
         <h1>${L(`${esc(sym())} alın, stake edin, ödülünüzü USDT olarak çekin.`, `Buy ${esc(sym())}, stake it, take your rewards in USDT.`)}</h1>

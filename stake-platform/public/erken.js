@@ -366,6 +366,7 @@
 
   (async function boot() {
     try { S.cfg = window.__LP_CONFIG ?? (await (await fetch("/api/config")).json()); } catch { S.cfg = {}; }
+    if (S.cfg.chain?.kind === "sim") $("#simBadge")?.removeAttribute("hidden");
     clock();
     setInterval(clock, 1000);
     try {
