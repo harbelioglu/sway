@@ -93,7 +93,10 @@ function init(ctx) {
     const blank = !ctx.token && !!ctx.config.setupDemo;
     const sm = ctx.config.simMarket;
     const units = (v) => BigInt(Math.round(Number(v) * 1e6));
-    const initial = sm ? { supply: units(sm.supply), reserve: units(sm.reserve), virtualSupply: units(sm.virtualSupply ?? 0) } : undefined;
+    const initial = !sm ? undefined
+      : sm.poolTokens != null
+        ? { supply: units(sm.supply), reserve: units(sm.reserve), poolTokens: units(sm.poolTokens) }
+        : { supply: units(sm.supply), reserve: units(sm.reserve), virtualSupply: units(sm.virtualSupply ?? 0) };
     ctx.chain = require("./chain/sim").createSimChain(ctx, { blank, initial });
     if (!blank) token.adopt(ctx, "sim");
     // Yalnızca test: bakiye okumasına ağ gecikmesi ekler (yarış durumlarını denemek için)
@@ -258,6 +261,8 @@ async function market(ctx) {
     reserve: F(st.reserve),
     supply: F(st.supply),
     virtualSupply: F(st.virtualSupply),
+    // Sabit arzlı havuz (simülasyon): havuzdaki token, ödül deposu ve dolaşımdaki token
+    pool: st.poolTokens !== undefined ? { tokens: F(st.poolTokens), rewardReserve: F(st.rewardReserve), circulating: F(st.supply - st.poolTokens - st.rewardReserve) } : null,
     totalStaked: F(st.totalStaked),
     feePct: st.feeBps / 100,
     paused: st.paused,
@@ -269,7 +274,7 @@ async function market(ctx) {
     history: hist,
     trades,
     // Tarayıcının fiyat hesabı (curve.js) için birim cinsinden durum
-    curve: { reserve: String(st.reserve), supply: String(st.supply), virtualSupply: String(st.virtualSupply), feeBps: st.feeBps },
+    curve: { reserve: String(st.reserve), supply: String(st.supply), virtualSupply: String(st.virtualSupply), feeBps: st.feeBps, ...(st.poolTokens !== undefined ? { poolTokens: String(st.poolTokens) } : {}) },
   };
 }
 

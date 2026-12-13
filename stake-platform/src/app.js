@@ -63,6 +63,8 @@ function createApp(ctx) {
     setupNeeded: token.needsSetup(ctx),
     demoMode: ctx.config.demoMode,
     memberFaucet: !!ctx.config.memberFaucet,
+    // Sabit arzlı havuz (simülasyon): alım-satımda basım/yakım yok, ödüller ödül deposundan
+    fixedSupply: ctx.chain?.kind === "sim" && ctx.config.simMarket?.poolTokens != null,
     chain: { kind: ctx.chain.kind, cluster: ctx.config.chain.cluster, programId: ctx.config.chain.programId || null },
     slippagePct: ctx.config.custody.slippageBps / 100,
     minPayout: ctx.config.custody.minPayout,

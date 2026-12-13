@@ -91,13 +91,18 @@
   paintTheme();
 
   // ---- eğri matematiği (programla aynı): R = k·((S+V)² − V²), fiyat = 2k(S+V)
+  // Sabit arzlı havuzda (simülasyon) s = havuzdan çıkmış token: havuzda Tf − s token, kasada K/(Tf − s) USDT, fiyat K/(Tf − s)².
+  const POOL = () => S.state.poolTokens != null;
+  const T0 = () => Number(S.state.poolTokens) / 1e6;
+  const Tf = () => T0() + Number(S.state.circulating ?? 0);
+  const KK = () => R0() * T0();
   const R0 = () => Number(S.state.reserve) / 1e6;
-  const S0 = () => Number(S.state.supply) / 1e6;
+  const S0 = () => (POOL() ? Tf() - T0() : Number(S.state.supply) / 1e6);
   const V0 = () => Number(S.state.virtualSupply ?? 0n) / 1e6;
   const k = () => R0() / (S0() * (S0() + 2 * V0()));
-  const priceAtS = (s) => 2 * k() * (s + V0());
-  const reserveAtS = (s) => k() * s * (s + 2 * V0());
-  const supplyAfterNet = (net) => Math.sqrt((S0() + V0()) ** 2 + net / k()) - V0();
+  const priceAtS = (s) => (POOL() ? KK() / (Tf() - s) ** 2 : 2 * k() * (s + V0()));
+  const reserveAtS = (s) => (POOL() ? KK() / (Tf() - s) : k() * s * (s + 2 * V0()));
+  const supplyAfterNet = (net) => (POOL() ? Tf() - KK() / (R0() + net) : Math.sqrt((S0() + V0()) ** 2 + net / k()) - V0());
   const net = (usdt) => usdt * (1 - S.state.feeBps / 10000);
   const sellValue = (sFrom, tokens) => (reserveAtS(sFrom) - reserveAtS(sFrom - tokens)) * (1 - S.state.feeBps / 10000);
 
@@ -155,9 +160,13 @@
     const items = [
       L(`Fiyat <b>${fmtPrice(st.price)} USDT</b>`, `Price <b>${fmtPrice(st.price)} USDT</b>`),
       L(`Kasada <b>${fmt(R0(), 0)} USDT</b>`, `In the vault <b>${fmt(R0(), 0)} USDT</b>`),
-      L(`Dolaşımda <b>${fmt(S0(), 0)} MST</b>`, `Circulating <b>${fmt(S0(), 0)} MST</b>`),
+      POOL()
+        ? L(`Havuzda <b>${fmt(T0(), 0)} MST</b>`, `In the pool <b>${fmt(T0(), 0)} MST</b>`)
+        : L(`Dolaşımda <b>${fmt(S0(), 0)} MST</b>`, `Circulating <b>${fmt(S0(), 0)} MST</b>`),
       L(`Stake edilen <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`, `Staked <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`),
-      L(`Basma yetkisi <b>programda</b>`, `Mint authority <b>held by the program</b>`),
+      POOL()
+        ? L(`Toplam arz <b>${fmt(Number(st.supply) / 1e6, 0)} MST, sabit</b>`, `Total supply <b>${fmt(Number(st.supply) / 1e6, 0)} MST, fixed</b>`)
+        : L(`Basma yetkisi <b>programda</b>`, `Mint authority <b>held by the program</b>`),
       L(`Satış <b>her zaman açık</b>`, `Selling <b>always open</b>`),
       L(`İşlem ücreti <b>${pct(st.feeBps / 100, 2)}</b>`, `Trading fee <b>${pct(st.feeBps / 100, 2)}</b>`),
     ].map((t) => `<span>${t}</span>${sep}`).join("");
@@ -235,10 +244,18 @@
     const s2 = supplyAfterNet(net(you * 51));
     const s3 = s2 - (s2 - s1) * 0.6;
     S.story = [
-      { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, dolaşımda ${fmt(s0, 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and ${fmt(s0, 0)} MST circulate. The price is ${fmtPrice(priceAtS(s0))} USDT.`) },
-      { s: s1, t: L("Siz 1.000 USDT ile alıyorsunuz", "You buy with 1,000 USDT"), d: L(`Program ${fmt(mine, 0)} MST basıp cüzdanınıza gönderir, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.`, `The program mints ${fmt(mine, 0)} MST to your wallet and the USDT goes into the vault. The price rises to ${fmtPrice(priceAtS(s1))} USDT.`) },
-      { s: s2, t: L("Sonra 50 kişi 1.000'er USDT ile alırsa", "If 50 more people then buy 1,000 USDT each"), d: L(`Arz ${fmt(s2, 0)} MST'ye, fiyat ${fmtPrice(priceAtS(s2))} USDT'ye çıkar. Bu noktada sizin ${fmt(mine, 0)} MST'nizin satış karşılığı yaklaşık ${fmt(sellValue(s2, mine), 0)} USDT olur.`, `Supply grows to ${fmt(s2, 0)} MST and the price to ${fmtPrice(priceAtS(s2))} USDT. Your ${fmt(mine, 0)} MST would then sell for about ${fmt(sellValue(s2, mine), 0)} USDT.`) },
-      { s: s3, t: L("Alanların bir kısmı satarsa", "If some of them sell"), d: L(`Satılan MST yakılır, karşılığı kasadan ödenir ve fiyat aynı eğriden ${fmtPrice(priceAtS(s3))} USDT'ye iner. Sizin MST'nizin karşılığı yaklaşık ${fmt(sellValue(s3, mine), 0)} USDT'ye düşer. Kasa her satışı karşılar.`, `Sold MST is burned, paid out from the vault, and the price slides back down the same curve to ${fmtPrice(priceAtS(s3))} USDT. Your MST would sell for about ${fmt(sellValue(s3, mine), 0)} USDT. The vault covers every sale.`) },
+      POOL()
+        ? { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, havuzda ${fmt(T0(), 0)} MST var. Toplam arz sabit; fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and the pool ${fmt(T0(), 0)} MST. Total supply is fixed; the price is ${fmtPrice(priceAtS(s0))} USDT.`) }
+        : { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, dolaşımda ${fmt(s0, 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and ${fmt(s0, 0)} MST circulate. The price is ${fmtPrice(priceAtS(s0))} USDT.`) },
+      POOL()
+        ? { s: s1, t: L("Siz 1.000 USDT ile alıyorsunuz", "You buy with 1,000 USDT"), d: L(`Havuzdan ${fmt(mine, 0)} MST cüzdanınıza geçer, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.`, `${fmt(mine, 0)} MST move from the pool to your wallet and the USDT goes into the vault. The price rises to ${fmtPrice(priceAtS(s1))} USDT.`) }
+        : { s: s1, t: L("Siz 1.000 USDT ile alıyorsunuz", "You buy with 1,000 USDT"), d: L(`Program ${fmt(mine, 0)} MST basıp cüzdanınıza gönderir, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.`, `The program mints ${fmt(mine, 0)} MST to your wallet and the USDT goes into the vault. The price rises to ${fmtPrice(priceAtS(s1))} USDT.`) },
+      POOL()
+        ? { s: s2, t: L("Sonra 50 kişi 1.000'er USDT ile alırsa", "If 50 more people then buy 1,000 USDT each"), d: L(`Havuzdan ${fmt(s2 - s0, 0)} MST çıkar, fiyat ${fmtPrice(priceAtS(s2))} USDT'ye çıkar. Bu noktada sizin ${fmt(mine, 0)} MST'nizin satış karşılığı yaklaşık ${fmt(sellValue(s2, mine), 0)} USDT olur.`, `${fmt(s2 - s0, 0)} MST leave the pool and the price rises to ${fmtPrice(priceAtS(s2))} USDT. Your ${fmt(mine, 0)} MST would then sell for about ${fmt(sellValue(s2, mine), 0)} USDT.`) }
+        : { s: s2, t: L("Sonra 50 kişi 1.000'er USDT ile alırsa", "If 50 more people then buy 1,000 USDT each"), d: L(`Arz ${fmt(s2, 0)} MST'ye, fiyat ${fmtPrice(priceAtS(s2))} USDT'ye çıkar. Bu noktada sizin ${fmt(mine, 0)} MST'nizin satış karşılığı yaklaşık ${fmt(sellValue(s2, mine), 0)} USDT olur.`, `Supply grows to ${fmt(s2, 0)} MST and the price to ${fmtPrice(priceAtS(s2))} USDT. Your ${fmt(mine, 0)} MST would then sell for about ${fmt(sellValue(s2, mine), 0)} USDT.`) },
+      POOL()
+        ? { s: s3, t: L("Alanların bir kısmı satarsa", "If some of them sell"), d: L(`Satılan MST havuza döner, karşılığı kasadan ödenir ve fiyat ${fmtPrice(priceAtS(s3))} USDT'ye iner. Sizin MST'nizin karşılığı yaklaşık ${fmt(sellValue(s3, mine), 0)} USDT'ye düşer. Kasa her satışı karşılar.`, `Sold MST goes back into the pool, is paid out from the vault, and the price slides to ${fmtPrice(priceAtS(s3))} USDT. Your MST would sell for about ${fmt(sellValue(s3, mine), 0)} USDT. The vault covers every sale.`) }
+        : { s: s3, t: L("Alanların bir kısmı satarsa", "If some of them sell"), d: L(`Satılan MST yakılır, karşılığı kasadan ödenir ve fiyat aynı eğriden ${fmtPrice(priceAtS(s3))} USDT'ye iner. Sizin MST'nizin karşılığı yaklaşık ${fmt(sellValue(s3, mine), 0)} USDT'ye düşer. Kasa her satışı karşılar.`, `Sold MST is burned, paid out from the vault, and the price slides back down the same curve to ${fmtPrice(priceAtS(s3))} USDT. Your MST would sell for about ${fmt(sellValue(s3, mine), 0)} USDT. The vault covers every sale.`) },
     ];
     S.sMax = s2 * 1.12;
     S.mine = [s0, s1];
@@ -351,6 +368,7 @@
     if (!m.curve) throw new Error("no market");
     return {
       reserve: BigInt(m.curve.reserve), supply: BigInt(m.curve.supply), virtualSupply: BigInt(m.curve.virtualSupply), feeBps: m.curve.feeBps,
+      ...(m.curve.poolTokens != null ? { poolTokens: BigInt(m.curve.poolTokens), circulating: Number(m.pool?.circulating ?? 0) } : {}),
       price: m.price, totalStaked: S.M.toUnits(String(m.totalStaked)) ?? 0n, programId: S.cfg.chain?.programId || null,
       plans: m.plans.map((p) => ({ active: p.active, lockDays: p.lockDays, dailyBps: Math.round(p.dailyPct * 100), penaltyBps: Math.round(p.earlyPenaltyPct * 100) })),
     };
@@ -376,8 +394,21 @@
     } catch { S.state = null; }
     if (!S.state) {
       S.preview = true;
-      S.state = { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
+      // Sunucusuz önizleme: simülasyonun başlangıç piyasası (1 milyar sabit arz, 900 milyonu 850.000 USDT ile havuzda)
+      S.state = S.cfg.chain?.kind === "sim"
+        ? { reserve: 850000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 900000000000000n, circulating: 0, price: 850000 / 900000000, feeBps: 100, totalStaked: 0n,
+          plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] }
+        : { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };
+    }
+    // Sabit arzlı havuz (simülasyon): basım/yakım anlatan metinler havuz metinleriyle değişir, kurucu payı satırları gizlenir.
+    if (S.state.poolTokens != null) {
+      $$("[data-pool]").forEach((el) => {
+        const v = I18N.en ? el.dataset.poolEn : el.dataset.pool;
+        if (!v) el.hidden = true;
+        else if (el instanceof SVGElement) el.textContent = v;
+        else el.innerHTML = v;
+      });
     }
     if (window.MstRain) MstRain.mount(document.querySelector(".lp-hero"));
     renderStats(true); calc(); buildStory(); accrue(); fillMarquee(); drawHeroCurve();

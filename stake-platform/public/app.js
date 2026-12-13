@@ -275,7 +275,7 @@ async function viewAuth(app, params) {
 
 const CV = window.MstCurve;
 /** Sunucunun gönderdiği eğri durumu -> BigInt */
-const curveState = (m) => ({ reserve: BigInt(m.curve.reserve), supply: BigInt(m.curve.supply), virtualSupply: BigInt(m.curve.virtualSupply), feeBps: m.curve.feeBps });
+const curveState = (m) => ({ reserve: BigInt(m.curve.reserve), supply: BigInt(m.curve.supply), virtualSupply: BigInt(m.curve.virtualSupply), feeBps: m.curve.feeBps, ...(m.curve.poolTokens != null ? { poolTokens: BigInt(m.curve.poolTokens) } : {}) });
 const uIn = (text) => CV.toUnits(toApi(text) || "0") ?? 0n;
 const uNum = (u) => Number(u) / 1e6;
 function txLink(sig) {
@@ -322,8 +322,32 @@ function makeChart(canvas) {
 
 /** Emir defteri kademeleri fiyatın büyüklüğüne göre: 0,1 için 0,00001 / 0,0001 / 0,001 */
 const obTicks = (p) => { const e = Math.floor(Math.log10(p > 0 ? p : 0.1)) - 3; return [e - 1, e, e + 1].map((k) => +(10 ** k).toPrecision(1)); };
+/** Sabit arzlı havuz derinliği (x·y = k): fiyat p iken havuzda √(k/p) token ve √(k·p) USDT bulunur. */
+function poolDepth(m, tick, n) {
+  const R = Number(m.curve.reserve) / 1e6, T = Number(m.curve.poolTokens) / 1e6;
+  if (!(R > 0 && T > 0)) return { asks: [], bids: [], price: 0 };
+  const k = R * T, price = R / T;
+  const tAt = (p) => Math.sqrt(k / p), rAt = (p) => Math.sqrt(k * p);
+  const asks = [], bids = [];
+  let p = Math.floor(price / tick + 1e-9) * tick + tick, prev = price, cum = 0;
+  for (let i = 0; i < n; i++, p += tick) {
+    const usdt = rAt(p) - rAt(prev);
+    cum += usdt;
+    asks.push({ price: p, mst: tAt(prev) - tAt(p), usdt, cum, cumMst: T - tAt(p) });
+    prev = p;
+  }
+  p = Math.ceil(price / tick - 1e-9) * tick - tick; prev = price; cum = 0;
+  for (let i = 0; i < n && p > 0; i++, p -= tick) {
+    const usdt = rAt(prev) - rAt(p);
+    cum += usdt;
+    bids.push({ price: p, mst: tAt(p) - tAt(prev), usdt, cum, cumMst: tAt(p) - T });
+    prev = p;
+  }
+  return { asks, bids, price };
+}
 /** Eğri derinliği: R(S) = k·S(S+2V), fiyat p(S) = 2k(S+V) doğrusal olduğundan kademe başına arz farkı = Δp / 2k. */
 function curveDepth(m, tick, n) {
+  if (m.curve.poolTokens != null) return poolDepth(m, tick, n);
   const R = Number(m.curve.reserve) / 1e6, S = Number(m.curve.supply) / 1e6, V = Number(m.curve.virtualSupply) / 1e6;
   if (!(R > 0 && S > 0)) return { asks: [], bids: [], price: 0 };
   const k = R / (S * (S + 2 * V));
@@ -374,7 +398,9 @@ async function viewMarket(app, params) {
           </div>
           <div class="chart-box tall"><canvas id="chart" aria-label="${L("Fiyat grafiği", "Price chart")}"></canvas></div>
           <p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın, sürükleyerek geçmişe gidin, çift tıklayınca başa dönün.", "Zoom with the wheel or two fingers, drag to go back in time, double-click to reset.")}</p>
-          <p class="note pad">${L(`Fiyatı Solana programındaki formül belirler: alımda ${esc(sym())} basılır ve fiyat yükselir, satımda yakılır ve fiyat düşer. Kasadaki USDT her satışı karşılar.`, `Price comes from the Solana program's formula: buying mints ${esc(sym())} and lifts the price, selling burns it and lowers the price. The vault's USDT covers every sale.`)}</p></div>
+          <p class="note pad">${S.config.fixedSupply
+            ? L(`Toplam arz sabittir; token basılmaz ve yakılmaz. Alımda ${esc(sym())} havuzdan alınır ve fiyat yükselir, satışta havuza döner ve fiyat düşer. Fiyat = kasadaki USDT ÷ havuzdaki ${esc(sym())}.`, `Total supply is fixed; nothing is minted or burned. Buying takes ${esc(sym())} from the pool and lifts the price; selling returns it and lowers the price. Price = USDT in the vault ÷ ${esc(sym())} in the pool.`)
+            : L(`Fiyatı Solana programındaki formül belirler: alımda ${esc(sym())} basılır ve fiyat yükselir, satımda yakılır ve fiyat düşer. Kasadaki USDT her satışı karşılar.`, `Price comes from the Solana program's formula: buying mints ${esc(sym())} and lifts the price, selling burns it and lowers the price. The vault's USDT covers every sale.`)}</p></div>
         <div class="panel dev-panel" id="devPanel" hidden></div>
         <div class="panel"><div class="panel-h"><h2>${L("İşlemlerim", "My trades")}</h2></div><div id="myTrades"></div></div>
       </div>
@@ -396,7 +422,10 @@ async function viewMarket(app, params) {
       <div class="t-stat"><span>${L("24s en düşük", "24h low")}</span><b class="num">${fmtPrice(m.low24h)}</b></div>
       <div class="t-stat"><span>${L("24s hacim", "24h volume")}</span><b class="num">${fmtAmt(m.volume24h)} USDT</b></div>
       <div class="t-stat"><span>${L("Kasadaki USDT", "USDT in vault")}</span><b class="num">${fmtAmt(m.reserve)}</b></div>
-      <div class="t-stat"><span>${L("Dolaşımdaki", "Supply")} ${esc(sym())}</span><b class="num">${fmt(m.supply, 0)}</b></div>`;
+      ${m.pool
+        ? `<div class="t-stat"><span>${L("Havuzdaki", "In pool")} ${esc(sym())}</span><b class="num">${fmt(m.pool.tokens, 0)}</b></div>
+          <div class="t-stat"><span>${L("Toplam arz (sabit)", "Total supply (fixed)")}</span><b class="num">${fmt(m.supply, 0)}</b></div>`
+        : `<div class="t-stat"><span>${L("Dolaşımdaki", "Supply")} ${esc(sym())}</span><b class="num">${fmt(m.supply, 0)}</b></div>`}`;
   }
 
   let chart = null;
@@ -511,7 +540,7 @@ async function viewMarket(app, params) {
     if (amt > 0n) {
       if (buy) {
         const q = CV.quoteBuy(cs, amt);
-        const after = CV.spotPrice(cs.reserve + amt - q.fee, cs.supply + q.tokens, cs.virtualSupply);
+        const after = CV.priceOf(CV.afterBuy(cs, amt));
         rows = `<div><span>${L("Alacağınız", "You get")}</span><b class="num">≈ ${fmtAmt(uNum(q.tokens))} ${esc(sym())}</b></div>
           <div><span>${L("Ortalama fiyat", "Average price")}</span><span class="num">${q.tokens > 0n ? fmtPrice(uNum(amt - q.fee) / uNum(q.tokens)) : "–"}</span></div>
           <div><span>${L("Alımdan sonra fiyat", "Price after")}</span><span class="num up">${fmtPrice(after)}</span></div>
@@ -521,7 +550,7 @@ async function viewMarket(app, params) {
         rows = q
           ? `<div><span>${L("Alacağınız", "You get")}</span><b class="num">≈ ${fmtAmt(uNum(q.out))} USDT</b></div>
             <div><span>${L("Ortalama fiyat", "Average price")}</span><span class="num">${fmtPrice(uNum(q.gross) / uNum(amt))}</span></div>
-            <div><span>${L("Satıştan sonra fiyat", "Price after")}</span><span class="num down">${fmtPrice(CV.spotPrice(cs.reserve - q.gross, cs.supply - amt, cs.virtualSupply))}</span></div>
+            <div><span>${L("Satıştan sonra fiyat", "Price after")}</span><span class="num down">${fmtPrice(CV.priceOf(CV.afterSell(cs, amt)))}</span></div>
             <div><span>${L("İşlem ücreti", "Fee")} (${pct(cs.feeBps / 100, 2)})</span><span class="num">${fmtAmt(uNum(q.fee))} USDT</span></div>`
           : `<div><span class="down">${L("Bu miktar kasadan karşılanamaz.", "The vault can't cover this amount.")}</span></div>`;
       }
@@ -606,7 +635,9 @@ async function viewStake(app, params) {
   const st = { plan: 0, m: null, acct: null, at: 0 };
   const live = viewGuard();
   app.innerHTML = `
-    <div class="page-head"><div><h1>Stake</h1><p>${L(`${esc(sym())} stake edin; ödülünüz her saniye birikir ve Solana programı tarafından basılır.`, `Stake ${esc(sym())}; your reward grows every second and is minted by the Solana program.`)}</p></div></div>
+    <div class="page-head"><div><h1>Stake</h1><p>${S.config.fixedSupply
+      ? L(`${esc(sym())} stake edin; ödülünüz her saniye birikir ve ödül deposundan ödenir.`, `Stake ${esc(sym())}; your reward grows every second and is paid from the reward reserve.`)
+      : L(`${esc(sym())} stake edin; ödülünüz her saniye birikir ve Solana programı tarafından basılır.`, `Stake ${esc(sym())}; your reward grows every second and is minted by the Solana program.`)}</p></div></div>
     ${inviteStrip()}
     <div class="panel stake-sum" id="sum"></div>
     <div id="devSlot"></div>
@@ -1129,8 +1160,12 @@ async function viewAdmin(app) {
       ${dev ? `<div class="adm-dev">${dev.html}</div>` : ""}
       <div class="adm-bigs">
         ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, L(`${st.stakers} üye stake ediyor`, `${st.stakers} members staking`))}
-        ${big(L("Her gün basılan ödül", "Minted per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, program basar", "With today's stakes, minted by the program"))}
-        ${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, L("Çekildiğinde basılacak", "Minted when claimed"))}
+        ${S.config.fixedSupply
+          ? `${big(L("Her gün ödenen ödül", "Paid per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, ödül deposundan", "With today's stakes, from the reward reserve"))}
+             ${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, L("Çekildiğinde depodan ödenecek", "Paid from the reserve when claimed"))}
+             ${D.m?.pool ? big(L("Ödül deposu", "Reward reserve"), `${fmtAmt(D.m.pool.rewardReserve)} <small>${esc(T)}</small>`, +st.dailyReward > 0 ? L(`Bugünkü hızla yaklaşık ${fmt(+D.m.pool.rewardReserve / +st.dailyReward, 0)} gün yeter`, `About ${fmt(+D.m.pool.rewardReserve / +st.dailyReward, 0)} days at today's rate`) : L("Henüz stake yok", "No stakes yet"), +st.dailyReward > 0 && +D.m.pool.rewardReserve / +st.dailyReward < 30 ? "bad" : "") : ""}`
+          : `${big(L("Her gün basılan ödül", "Minted per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, program basar", "With today's stakes, minted by the program"))}
+             ${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, L("Çekildiğinde basılacak", "Minted when claimed"))}`}
         ${D.ov.referrals ? big(L("Referans ödülleri", "Referral rewards"), `${fmtAmt(D.ov.referrals.bonus)} <small>${esc(T)}</small>`, L(`${D.ov.referrals.invited} davetli, ${D.ov.referrals.rewarded} tanesi alım yaptı`, `${D.ov.referrals.invited} invited, ${D.ov.referrals.rewarded} bought`)) : ""}
       </div>
       <div class="adm-tools"><label class="field"><div class="input"><input id="admQ" placeholder="${L("Ad, e-posta veya adres ara", "Search name, email or address")}" value="${esc(D.q)}" aria-label="${L("Üye ara", "Search members")}"></div></label>
@@ -1229,7 +1264,11 @@ async function viewAdmin(app) {
       </div>
       <div class="rows adm-rows pad">
         <div><span>${L("Fiyat", "Price")}</span><span class="num">${fmtPrice(o.pool.price)} USDT</span></div>
-        <div><span>${L("Dolaşımdaki", "Supply")} ${esc(T)}</span><span class="num">${fmtAmt(o.pool.supply)}</span></div>
+        ${D.m?.pool ? `<div><span>${L("Toplam arz (sabit)", "Total supply (fixed)")}</span><span class="num">${fmtAmt(o.pool.supply)} ${esc(T)}</span></div>
+          <div><span>${L("Havuzdaki", "In the pool")}</span><span class="num">${fmtAmt(D.m.pool.tokens)} ${esc(T)}</span></div>
+          <div><span>${L("Ödül deposu", "Reward reserve")}</span><span class="num">${fmtAmt(D.m.pool.rewardReserve)} ${esc(T)}</span></div>
+          <div><span>${L("Üyelerin elinde ve stake'te", "Held and staked by members")}</span><span class="num">${fmtAmt(D.m.pool.circulating)} ${esc(T)}</span></div>`
+        : `<div><span>${L("Dolaşımdaki", "Supply")} ${esc(T)}</span><span class="num">${fmtAmt(o.pool.supply)}</span></div>`}
         <div><span>${L("Stake edilen", "Staked")}</span><span class="num">${fmtAmt(o.pool.totalStaked)} ${esc(T)}</span></div>
         <div><span>${L("Son 24 saatteki işlem", "Trades in 24h")}</span><span class="num">${o.trades24h}</span></div>
         <div><span>${L("Alım", "Buying")}</span>${o.chain.paused ? `<span class="tag bad">${L("Durduruldu", "Paused")}</span>` : `<span class="tag ok">${L("Açık", "Open")}</span>`}</div>
@@ -1299,7 +1338,9 @@ async function viewInvite(app) {
         <span class="note">${L("Davet kodunuz", "Your invite code")}: <b class="num">${esc(r.code)}</b> <button class="linkbtn" id="copyCode">${L("Kopyala", "Copy")}</button></span></div>
       <ul class="rules">
         <li>${L("Ödül her davetli için bir kez, yalnızca ilk alımında verilir.", "The reward is given once per person, on their first purchase only.")}</li>
-        <li>${L("Ödülü Solana programı basar ve 90 günlük plana kilitler: günlük %1 kazandırır, kazancını istediğiniz an çekebilirsiniz.", "The Solana program mints it and locks it in the 90-day plan: it earns 1% a day and you can claim those earnings any time.")}</li>
+        <li>${S.config.fixedSupply
+          ? L("Ödül, ödül deposundan ödenir ve 90 günlük plana kilitlenir: günlük %1 kazandırır, kazancını istediğiniz an çekebilirsiniz.", "The reward is paid from the reward reserve and locked in the 90-day plan: it earns 1% a day and you can claim those earnings any time.")
+          : L("Ödülü Solana programı basar ve 90 günlük plana kilitler: günlük %1 kazandırır, kazancını istediğiniz an çekebilirsiniz.", "The Solana program mints it and locks it in the 90-day plan: it earns 1% a day and you can claim those earnings any time.")}</li>
         <li>${L("Ödülün kendisi 90 gün dolmadan bozdurulamaz ve satılamaz. Vade dolunca serbest kalır.", "The reward itself can't be ended or sold before the 90 days are up. After that it's yours to keep or sell.")}</li>
       </ul>
     </div></section>

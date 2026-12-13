@@ -13,12 +13,13 @@ module.exports = {
   trustProxy: bool("TRUST_PROXY", false),
   sessionDays: Number(env("SESSION_DAYS", 7)),
 
-  // Simülasyon (DEMO_MODE=true, CHAIN_MODE=sim): başlangıç piyasası ve yöneticinin hayali USDT hazinesi.
-  // Arz 1 milyar token, kasada 150.000 USDT: fiyat = 2 × kasa ÷ arz = 0,0003 USDT.
+  // Simülasyon (DEMO_MODE=true, CHAIN_MODE=sim): sabit arzlı havuz ve yöneticinin hayali USDT hazinesi.
+  // Toplam arz 1 milyar token ve sabit (basım/yakım yok). 900 milyon token 850.000 USDT ile havuzda:
+  // fiyat = kasa ÷ havuzdaki token ≈ 0,000944 USDT. Kalan 100 milyon token ödül deposu (stake ve referans ödülleri).
   simMarket: {
     supply: env("SIM_SUPPLY", "1000000000"),
-    reserve: env("SIM_RESERVE_USDT", "150000"),
-    virtualSupply: env("SIM_VIRTUAL_SUPPLY", "0"),
+    poolTokens: env("SIM_POOL_TOKENS", "900000000"),
+    reserve: env("SIM_RESERVE_USDT", "850000"),
   },
   simTreasury: env("SIM_TREASURY_USDT", "1000000"),
   // Üyeler kendi kendine test USDT alabilsin mi (kapalıyken USDT'yi yalnızca yönetici aktarır)

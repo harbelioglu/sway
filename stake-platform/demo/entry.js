@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v6", off: "stakeDemo.offset.v6", sid: "stakeDemo.sid.v6", blank: "stakeDemo.blank.v6" };
+const K = { db: "stakeDemo.db.v7", off: "stakeDemo.offset.v7", sid: "stakeDemo.sid.v7", blank: "stakeDemo.blank.v7" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -123,8 +123,8 @@ async function simStep() {
     bots = botIds();
   }
   const st = await ctx.chain.state();
-  const R = BigInt(st.reserve), S = BigInt(st.supply), V = BigInt(st.virtualSupply ?? 0);
-  const p = C.spotPrice(R, S, V);
+  const S = BigInt(st.supply);
+  const p = C.priceOf(st);
   if (!(p > 0)) return;
   if (base === null) base = anchor = p;
   anchor += (p - anchor) * 0.03; // yakın ortalama
@@ -140,9 +140,9 @@ async function simStep() {
     if (!buy) {
       // Satış: fiyatı hedef oranda düşürecek token miktarı (küçük bir deneme satışından ölçeklenir)
       const probe = BigInt(Math.max(1, Math.round((100 / p) * U)));
-      const gross = C.reserveForTokens(R, S, V, probe);
-      if (gross !== null) {
-        const per = (1 - C.spotPrice(R - gross, S - probe, V) / p) / Number(probe);
+      const afterSell = C.afterSell(st, probe);
+      if (afterSell) {
+        const per = (1 - C.priceOf(afterSell) / p) / Number(probe);
         const want = per > 0 ? target / per / U : 0;
         const seller = accs.sort((x, y) => +y.acc.balances.MST.available - +x.acc.balances.MST.available)[0];
         const held = +seller.acc.balances.MST.available;
@@ -154,9 +154,7 @@ async function simStep() {
       }
     }
     // Alış: fiyatı hedef oranda yükseltecek USDT (deneme alımından ölçeklenir); alıcıya test USDT eklenir.
-    const net = 100n * BigInt(U);
-    const tok = C.tokensForReserve(R, S, V, net);
-    const per = (C.spotPrice(R + net, S + tok, V) / p - 1) / 100;
+    const per = (C.priceOf(C.afterBuy(st, 100n * BigInt(U))) / p - 1) / 100;
     const usdt = clamp(per > 0 ? target / per : 50, 5, 250000);
     const buyer = accs[Math.floor(Math.random() * accs.length)];
     const have = +buyer.acc.balances.USDT.available;

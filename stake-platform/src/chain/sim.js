@@ -1,7 +1,8 @@
 // Solana programının veritabanında çalışan taklidi: demo ve testler için.
 // Formüller ve kurallar programla aynıdır (curve.js): alımda %ücret + basım, satımda yakım,
 // stake ödülü saniye saniye birikir ve vade sonunda durur, vadesinden önce bitirilen stake'ten
-// cayma bedeli yakılır. Referanslı ilk alımda davet edene basılan MST'nin %10'u kilitli stake olur. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
+// cayma bedeli yakılır. Sabit arzlı havuz modunda (simülasyon) alım-satım havuzdan yapılır, ödüller ödül deposundan ödenir.
+// Referanslı ilk alımda davet edene basılan MST'nin %10'u kilitli stake olur. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
 const crypto = require("crypto");
 const C = require("./curve");
 // Programdaki FOUNDER_MINT_CAP_BPS / FOUNDER_MINT_INTERVAL ile aynı
@@ -40,6 +41,9 @@ CREATE TABLE IF NOT EXISTS sim_referrals (
 const VAULT = "SimVau1tReserveUSDT11111111111111111111111";
 const FEES = "SimFeeRecipientUSDT1111111111111111111111";
 const STAKE_VAULT = "SimStakeVau1tMST111111111111111111111111";
+// Sabit arzlı havuz modu: alım-satım tokenleri havuzdan, ödüller ödül deposundan
+const POOL = "SimPoo1TokensMST11111111111111111111111111";
+const REWARDS = "SimRewardDeposuMST1111111111111111111111";
 const REFERRAL_BPS = 1000n; // programdaki REFERRAL_BPS ile aynı
 const REFERRAL_PLAN = 0;
 
@@ -75,7 +79,21 @@ function createSimChain(ctx, opts = {}) {
   };
 
   // opts.blank: token kurulum sihirbazı için boş başlar (launch ile kurulur)
-  if (get("supply") === undefined && !opts.blank) {
+  if (get("supply") === undefined && !opts.blank && opts.initial?.poolTokens !== undefined) {
+    // Sabit arz: toplam arzın poolTokens kadarı kasadaki USDT ile havuza, kalanı ödül deposuna
+    const d = { ...DEFAULTS, ...opts.initial };
+    if (d.poolTokens <= 0n || d.poolTokens > d.supply) throw new Error("Havuzdaki token toplam arzdan fazla olamaz");
+    put("supply", d.supply);
+    put("pool", 1);
+    put("virtualSupply", 0);
+    put("feeBps", d.feeBps);
+    put("paused", 0);
+    put("totalStaked", 0);
+    put("plans", JSON.stringify(d.plans));
+    setBal(VAULT, "USDT", d.reserve);
+    setBal(POOL, "MST", d.poolTokens);
+    setBal(REWARDS, "MST", d.supply - d.poolTokens);
+  } else if (get("supply") === undefined && !opts.blank) {
     const d = { ...DEFAULTS, ...(opts.initial ?? {}) };
     put("supply", d.supply);
     put("virtualSupply", d.virtualSupply);
@@ -112,15 +130,18 @@ function createSimChain(ctx, opts = {}) {
     const reserve = bal(VAULT, "USDT");
     const supply = BigInt(get("supply"));
     const virtualSupply = BigInt(get("virtualSupply"));
+    const pool = get("pool") === "1";
+    const poolTokens = pool ? bal(POOL, "MST") : undefined;
     return {
       kind: "sim",
       reserve,
       supply,
       virtualSupply,
+      ...(pool ? { poolTokens, rewardReserve: bal(REWARDS, "MST") } : {}),
       feeBps: Number(get("feeBps")),
       paused: get("paused") === "1",
       totalStaked: BigInt(get("totalStaked")),
-      price: C.spotPrice(reserve, supply, virtualSupply),
+      price: pool ? C.priceOf({ reserve, poolTokens }) : C.spotPrice(reserve, supply, virtualSupply),
       feeRecipient: FEES,
       reserveVault: VAULT,
       founder: founderInfo(),
@@ -163,12 +184,29 @@ function createSimChain(ctx, opts = {}) {
     sub(signer.address, "USDT", usdt);
     add(VAULT, "USDT", usdt - q.fee);
     add(FEES, "USDT", q.fee);
-    mint(signer.address, q.tokens);
+    if (isPool()) {
+      sub(POOL, "MST", q.tokens);
+      add(signer.address, "MST", q.tokens);
+    } else mint(signer.address, q.tokens);
     return q.tokens;
   };
+  const isPool = () => get("pool") === "1";
+  /** Ödül öder: havuz modunda ödül deposundan aktarılır (arz değişmez), eğri modunda basılır. */
   const mint = (owner, v) => {
+    if (isPool()) {
+      if (bal(REWARDS, "MST") < v) fail("Ödül deposu yetersiz");
+      sub(REWARDS, "MST", v);
+      add(owner, "MST", v);
+      return;
+    }
     add(owner, "MST", v);
     put("supply", BigInt(get("supply")) + v);
+  };
+  /** Satılan token: havuz modunda havuza döner, eğri modunda yakılır. */
+  const takeSold = (owner, v) => {
+    sub(owner, "MST", v);
+    if (isPool()) add(POOL, "MST", v);
+    else put("supply", BigInt(get("supply")) - v);
   };
 
   return {
@@ -273,8 +311,7 @@ function createSimChain(ctx, opts = {}) {
         const bonus = (minted * REFERRAL_BPS) / C.BPS;
         db.prepare("UPDATE sim_referrals SET rewarded = 1 WHERE buyer = ?").run(signer.address);
         if (bonus > 0n) {
-          add(STAKE_VAULT, "MST", bonus);
-          put("supply", BigInt(get("supply")) + bonus);
+          mint(STAKE_VAULT, bonus);
           openPosition(r.referrer, REFERRAL_PLAN, state().plans[REFERRAL_PLAN], bonus, true);
         }
         return sig();
@@ -286,8 +323,7 @@ function createSimChain(ctx, opts = {}) {
         const q = C.quoteSell(state(), tokens);
         if (!q || q.out <= 0n) fail("Tutar sıfır olamaz");
         if (q.out < minUsdt) fail("Fiyat beklenenden fazla değişti");
-        sub(signer.address, "MST", tokens);
-        put("supply", BigInt(get("supply")) - tokens);
+        takeSold(signer.address, tokens);
         sub(VAULT, "USDT", q.gross);
         add(signer.address, "USDT", q.out);
         add(FEES, "USDT", q.fee);
@@ -315,8 +351,7 @@ function createSimChain(ctx, opts = {}) {
         if (reward <= 0n) fail("Çekilecek ödül yok");
         const lastTs = p.unlockTs > p.startTs ? Math.min(t, p.unlockTs) : t;
         if (compound) {
-          add(STAKE_VAULT, "MST", reward);
-          put("supply", BigInt(get("supply")) + reward);
+          mint(STAKE_VAULT, reward);
           put("totalStaked", BigInt(get("totalStaked")) + reward);
         } else mint(signer.address, reward);
         db.prepare("UPDATE sim_positions SET last_ts = ?, claimed = claimed + ?, amount = amount + ? WHERE address = ?")
@@ -337,8 +372,7 @@ function createSimChain(ctx, opts = {}) {
         const q = C.quoteSell(state(), tokens);
         if (!q || q.out <= 0n) fail("Tutar sıfır olamaz");
         if (q.out < minUsdt) fail("Fiyat beklenenden fazla değişti");
-        sub(signer.address, "MST", tokens);
-        put("supply", BigInt(get("supply")) - tokens);
+        takeSold(signer.address, tokens);
         sub(VAULT, "USDT", q.gross);
         add(signer.address, "USDT", q.out);
         add(FEES, "USDT", q.fee);
@@ -354,7 +388,11 @@ function createSimChain(ctx, opts = {}) {
         const penalty = early ? (p.amount * BigInt(p.penaltyBps)) / C.BPS : 0n;
         const reward = early ? 0n : C.pendingReward(p, t);
         sub(STAKE_VAULT, "MST", p.amount);
-        if (penalty > 0n) put("supply", BigInt(get("supply")) - penalty);
+        if (penalty > 0n) {
+          // Havuz modunda cayma bedeli ödül deposuna döner; eğri modunda yakılır
+          if (isPool()) add(REWARDS, "MST", penalty);
+          else put("supply", BigInt(get("supply")) - penalty);
+        }
         add(signer.address, "MST", p.amount - penalty);
         if (reward > 0n) mint(signer.address, reward);
         put("totalStaked", BigInt(get("totalStaked")) - p.amount);
@@ -382,4 +420,4 @@ function createSimChain(ctx, opts = {}) {
   };
 }
 
-module.exports = { createSimChain, ChainError, VAULT, FEES };
+module.exports = { createSimChain, ChainError, VAULT, FEES, POOL, REWARDS };
