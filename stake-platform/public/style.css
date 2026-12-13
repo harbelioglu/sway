@@ -235,6 +235,14 @@ td .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wra
   background: radial-gradient(600px 260px at 100% 0%, rgba(255,164,77,.22), transparent 70%), linear-gradient(160deg, var(--deep-2), var(--deep)); }
 .stake-sum::before { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px); background-size: 48px 48px; }
 .stake-sum .up { color: #7dffb0; }
+.stake-sum .usd { display: block; margin-top: 4px; font-size: 12.5px; color: inherit; opacity: .75; font-variant-numeric: tabular-nums; }
+.stake-meta small.dim { display: block; margin-top: 2px; font-size: 12px; }
+.net-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.net-opt { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; font-size: 13px; }
+.net-opt:has(input:checked) { border-color: var(--brand); color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.net-opt input { accent-color: var(--brand); margin: 0; }
+.net-warn { margin-top: 4px; }
+.tag.net { margin-left: 6px; }
 .stake-sum .empty { color: #d4d4d8; }
 .stake-sum > div { padding: 20px 22px; border-left: 1px solid rgba(255,255,255,.1); min-width: 0; position: relative; }
 .stake-sum > div:first-child { border-left: 0; }

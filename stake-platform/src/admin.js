@@ -6,7 +6,7 @@ const custody = require("./custody");
 const F = C.fromUnits;
 
 function members(ctx) {
-  return ctx.db.prepare("SELECT id, email, name, role, created_at, payout_address AS payoutAddress FROM users WHERE role = 'user' ORDER BY id DESC LIMIT 1000").all();
+  return ctx.db.prepare("SELECT id, email, name, role, created_at, payout_address AS payoutAddress, payout_network AS payoutNetwork FROM users WHERE role = 'user' ORDER BY id DESC LIMIT 1000").all();
 }
 
 /** Üyelerin zincirdeki hesapları: Map(userId -> { address, usdt, mst, positions }) */
@@ -60,18 +60,18 @@ async function overview(ctx) {
 
 function payouts(ctx) {
   return ctx.db
-    .prepare(`SELECT p.*, u.email, u.name, u.payout_address FROM payouts p JOIN users u ON u.id = p.user_id
+    .prepare(`SELECT p.*, u.email, u.name, u.payout_address, u.payout_network FROM payouts p JOIN users u ON u.id = p.user_id
       ORDER BY p.status IN ('pending', 'sending') DESC, p.id DESC LIMIT 100`)
     .all()
-    .map((r) => ({ ...custody.fmtPayout(r), email: r.email, name: r.name, from: custody.addressOf(ctx, r.user_id), registered: r.payout_address }));
+    .map((r) => ({ ...custody.fmtPayout(r), email: r.email, name: r.name, from: custody.addressOf(ctx, r.user_id), registered: r.payout_address, network: r.payout_network }));
 }
 
 function deposits(ctx) {
   return ctx.db
-    .prepare(`SELECT d.*, u.email, u.name, u.payout_address FROM deposits d JOIN users u ON u.id = d.user_id
+    .prepare(`SELECT d.*, u.email, u.name, u.payout_address, u.payout_network FROM deposits d JOIN users u ON u.id = d.user_id
       ORDER BY d.status = 'pending' DESC, d.id DESC LIMIT 100`)
     .all()
-    .map((r) => ({ ...custody.fmtDeposit(r), email: r.email, name: r.name, registered: r.payout_address }));
+    .map((r) => ({ ...custody.fmtDeposit(r), email: r.email, name: r.name, registered: r.payout_address, network: r.payout_network }));
 }
 
 async function users(ctx) {

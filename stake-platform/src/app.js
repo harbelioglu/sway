@@ -55,7 +55,7 @@ function createApp(ctx) {
     const token = auth.createSession(ctx, userId);
     res.set("Set-Cookie", auth.sessionCookie(ctx, token, ctx.config.sessionDays * 86400));
   };
-  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, payoutAddress: u.payout_address ?? u.payoutAddress ?? null });
+  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, payoutAddress: u.payout_address ?? u.payoutAddress ?? null, payoutNetwork: u.payout_network ?? u.payoutNetwork ?? null });
 
   // --- Genel ---
   app.get("/api/config", h(() => ({
@@ -69,6 +69,7 @@ function createApp(ctx) {
     chain: { kind: ctx.chain.kind, cluster: ctx.config.chain.cluster, programId: ctx.config.chain.programId || null },
     slippagePct: ctx.config.custody.slippageBps / 100,
     minPayout: ctx.config.custody.minPayout,
+    payoutNetworks: custody.networksFor(ctx),
     presale: ctx.config.presale?.start && ctx.config.presale?.end ? ctx.config.presale : null,
   })));
   app.get("/api/market", h(() => custody.market(ctx)));
@@ -88,7 +89,8 @@ function createApp(ctx) {
   app.post("/api/auth/register", h((req, res) => {
     registerLimit.check(req.ip, ctx.now());
     const input = auth.validateRegistration(req.body ?? {});
-    input.payoutAddress = custody.payoutAddressInput(ctx, req.body?.payoutAddress);
+    const pa = custody.payoutAddressInput(ctx, req.body?.payoutAddress, req.body?.payoutNetwork);
+    input.payoutAddress = pa.address; input.payoutNetwork = pa.network;
     const referrerId = referrals.referrerByCode(ctx, req.body?.refCode); // geçersiz kodda hesap açılmaz
     const id = tx(ctx.db, () => {
       const uid = auth.createUser(ctx, input);

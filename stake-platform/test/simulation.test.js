@@ -204,3 +204,37 @@ test("ödüller basılır: alım-satımda arz değişmez, stake ödülü yeni ba
     await app.close();
   }
 });
+
+test("simülasyon: USDT adresi ağıyla birlikte kaydedilir; çekim yalnızca USDT", async () => {
+  const app = await startApp({
+    simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "8500000" },
+    simTreasury: "1000000",
+    memberFaucet: false,
+  });
+  try {
+    const TRON = "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf";
+    const BSC = "0x52908400098527886E0F7030069857D2E4169EE7";
+    const reg = (c, email, payoutAddress, payoutNetwork) => c.post("/api/auth/register", { email, name: "Ağ Üye", password: "Sifre12345", payoutAddress, payoutNetwork });
+    assert.equal((await reg(client(app.base), "n1@test.dev", TRON, "BSC")).status, 400); // TRON adresi BSC olarak işaretlenemez
+    assert.equal((await reg(client(app.base), "n2@test.dev", BSC, "ETH")).status, 400); // desteklenmeyen ağ
+    const user = client(app.base);
+    const r = await reg(user, "n3@test.dev", BSC, "BSC");
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.user.payoutNetwork, "BSC");
+    const cfg = (await user.get("/api/config")).data;
+    assert.deepEqual(cfg.payoutNetworks, ["SOL", "BSC", "TRX"]);
+
+    const admin = client(app.base);
+    await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
+    const users = (await admin.get("/api/admin/users")).data;
+    const m = (users.users ?? users).find((x) => x.email === "n3@test.dev");
+    assert.equal(m.payoutNetwork, "BSC");
+    assert.equal((await admin.post(`/api/admin/users/${r.data.user.id}/usdt`, { amount: "500" })).status, 200);
+    assert.equal((await user.post("/api/trade/buy", { usdt: "100" })).status, 200);
+    const mst = await user.post("/api/payouts", { asset: "MST", amount: "10" });
+    assert.equal(mst.status, 400); // token dışarı aktarılamaz
+    assert.match(mst.data.error, /Yalnızca USDT/);
+  } finally {
+    await app.close();
+  }
+});

@@ -136,6 +136,7 @@ function migrate(db) {
 function addColumns(db) {
   const cols = db.prepare("PRAGMA table_info(users)").all().map((c) => c.name);
   if (!cols.includes("payout_address")) db.exec("ALTER TABLE users ADD COLUMN payout_address TEXT");
+  if (!cols.includes("payout_network")) db.exec("ALTER TABLE users ADD COLUMN payout_network TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_payout_address ON users(payout_address) WHERE payout_address IS NOT NULL");
 }
 

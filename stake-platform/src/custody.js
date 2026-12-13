@@ -20,24 +20,36 @@ const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
  * Üyenin kayıtlı USDT adresi. Simülasyonda Tron (TRC20), BNB Chain/Ethereum (BEP20/ERC20) ve Solana biçimleri kabul edilir;
  * gerçek ağda çekimler Solana'dan gönderildiği için yalnızca Solana adresi.
  */
-function payoutAddressInput(ctx, v) {
+// Kayıtlı USDT adresinin ağı: simülasyonda Solana, BNB Smart Chain (BEP20) ya da TRON (TRC20); gerçek zincirde yalnızca Solana.
+const NETWORKS = {
+  SOL: { name: "Solana", re: SOL_ADDRESS, hint: "Solana adresi 32-44 karakterlidir (ör. 7xKX…)." },
+  BSC: { name: "BNB Smart Chain (BEP20)", re: EVM_ADDRESS, hint: "BEP20 adresi 0x ile başlar ve 42 karakterlidir." },
+  TRX: { name: "TRON (TRC20)", re: TRON_ADDRESS, hint: "TRC20 adresi T ile başlar ve 34 karakterlidir." },
+};
+const networksFor = (ctx) => (ctx.chain.kind === "sim" ? ["SOL", "BSC", "TRX"] : ["SOL"]);
+/** Adres ve ağ birlikte doğrulanır; ağ seçilmezse gerçek zincirde Solana kabul edilir. */
+function payoutAddressInput(ctx, v, net) {
   const s = String(v ?? "").trim();
+  const allowed = networksFor(ctx);
+  // Ağ gönderilmezse (eski istemciler, testler) adresin biçiminden bulunur; arayüz ağı her zaman seçtirir.
+  const guess = allowed.find((k) => NETWORKS[k].re.test(s)) ?? "";
+  const n = String(net || guess).trim().toUpperCase();
+  if (!allowed.includes(n)) throw bad(allowed.length > 1 ? "USDT adresinizin ağını seçin: Solana, BSC (BEP20) ya da TRON (TRC20)." : "Yalnızca Solana ağı desteklenir.");
   if (!s) throw bad("USDT çekim adresinizi girin.");
-  const sim = ctx.chain.kind === "sim";
-  const ok = SOL_ADDRESS.test(s) || (sim && (TRON_ADDRESS.test(s) || EVM_ADDRESS.test(s)));
-  if (!ok) throw bad(sim ? "Geçerli bir USDT adresi girin (TRC20, BEP20/ERC20 ya da Solana)." : "Geçerli bir Solana cüzdan adresi girin.");
-  return s;
+  if (!NETWORKS[n].re.test(s)) throw bad(`Bu adres ${NETWORKS[n].name} ağına ait değil. ${NETWORKS[n].hint}`);
+  return { address: s, network: n };
 }
 const payoutAddressOf = (ctx, userId) => ctx.db.prepare("SELECT payout_address FROM users WHERE id = ?").get(userId)?.payout_address ?? null;
+const payoutNetworkOf = (ctx, userId) => ctx.db.prepare("SELECT payout_network FROM users WHERE id = ?").get(userId)?.payout_network ?? null;
 
 /** Kayıtlı adresi olmayan eski hesaplar için: adres yalnızca bir kez yazılabilir. */
 function setPayoutAddress(ctx, userId, input) {
-  const addr = payoutAddressInput(ctx, input?.address);
+  const { address: addr, network } = payoutAddressInput(ctx, input?.address, input?.network);
   if (addr === addressOf(ctx, userId)) throw bad("Bu adres size ait site adresi; kendi cüzdanınızın adresini girin.");
   if (ctx.db.prepare("SELECT 1 FROM users WHERE payout_address = ? AND id <> ?").get(addr, userId)) throw bad("Bu USDT adresi başka bir hesapta kayıtlı.");
-  const r = ctx.db.prepare("UPDATE users SET payout_address = ? WHERE id = ? AND payout_address IS NULL").run(addr, userId);
+  const r = ctx.db.prepare("UPDATE users SET payout_address = ?, payout_network = ? WHERE id = ? AND payout_address IS NULL").run(addr, network, userId);
   if (!r.changes) throw bad("Kayıtlı adresiniz değiştirilemez.");
-  return { payoutAddress: addr };
+  return { payoutAddress: addr, payoutNetwork: network };
 }
 const DEMO_SEED = "6d73742d64656d6f2d6d61737465722d736565642d6e6f742d666f722d7265616c"; // yalnızca taklit
 
@@ -319,7 +331,7 @@ async function history(ctx, userId) {
     .map((r) => ({ ...r, usdt: F(BigInt(r.usdt)), mst: F(BigInt(r.mst)), fee: F(BigInt(r.fee)) }));
   const payouts = ctx.db.prepare("SELECT * FROM payouts WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId).map(fmtPayout);
   const deposits = ctx.db.prepare("SELECT * FROM deposits WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId).map(fmtDeposit);
-  return { activity: acts, payouts, deposits, payoutAddress: payoutAddressOf(ctx, userId) };
+  return { activity: acts, payouts, deposits, payoutAddress: payoutAddressOf(ctx, userId), payoutNetwork: payoutNetworkOf(ctx, userId) };
 }
 
 /** İşlemden önce ve sonra bakiyeye bakarak gerçekleşen miktarları bulur. */
@@ -551,8 +563,9 @@ function fmtPayout(r) {
   return { id: r.id, asset: r.asset, amount: F(BigInt(r.amount)), address: r.address, status: r.status, signature: r.signature, error: r.error, createdAt: r.created_at, reviewedAt: r.reviewed_at };
 }
 
-function requestPayout(ctx, userId, { asset, amount, address }) {
-  if (!ASSETS.includes(asset)) throw bad("Geçersiz varlık.");
+function requestPayout(ctx, userId, { asset = "USDT", amount, address }) {
+  // Dışarıya yalnızca USDT çekilir; token site içinde kalır (satıp USDT olarak çekilebilir).
+  if (asset !== "USDT") throw bad("Yalnızca USDT çekilebilir. Tokeninizi Piyasa'da satıp USDT olarak çekebilirsiniz.");
   const a = units(amount);
   // Çekim yalnızca üyenin kayıtlı adresine yapılır; başka adres yazılırsa talep reddedilir.
   const to = payoutAddressOf(ctx, userId);
@@ -678,6 +691,6 @@ async function reviewPayout(ctx, adminId, id, approve) {
 module.exports = {
   init, signerFor, addressOf, serial, onChain, market, account, history, buy, sell, stake, claim, unstake, faucet,
   memberFaucet, treasury, treasuryAdd, grantUsdt, setPlan,
-  requestPayout, cancelPayout, reviewPayout, fmtPayout, payoutAddressInput, payoutAddressOf, setPayoutAddress,
+  requestPayout, cancelPayout, reviewPayout, fmtPayout, payoutAddressInput, payoutAddressOf, payoutNetworkOf, setPayoutAddress, NETWORKS, networksFor,
   fmtDeposit, depositTarget, requestDeposit, cancelDeposit, reviewDeposit, fmtPosition, fmtPlan, accountRaw, base58,
 };

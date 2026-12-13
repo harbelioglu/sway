@@ -208,7 +208,9 @@ async function viewAuth(app, params) {
           <label class="field"><span>${L("E-posta", "Email")}</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>
           <label class="field"><span>${L("Şifre", "Password")}</span><div class="input"><input class="text" name="password" type="password" autocomplete="${mode === "kayit" ? "new-password" : "current-password"}" required></div></label>
           ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>
-          <label class="field"><span>${L("USDT çekim adresiniz", "Your USDT withdrawal address")}</span><div class="input"><input class="text mono" name="payoutAddress" autocomplete="off" spellcheck="false" required placeholder="${S.config.chain.kind === "sim" ? L("TRC20, BEP20/ERC20 ya da Solana adresi", "TRC20, BEP20/ERC20 or Solana address") : L("Solana cüzdan adresi", "Solana wallet address")}"></div></label>
+          ${netPickHtml("payoutNetwork")}
+          <label class="field"><span>${L("USDT çekim adresiniz", "Your USDT withdrawal address")}</span><div class="input"><input class="text mono" name="payoutAddress" autocomplete="off" spellcheck="false" required placeholder="${(S.config.payoutNetworks || ["SOL"]).length > 1 ? L("Solana, BEP20 (0x…) ya da TRC20 (T…) adresi", "Solana, BEP20 (0x…) or TRC20 (T…) address") : L("Solana cüzdan adresi", "Solana wallet address")}"></div></label>
+          ${netWarnHtml()}
           <p class="note">${L("Çekimleriniz yalnızca bu adrese gönderilir, yatırmalarınız da bu adresten tanınır. Kayıttan sonra değiştirilemez; kendi cüzdanınızın adresini dikkatle girin.", "Withdrawals go only to this address, and your deposits are recognised by it. It can't be changed after sign-up, so enter your own wallet's address carefully.")}</p>
           <label class="field"><span>${L("Davet kodu (isteğe bağlı)", "Invite code (optional)")}</span><div class="input"><input class="text" name="refCode" autocomplete="off" maxlength="8" value="${esc(refCode)}" style="text-transform:uppercase"></div></label>` : ""}
           <p class="error-text" id="authErr" hidden></p>
@@ -226,6 +228,7 @@ async function viewAuth(app, params) {
       hero.style.setProperty("--my", `${e.clientY - r.top}px`);
     };
   $$("[data-mode]", app).forEach((b) => (b.onclick = () => (location.hash = b.dataset.mode === "kayit" ? "#/giris?mod=kayit" : "#/giris")));
+  if (mode === "kayit") wireNetPick($("#authForm"), $("#authForm [name=payoutAddress]"), "payoutNetwork");
   $("#authForm").onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -235,6 +238,7 @@ async function viewAuth(app, params) {
       try {
         const body = Object.fromEntries(f);
         if (!body.refCode) delete body.refCode;
+        if (mode === "kayit") body.payoutNetwork = checkNet(e.target, "payoutNetwork", String(body.payoutAddress || "").trim());
         const { user } = await api("POST", mode === "kayit" ? "/api/auth/register" : "/api/auth/login", body);
         S.me = user;
         try { sessionStorage.removeItem("refCode"); } catch { /* yok */ }
@@ -284,6 +288,31 @@ function txLink(sig) {
   const q = c.cluster === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(c.cluster)}`;
   return `<a href="https://explorer.solana.com/tx/${encodeURIComponent(sig)}${q}" target="_blank" rel="noopener">${L("İşlemi gör", "View transaction")}</a>`;
 }
+// Kayıtlı USDT adresinin ağı
+const NET_NAME = { SOL: "Solana", BSC: "BSC (BEP20)", TRX: "TRON (TRC20)" };
+const NET_RE = { SOL: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, BSC: /^0x[0-9a-fA-F]{40}$/, TRX: /^T[1-9A-HJ-NP-Za-km-z]{33}$/ };
+const netTag = (n) => (n && NET_NAME[n] ? `<span class="tag net">${NET_NAME[n]}</span>` : "");
+function netPickHtml(name) {
+  const list = S.config.payoutNetworks || ["SOL"];
+  return `<div class="field"><span>${L("USDT adresinizin ağı", "Your USDT address's network")}</span>
+    <div class="net-pick" role="radiogroup" aria-label="${L("Ağ", "Network")}">${list.map((k) => `<label class="net-opt"><input type="radio" name="${name}" value="${k}"${list.length === 1 ? " checked" : ""}><span>${NET_NAME[k]}</span></label>`).join("")}</div></div>`;
+}
+const netWarnHtml = () => `<p class="note warn net-warn">${L("Dikkat: Yalnızca işaretlediğiniz ağdaki USDT adresini girin. Para başka bir ağdan gönderilirse ya da adres başka bir ağa aitse kaybolur ve geri alınamaz. Borsadan çekiyorsanız borsada da aynı ağı seçin.", "Warning: enter a USDT address on the network you selected only. If money is sent over another network, or the address belongs to another network, it's lost and can't be recovered. When withdrawing from an exchange, pick the same network there.")}</p>`;
+/** Adres yazılınca biçiminden ağ bulunur ve işaretlenir (üye değiştirebilir). */
+function wireNetPick(root, input, name) {
+  input.addEventListener("input", () => {
+    const v = input.value.trim();
+    const k = Object.keys(NET_RE).find((n) => NET_RE[n].test(v) && $(`input[name=${name}][value=${n}]`, root));
+    if (k) $(`input[name=${name}][value=${k}]`, root).checked = true;
+  });
+}
+function checkNet(root, name, addr) {
+  const n = $(`input[name=${name}]:checked`, root)?.value;
+  if (!n) throw new Error(L("USDT adresinizin ağını işaretleyin: Solana, BSC (BEP20) ya da TRON (TRC20).", "Select your USDT address's network: Solana, BSC (BEP20) or TRON (TRC20)."));
+  if (!NET_RE[n].test(addr)) throw new Error(L(`Bu adres ${NET_NAME[n]} ağına ait görünmüyor. Ağı ya da adresi kontrol edin.`, `This address doesn't look like a ${NET_NAME[n]} address. Check the network or the address.`));
+  return n;
+}
+
 function addrLink(a) {
   const c = S.config.chain;
   const short = a && a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-5)}` : a ?? "";
@@ -694,12 +723,17 @@ async function viewStake(app, params) {
     return +p.pendingReward + p.rewardPerSecond * end;
   };
 
+  // Ödüllerin USDT karşılığı: o anki piyasa fiyatıyla (fiyat değiştikçe değişir).
+  const px = () => +st.m?.price || 0;
+  const usd = (tokens) => `≈ ${fmt(tokens * px(), 2, 2)} USDT`;
   function renderSummary() {
     const s = st.acct.staking;
+    const daily = s.positions.filter((p) => !p.matured).reduce((a, p) => a + +p.dailyReward, 0);
+    const acc = st.acct.staking.positions.reduce((a, p) => a + liveReward(p), 0);
     $("#sum").innerHTML = `
-      <div><span>${L("Toplam stake", "Total staked")}</span><b>${fmtAmt(s.staked)}</b></div>
-      <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="up" id="liveTotal">${fmt(st.acct.staking.positions.reduce((a, p) => a + liveReward(p), 0), 6, 6)}</b></div>
-      <div><span>${L("Günlük ödül", "Daily reward")}</span><b>${fmtAmt(s.positions.filter((p) => !p.matured).reduce((a, p) => a + +p.dailyReward, 0))}</b></div>
+      <div><span>${L("Toplam stake", "Total staked")}</span><b>${fmtAmt(s.staked)}</b><small class="usd">${usd(+s.staked)}</small></div>
+      <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="up" id="liveTotal">${fmt(acc, 6, 6)}</b><small class="usd" id="liveTotalUsd">${usd(acc)}</small></div>
+      <div><span>${L("Günlük ödül", "Daily reward")}</span><b>${fmtAmt(daily)}</b><small class="usd">${usd(daily)} ${L("/ gün", "/ day")}</small></div>
       <div><span>${L("Cüzdandaki", "In wallet")} ${esc(sym())}</span><b>${fmtAmt(st.acct.balances.MST.available)}</b></div>`;
   }
 
@@ -742,8 +776,8 @@ async function viewStake(app, params) {
     const amt = Number(toApi($("#sAmount").value || "0"));
     const daily = (amt * plan.dailyPct) / 100;
     $("#sEst").innerHTML = `
-      <div><span>${L("Günlük kazanç", "Daily earnings")}</span><span class="num up">${fmt(daily, 4, 2)} ${esc(sym())}</span></div>
-      ${plan.lockDays ? `<div><span>${L(`Vade sonunda kazanç (${plan.lockDays} gün)`, `Earnings at maturity (${plan.lockDays} days)`)}</span><span class="num">${fmtAmt(daily * plan.lockDays)} ${esc(sym())}</span></div>
+      <div><span>${L("Günlük kazanç", "Daily earnings")}</span><span class="num up">${fmt(daily, 4, 2)} ${esc(sym())} <small class="dim">${usd(daily)}</small></span></div>
+      ${plan.lockDays ? `<div><span>${L(`Vade sonunda kazanç (${plan.lockDays} gün)`, `Earnings at maturity (${plan.lockDays} days)`)}</span><span class="num">${fmtAmt(daily * plan.lockDays)} ${esc(sym())} <small class="dim">${usd(daily * plan.lockDays)}</small></span></div>
       <div><span>${L("Vade", "Matures")}</span><span>${fmtDay(Date.now() / 1000 + plan.lockDays * 86400)}</span></div>` : ""}`;
   }
 
@@ -756,10 +790,10 @@ async function viewStake(app, params) {
       const left = Math.ceil((p.unlockAt - Date.now() / 1000) / 86400);
       return `<div class="stake-card">
         <div class="stake-top"><div><div class="amt">${fmtAmt(p.amount)} ${esc(sym())}</div>
-          <span class="note">${L("Günlük", "Daily")} ${pct(p.dailyPct, 2)} = ${fmtAmt(p.dailyReward)} ${esc(sym())}. ${L(`${fmtDay(p.startedAt)} tarihinde başladı`, `Started ${fmtDay(p.startedAt)}`)}</span></div>
+          <span class="note">${L("Günlük", "Daily")} ${pct(p.dailyPct, 2)} = ${fmtAmt(p.dailyReward)} ${esc(sym())} (${usd(+p.dailyReward)}). ${L(`${fmtDay(p.startedAt)} tarihinde başladı`, `Started ${fmtDay(p.startedAt)}`)}</span></div>
           <span class="tags">${p.referral ? `<span class="tag">${L("Referans ödülü", "Referral reward")}</span>` : ""}${p.matured ? `<span class="tag ok">${L("Vade doldu", "Matured")}</span>` : `<span class="tag warn">${L(`${left} gün kaldı`, `${left} days left`)}</span>`}</span></div>
         <div class="stake-meta">
-          <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="live" data-live="${i}">${fmt(liveReward(p), 6, 6)}</b></div>
+          <div><span>${L("Biriken ödül", "Accrued reward")}</span><b class="live" data-live="${i}">${fmt(liveReward(p), 6, 6)}</b><small class="dim" data-live-usd="${i}">${usd(liveReward(p))}</small></div>
           <div><span>${L("Çekilen ödül", "Claimed reward")}</span><b>${fmtAmt(p.claimed)}</b></div>
           <div><span>${L("Vade", "Matures")}</span><b>${fmtDay(p.unlockAt)}</b></div>
         </div>
@@ -816,12 +850,18 @@ async function viewStake(app, params) {
     st.dev?.tick();
     const ps = st.acct.staking.positions;
     const total = $("#liveTotal");
-    if (total) total.textContent = fmt(ps.reduce((a, p) => a + liveReward(p), 0), 6, 6);
-    ps.forEach((p, i) => { const el = $(`[data-live="${i}"]`); if (el) el.textContent = fmt(liveReward(p), 6, 6); });
+    const acc = ps.reduce((a, p) => a + liveReward(p), 0);
+    if (total) total.textContent = fmt(acc, 6, 6);
+    const tu = $("#liveTotalUsd"); if (tu) tu.textContent = usd(acc);
+    ps.forEach((p, i) => {
+      const el = $(`[data-live="${i}"]`); if (el) el.textContent = fmt(liveReward(p), 6, 6);
+      const u = $(`[data-live-usd="${i}"]`); if (u) u.textContent = usd(liveReward(p));
+    });
   });
   every(30000, async () => {
-    const acct = await refreshBalances().catch(() => null);
+    const [acct, m] = await Promise.all([refreshBalances().catch(() => null), api("GET", "/api/market").catch(() => null)]);
     if (!acct || !live()) return;
+    if (m) st.m = m;
     const same = acct.staking.positions.map((p) => p.address).join() === st.acct.staking.positions.map((p) => p.address).join();
     st.acct = acct; st.at = Date.now();
     renderSummary();
@@ -856,18 +896,22 @@ async function viewWallet(app) {
   function renderAddrSetup(box) {
     box.innerHTML = `
       <p class="note warn">${L("Hesabınızda kayıtlı bir USDT adresi yok. Çekim ve yatırma için önce kendi cüzdanınızın adresini kaydedin; kayıttan sonra değiştirilemez.", "Your account has no USDT address on file. Save your own wallet's address first to deposit or withdraw; it can't be changed afterwards.")}</p>
+      ${netPickHtml("setNet")}
       <label class="field"><span>${L("USDT adresiniz", "Your USDT address")}</span><div class="input"><input class="text mono" id="setAddr" autocomplete="off" spellcheck="false"></div></label>
+      ${netWarnHtml()}
       <button class="btn block" id="setAddrBtn">${L("Adresi kaydet", "Save address")}</button>`;
+    wireNetPick(box, $("#setAddr", box), "setNet");
     $("#setAddrBtn", box).onclick = () => busy($("#setAddrBtn", box), async () => {
       const address = $("#setAddr", box).value.trim();
+      const network = checkNet(box, "setNet", address);
       const ok = await confirmDialog({
         title: L("Adresi kaydet", "Save address"),
-        body: `<div class="rows"><div><span>${L("Adres", "Address")}</span><code class="wrap">${esc(address)}</code></div></div><p class="note">${L("Bu adres sonradan değiştirilemez.", "This address can't be changed later.")}</p>`,
+        body: `<div class="rows"><div><span>${L("Ağ", "Network")}</span><b>${NET_NAME[network]}</b></div><div><span>${L("Adres", "Address")}</span><code class="wrap">${esc(address)}</code></div></div><p class="note">${L("Bu adres sonradan değiştirilemez.", "This address can't be changed later.")}</p>`,
         confirm: L("Kaydet", "Save"),
       });
       if (!ok) return;
-      const r = await api("POST", "/api/me/payout-address", { address });
-      S.me.payoutAddress = r.payoutAddress;
+      const r = await api("POST", "/api/me/payout-address", { address, network });
+      S.me.payoutAddress = r.payoutAddress; S.me.payoutNetwork = r.payoutNetwork;
       toast(L("Adresiniz kaydedildi.", "Address saved."));
       $("#depositBox").innerHTML = "";
       await reload(true);
@@ -929,33 +973,29 @@ async function viewWallet(app) {
 
   function renderWithdraw() {
     const b = st.acct.balances;
-    const asset = st.asset;
-    const name = asset === "MST" ? sym() : "USDT";
+    const asset = "USDT", name = "USDT"; // dışarıya yalnızca USDT çekilir
     const min = S.config.minPayout[asset];
+    const net = st.hist?.payoutNetwork ?? S.me.payoutNetwork ?? null;
     if (!myAddr()) {
       $("#withdrawBox").innerHTML = `<p class="note">${L("Çekim yapabilmek için önce “Para yatır” bölümünden USDT adresinizi kaydedin.", "To withdraw, first save your USDT address in the “Deposit” section.")}</p>`;
       return;
     }
     $("#withdrawBox").innerHTML = `
-      <div class="seg" role="group" aria-label="${L("Varlık", "Asset")}">
-        <button type="button" data-asset="USDT" aria-pressed="${asset === "USDT"}">USDT</button>
-        <button type="button" data-asset="MST" aria-pressed="${asset === "MST"}">${esc(sym())}</button>
-      </div>
-      <div class="locked-addr"><span>${L("Gönderilecek adres (kayıtlı, değiştirilemez)", "Send to (registered, can't be changed)")}</span><code class="wrap" id="wAddr">${esc(myAddr())}</code></div>
+      <p class="note">${L(`Yalnızca USDT çekilebilir. ${esc(sym())} dışarıya aktarılmaz; tokeninizi Piyasa'da satıp USDT olarak çekebilirsiniz.`, `Only USDT can be withdrawn. ${esc(sym())} can't be sent out; sell it on the Market and withdraw USDT.`)}</p>
+      <div class="locked-addr"><span>${L("Gönderilecek adres (kayıtlı, değiştirilemez)", "Send to (registered, can't be changed)")} ${netTag(net)}</span><code class="wrap" id="wAddr">${esc(myAddr())}</code></div>
       <label class="field"><span>${L("Tutar", "Amount")}</span><div class="input"><input id="wAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">${esc(name)}</span><button type="button" class="linkbtn" id="wMax">${L("Tümü", "Max")}</button></div></label>
       <div class="rows"><div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(b[asset].available)} ${esc(name)}</span></div>
         <div><span>${L("En az", "Minimum")}</span><span class="num">${fmtAmt(min)} ${esc(name)}</span></div></div>
       <button class="btn block" id="wSubmit">${L("Çekim talebi gönder", "Request withdrawal")}</button>
-      <p class="note">${L("Talebiniz yönetici onayından sonra Solana ağında bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.", "After an admin approves it, the amount is sent to this address on Solana. Until then it's set aside in your balance; you can cancel the request.")}</p>
+      <p class="note">${SIMW ? L(`Talebiniz yönetici onayından sonra ${net ? NET_NAME[net] + " ağında " : ""}bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.`, `After an admin approves it, the amount is sent to this address${net ? " on " + NET_NAME[net] : ""}. Until then it's set aside in your balance; you can cancel the request.`) : L("Talebiniz yönetici onayından sonra Solana ağında bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.", "After an admin approves it, the amount is sent to this address on Solana. Until then it's set aside in your balance; you can cancel the request.")}</p>
       <p class="note">${L("Güvenliğiniz için çekimler yalnızca kayıt olurken girdiğiniz adrese yapılır; başka bir adrese talep oluşturulamaz.", "For your safety, withdrawals go only to the address you entered at sign-up; you can't request one to any other address.")}</p>`;
-    $$("[data-asset]", $("#withdrawBox")).forEach((x) => (x.onclick = () => { st.asset = x.dataset.asset; renderWithdraw(); }));
     $("#wMax").onclick = () => ($("#wAmt").value = inNum(toApi(b[asset].available)));
     $("#wSubmit").onclick = () => busy($("#wSubmit"), async () => {
       const address = myAddr();
       const amount = toApi($("#wAmt").value);
       const ok = await confirmDialog({
         title: L("Çekim talebi", "Withdrawal request"),
-        body: `<div class="rows"><div><span>${L("Tutar", "Amount")}</span><b class="num">${fmtAmt(amount)} ${esc(name)}</b></div><div><span>${L("Adres", "Address")}</span><code class="wrap">${esc(address)}</code></div></div>
+        body: `<div class="rows"><div><span>${L("Tutar", "Amount")}</span><b class="num">${fmtAmt(amount)} ${esc(name)}</b></div>${net ? `<div><span>${L("Ağ", "Network")}</span><b>${NET_NAME[net]}</b></div>` : ""}<div><span>${L("Adres", "Address")}</span><code class="wrap">${esc(address)}</code></div></div>
           <p class="note">${L("Adresin doğru olduğundan emin olun.", "Make sure the address is right.")}</p>`,
         confirm: L("Talebi gönder", "Send request"),
       });
@@ -1112,7 +1152,7 @@ async function viewAdmin(app) {
         <p class="note">${L("Üye, kayıtlı adresinden platform adresine USDT gönderdiğini bildirdi. Gönderen adresi kontrol edin; onaylarsanız tutar hayali USDT cüzdanınızdan üyenin bakiyesine geçer.", "The member reports sending USDT from their registered address to the platform address. Check the sender; if you approve, the amount moves from your imaginary USDT wallet to the member's balance.")}</p>
         ${open.map((d) => `<div class="adm-item">
           <div class="adm-what"><b class="num">${fmtAmt(d.amount)} USDT</b><span>${esc(I18N.tx(d.name))}, ${esc(d.email)}, ${fmtDate(d.createdAt)}</span></div>
-          <div class="adm-addr"><span>${L("Gönderen adres", "From address")}</span><code>${esc(d.fromAddress)}</code>${match(d)}</div>
+          <div class="adm-addr"><span>${L("Gönderen adres", "From address")}</span><code>${esc(d.fromAddress)}</code>${netTag(d.network)}${match(d)}</div>
           ${d.txid ? `<div class="adm-addr"><span>${L("İşlem kodu", "Transaction ID")}</span><code>${esc(d.txid)}</code></div>` : ""}
           <div class="adm-act"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla ve bakiyeye ekle", "Approve and credit")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>
         </div>`).join("")}</section>`
@@ -1132,7 +1172,7 @@ async function viewAdmin(app) {
         <p class="note">${L("“Onayla ve gönder” dediğinizde tutar, üyenin site adresinden yazdığı adrese Solana ağında hemen gönderilir. Reddederseniz tutar üyenin bakiyesinde kalır.", "“Approve and send” sends the amount on Solana right away, from the member's site address to the address they entered. Rejecting leaves the amount in their balance.")}</p>
         ${open.map((p) => `<div class="adm-item">
           <div class="adm-what"><b class="num">${fmtAmt(p.amount)} ${esc(aName(p.asset))}</b><span>${esc(p.email)}, ${fmtDate(p.createdAt)}</span></div>
-          <div class="adm-addr"><span>${L("Gönderilecek adres (üyenin kayıtlı adresi)", "Send to (member's registered address)")}</span><code>${esc(p.address)}</code>${p.registered && p.registered === p.address ? `<span class="tag ok">${L("Kayıtlı adres", "Registered address")}</span>` : ""}</div>
+          <div class="adm-addr"><span>${L("Gönderilecek adres (üyenin kayıtlı adresi)", "Send to (member's registered address)")}</span><code>${esc(p.address)}</code>${netTag(p.network)}${p.registered && p.registered === p.address ? `<span class="tag ok">${L("Kayıtlı adres", "Registered address")}</span>` : ""}</div>
           ${p.error ? `<p class="note warn">${L("Son deneme başarısız:", "Last attempt failed:")} ${esc(I18N.tx(p.error))}</p>` : ""}
           <div class="adm-act">${p.status === "sending" ? `<span class="tag warn">${L("Gönderiliyor", "Sending")}</span>` : `
             <button class="btn buy sm" data-pay="${p.id}" data-ok="1">${L("Onayla ve gönder", "Approve and send")}</button><button class="btn ghost sm" data-pay="${p.id}" data-ok="0">${L("Reddet", "Reject")}</button>`}</div>
@@ -1215,7 +1255,7 @@ async function viewAdmin(app) {
           <th>${L("Üye", "Member")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th><th class="r">${L("Birikmiş ödül", "Unclaimed")}</th><th class="r">${L("Çektiği ödül", "Claimed")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th>${D.tr ? "<th></th>" : ""}</tr></thead><tbody>
         ${list.map((u) => { const s = u.staking; const open = D.open.has(u.id); return `
           <tr class="adm-user${s ? " has" : ""}" ${s ? `data-user="${u.id}" tabindex="0" aria-expanded="${open}"` : ""}>
-            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small><small class="reg-addr">${u.payoutAddress ? `${L("USDT adresi", "USDT address")}: <code title="${esc(u.payoutAddress)}">${esc(u.payoutAddress)}</code>` : `<span class="dim">${L("Kayıtlı USDT adresi yok", "No USDT address on file")}</span>`}</small>${u.referredBy || u.invited ? `<small>${u.referredBy ? L(`Davet eden: ${esc(u.referredBy)}`, `Invited by ${esc(u.referredBy)}`) : ""}${u.referredBy && u.invited ? ". " : ""}${u.invited ? L(`${u.invited} kişiyi davet etti`, `Invited ${u.invited}`) : ""}</small>` : ""}</td>
+            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small><small class="reg-addr">${u.payoutAddress ? `${L("USDT adresi", "USDT address")}: <code title="${esc(u.payoutAddress)}">${esc(u.payoutAddress)}</code> ${netTag(u.payoutNetwork)}` : `<span class="dim">${L("Kayıtlı USDT adresi yok", "No USDT address on file")}</span>`}</small>${u.referredBy || u.invited ? `<small>${u.referredBy ? L(`Davet eden: ${esc(u.referredBy)}`, `Invited by ${esc(u.referredBy)}`) : ""}${u.referredBy && u.invited ? ". " : ""}${u.invited ? L(`${u.invited} kişiyi davet etti`, `Invited ${u.invited}`) : ""}</small>` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.staked) : `<span class="dim">—</span>`}</td>
             <td class="r num up">${s ? `+${fmtAmt(s.dailyReward)}` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.pendingReward) : ""}</td>

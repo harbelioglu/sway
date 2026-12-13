@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v9", off: "stakeDemo.offset.v9", sid: "stakeDemo.sid.v9", blank: "stakeDemo.blank.v9" };
+const K = { db: "stakeDemo.db.v10", off: "stakeDemo.offset.v10", sid: "stakeDemo.sid.v10", blank: "stakeDemo.blank.v10" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -62,8 +62,8 @@ const botIds = () => BOTS.map((e) => ctx.db.prepare("SELECT id FROM users WHERE 
 
 async function seedMarket() {
   const now = Math.floor(Date.now() / 1000);
-  for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e) });
-  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user", payoutAddress: "TDemoUyeX9k2Lw8Fq3VnRb7Hs5Ty4Pc6Ma" });
+  for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e), payoutNetwork: "TRX" });
+  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user", payoutAddress: "TDemoUyeX9k2Lw8Fq3VnRb7Hs5Ty4Pc6Ma", payoutNetwork: "TRX" });
   const bots = botIds();
   let rnd = 20261209;
   const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
@@ -92,7 +92,7 @@ async function seedMarket() {
     }
     // Demo üyenin davet ettiği üye ilk alımını yapar: demo üyeye %10 kilitli referans stake'i açılır.
     if (k === 600) {
-      const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user", payoutAddress: fakeTron("mehmet@demo.dev") });
+      const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user", payoutAddress: fakeTron("mehmet@demo.dev"), payoutNetwork: "TRX" });
       referrals.attach(ctx, mehmet, ayse);
       await custody.faucet(ctx, mehmet);
       await custody.buy(ctx, mehmet, { usdt: "1000" });
@@ -120,7 +120,7 @@ async function simStep() {
   let bots = botIds();
   // "Kendi tokenini kur" ile kurulan tokende simüle alıcılar ilk adımda açılır.
   if (!bots.length) {
-    for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e) });
+    for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e), payoutNetwork: "TRX" });
     bots = botIds();
   }
   const st = await ctx.chain.state();
