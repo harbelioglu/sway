@@ -302,7 +302,8 @@ const netWarnHtml = () => `<p class="note warn net-warn">${L("Dikkat: Yalnızca 
 function wireNetPick(root, input, name) {
   input.addEventListener("input", () => {
     const v = input.value.trim();
-    const k = Object.keys(NET_RE).find((n) => NET_RE[n].test(v) && $(`input[name=${name}][value=${n}]`, root));
+    // TRON adresleri Solana biçimine de uyar: önce TRON ve BSC denenir.
+    const k = ["TRX", "BSC", "SOL"].find((n) => NET_RE[n].test(v) && $(`input[name=${name}][value=${n}]`, root));
     if (k) $(`input[name=${name}][value=${k}]`, root).checked = true;
   });
 }
@@ -922,9 +923,10 @@ async function viewWallet(app) {
     const box = $("#depositBox");
     if (!myAddr()) return renderAddrSetup(box);
     box.innerHTML = `
+      <div id="depNet"></div>
       <p class="note">${L("Kayıtlı adresinizden aşağıdaki platform adresine USDT gönderin, sonra tutarı bildirin. Yönetici, gönderen adresin sizin kayıtlı adresiniz olduğunu kontrol edip onaylayınca tutar bakiyenize geçer.", "Send USDT from your registered address to the platform address below, then report the amount. Once an admin checks it came from your registered address and approves, it's added to your balance.")}</p>
       <div class="rows">
-        <div><span>${L("Platform yatırma adresi", "Platform deposit address")}</span><span class="addr-inline"><code class="wrap" id="depTarget">…</code><button class="btn ghost sm" id="copyTarget" type="button">${L("Kopyala", "Copy")}</button></span></div>
+        <div><span>${L("Platform yatırma adresi", "Platform deposit address")} ${netTag(st.hist?.payoutNetwork ?? S.me.payoutNetwork)}</span><span class="addr-inline"><code class="wrap" id="depTarget">…</code><button class="btn ghost sm" id="copyTarget" type="button">${L("Kopyala", "Copy")}</button></span></div>
         <div><span>${L("Göndereceğiniz adres (kayıtlı)", "Send from (registered)")}</span><code class="wrap">${esc(myAddr())}</code></div>
       </div>
       <label class="field"><span>${L("Gönderdiğiniz tutar", "Amount you sent")}</span><div class="input"><input id="dAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">USDT</span></div></label>
@@ -933,6 +935,16 @@ async function viewWallet(app) {
       <p class="note warn">${L("Simülasyon: gerçek para göndermeyin. Bildirim, yönetici onayından sonra bakiyenize hayali USDT olarak geçer.", "Simulation: don't send real money. Once approved, the amount is added to your balance as imaginary USDT.")}</p>`;
     api("GET", "/api/deposits/target").then((r) => {
       if (!$("#depTarget")) return;
+      const nm = NET_NAME[r.network] || r.networkName;
+      $("#depNet").innerHTML = `<div class="dep-net"><span>${L("Yatırma ağınız", "Your deposit network")}</span><b>${esc(nm)}</b><small>${L("Kayıt olurken seçtiğiniz ağ", "The network you chose at sign-up")}</small></div>
+        <p class="note warn dep-warn">${L(`Yalnızca <b>${esc(nm)}</b> ağında USDT gönderin. Başka bir ağdan (ör. ${esc(Object.keys(NET_NAME).filter((k) => k !== r.network).map((k) => NET_NAME[k]).join(", "))}) ya da USDT dışında bir token gönderirseniz gönderdiğiniz tutar kaybolur ve geri alınamaz.`, `Send USDT on <b>${esc(nm)}</b> only. If you send from another network (e.g. ${esc(Object.keys(NET_NAME).filter((k) => k !== r.network).map((k) => NET_NAME[k]).join(", "))}) or send a token other than USDT, the amount is lost and can't be recovered.`)}</p>`;
+      if (!r.address) {
+        $("#depTarget").textContent = L("Henüz ayarlanmadı", "Not set yet");
+        $("#copyTarget").hidden = true;
+        $("#dSubmit").disabled = true;
+        $("#depNet").insertAdjacentHTML("beforeend", `<p class="note warn">${L(`${esc(nm)} ağı için yatırma adresi henüz ayarlanmadı. Yöneticiyle iletişime geçin.`, `No deposit address is set for ${esc(nm)} yet. Contact the admin.`)}</p>`);
+        return;
+      }
       $("#depTarget").textContent = r.address;
       $("#copyTarget").onclick = () => copyText(r.address);
     }).catch(() => {});
@@ -1082,7 +1094,7 @@ async function viewAdmin(app) {
     ["users", L("Üyeler ve stake", "Members and stakes")],
     ["refs", L("Referanslar", "Referrals")],
     ["money", L("Kasa ve gelir", "Vault and income")],
-    ["settings", L("Planlar", "Plans")],
+    ["settings", L("Ayarlar", "Settings")],
   ];
   let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
   const D = { ov: null, pay: null, dep: [], users: null, stakes: [], open: new Set(), q: "", sf: "active" };
@@ -1105,9 +1117,9 @@ async function viewAdmin(app) {
 
   const SIM = S.config.chain.kind === "sim";
   async function load() {
-    const [ov, pay, users, refs, m, tr, dep, stakes] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null, SIM ? api("GET", "/api/admin/deposits") : [], api("GET", "/api/admin/stakes").catch(() => [])]);
+    const [ov, pay, users, refs, m, tr, dep, stakes, depAddr] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null, SIM ? api("GET", "/api/admin/deposits") : [], api("GET", "/api/admin/stakes").catch(() => []), SIM ? api("GET", "/api/admin/deposit-addresses").catch(() => ({})) : {}]);
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users, refs, m, tr, dep, stakes });
+    Object.assign(D, { ov, pay, users, refs, m, tr, dep, stakes, depAddr });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
       ? `<span class="tag warn">${L("Simülasyon", "Simulation")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
@@ -1153,6 +1165,7 @@ async function viewAdmin(app) {
         ${open.map((d) => `<div class="adm-item">
           <div class="adm-what"><b class="num">${fmtAmt(d.amount)} USDT</b><span>${esc(I18N.tx(d.name))}, ${esc(d.email)}, ${fmtDate(d.createdAt)}</span></div>
           <div class="adm-addr"><span>${L("Gönderen adres", "From address")}</span><code>${esc(d.fromAddress)}</code>${netTag(d.network)}${match(d)}</div>
+          ${d.toAddress ? `<div class="adm-addr"><span>${L("Gönderildiği platform adresi", "Sent to platform address")}</span><code>${esc(d.toAddress)}</code>${netTag(d.depNetwork)}</div>` : ""}
           ${d.txid ? `<div class="adm-addr"><span>${L("İşlem kodu", "Transaction ID")}</span><code>${esc(d.txid)}</code></div>` : ""}
           <div class="adm-act"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla ve bakiyeye ekle", "Approve and credit")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>
         </div>`).join("")}</section>`
@@ -1408,8 +1421,43 @@ async function viewAdmin(app) {
       </tbody></table></div></section>`;
   }
 
+  function depAddrSection() {
+    const A = D.depAddr || {};
+    const nets = S.config.payoutNetworks || ["SOL", "BSC", "TRX"];
+    const ph = { SOL: L("Solana adresi (32-44 karakter)", "Solana address (32-44 chars)"), BSC: L("0x ile başlayan BEP20 adresi", "BEP20 address starting with 0x"), TRX: L("T ile başlayan TRC20 adresi", "TRC20 address starting with T") };
+    return `<h3 class="adm-h">${L("Yatırma adresleri", "Deposit addresses")}</h3>
+      <section class="adm-sec dep-addrs">
+        <p class="note">${L("Her ağ için platformun USDT yatırma adresini girin. Üye, kayıt olurken hangi ağı seçtiyse cüzdan ekranında o ağın adresini görür. Adresi boş bırakılan ağdaki üyeler yatırma bildirimi yapamaz.", "Enter the platform's USDT deposit address for each network. Each member sees the address for the network they chose at sign-up. Members on a network left empty can't report deposits.")}</p>
+        ${nets.map((n) => `<label class="field"><span>${NET_NAME[n]} ${A[n] ? `<span class="tag ok">${L("Ayarlı", "Set")}</span>` : `<span class="tag warn">${L("Ayarlanmadı", "Not set")}</span>`}</span><div class="input"><input class="text mono" data-dep-net="${n}" value="${esc(A[n] ?? "")}" placeholder="${ph[n]}" autocomplete="off" spellcheck="false"></div></label>`).join("")}
+        <p class="note warn">${L("Adresleri dikkatle kontrol edin: üyeler bu adreslere para gönderir. Her adres yalnızca kendi ağında kullanılmalı; yanlış ağa gönderilen para kaybolur.", "Check the addresses carefully: members send money to them. Each address works only on its own network; money sent over the wrong network is lost.")}</p>
+        <p class="error-text" id="depAddrErr" hidden></p>
+        <button class="btn" id="depAddrSave">${L("Adresleri kaydet", "Save addresses")}</button>
+      </section>`;
+  }
+  function bindDepAddr() {
+    const btn = $("#depAddrSave");
+    if (!btn) return;
+    btn.onclick = () => busy(btn, async () => {
+      const vals = {};
+      $$("[data-dep-net]", body()).forEach((i) => (vals[i.dataset.depNet] = i.value.trim()));
+      $("#depAddrErr").hidden = true;
+      for (const [n, v] of Object.entries(vals)) {
+        if (v && !NET_RE[n].test(v)) { $("#depAddrErr").textContent = L(`${NET_NAME[n]} adresi bu ağa ait görünmüyor.`, `The ${NET_NAME[n]} address doesn't look right for that network.`); $("#depAddrErr").hidden = false; return; }
+      }
+      const ok = await confirmDialog({
+        title: L("Yatırma adreslerini kaydet", "Save deposit addresses"),
+        body: `<div class="rows">${Object.entries(vals).map(([n, v]) => `<div><span>${NET_NAME[n]}</span>${v ? `<code class="wrap">${esc(v)}</code>` : `<span class="dim">${L("Boş", "Empty")}</span>`}</div>`).join("")}</div><p class="note">${L("Üyeler bundan sonra bu adresleri görecek.", "Members will see these addresses from now on.")}</p>`,
+        confirm: L("Kaydet", "Save"),
+      });
+      if (!ok) return;
+      D.depAddr = await api("POST", "/api/admin/deposit-addresses", vals);
+      toast(L("Yatırma adresleri kaydedildi.", "Deposit addresses saved."));
+      render();
+    });
+  }
+
   function renderSimPlans() {
-    body().innerHTML = `<section class="adm-sec">
+    body().innerHTML = `${depAddrSection()}<h3 class="adm-h">${L("Stake planları", "Staking plans")}</h3><section class="adm-sec">
       <p class="note">${L("Stake planlarını buradan değiştirebilirsiniz. Değişiklik yalnızca bundan sonra açılan stake'lere uygulanır; açık stake'ler başladıkları koşulla devam eder.", "Change the staking plans here. Changes apply only to stakes opened from now on; open stakes keep the terms they started with.")}</p>
       ${D.ov.plans.map((p) => `<form class="plan-edit" data-plan="${p.index}">
         <b>${L("Plan", "Plan")} #${p.index + 1}</b>
@@ -1420,6 +1468,7 @@ async function viewAdmin(app) {
         <label class="check"><input type="checkbox" name="active"${p.active ? " checked" : ""}> ${L("Açık", "Open")}</label>
         <button class="btn buy">${L("Kaydet", "Save")}</button>
       </form>`).join("")}</section>`;
+    bindDepAddr();
     $$("[data-plan]", body()).forEach((f) => (f.onsubmit = (e) => {
       e.preventDefault();
       const d = new FormData(f);

@@ -140,7 +140,7 @@ function createApp(ctx) {
   // --- Çekim ---
   app.post("/api/payouts", requireUser, h((req) => custody.requestPayout(ctx, req.user.id, req.body ?? {})));
   app.post("/api/me/payout-address", requireUser, h((req) => custody.setPayoutAddress(ctx, req.user.id, req.body ?? {})));
-  app.get("/api/deposits/target", requireUser, h(() => ({ address: custody.depositTarget(ctx) })));
+  app.get("/api/deposits/target", requireUser, h((req) => custody.depositTarget(ctx, req.user.id)));
   app.post("/api/deposits", requireUser, h((req) => custody.requestDeposit(ctx, req.user.id, req.body ?? {})));
   app.delete("/api/deposits/:id", requireUser, h((req) => custody.cancelDeposit(ctx, req.user.id, Number(req.params.id))));
   app.delete("/api/payouts/:id", requireUser, h((req) => custody.cancelPayout(ctx, req.user.id, Number(req.params.id))));
@@ -160,6 +160,8 @@ function createApp(ctx) {
   app.get("/api/admin/users", h(() => admin.users(ctx)));
   app.get("/api/admin/referrals", h(() => admin.referralList(ctx)));
   app.get("/api/admin/stakes", h(() => admin.allStakes(ctx)));
+  app.get("/api/admin/deposit-addresses", h(() => custody.depositAddresses(ctx)));
+  app.post("/api/admin/deposit-addresses", h((req) => custody.setDepositAddresses(ctx, req.body ?? {})));
   app.get("/api/admin/users/:id/stakes", h((req) => admin.userStakes(ctx, Number(req.params.id))));
   app.get("/api/admin/treasury", h((req) => custody.treasury(ctx, req.user.id)));
   app.post("/api/admin/treasury", h((req) => custody.treasuryAdd(ctx, req.user.id, req.body ?? {})));

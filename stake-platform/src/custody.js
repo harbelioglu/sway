@@ -27,12 +27,14 @@ const NETWORKS = {
   TRX: { name: "TRON (TRC20)", re: TRON_ADDRESS, hint: "TRC20 adresi T ile başlar ve 34 karakterlidir." },
 };
 const networksFor = (ctx) => (ctx.chain.kind === "sim" ? ["SOL", "BSC", "TRX"] : ["SOL"]);
+// Biçimden ağ tahmini: TRON adresleri (T + 33 karakter) Solana biçimine de uyduğu için önce TRON ve BSC denenir.
+const guessNetwork = (ctx, a) => ["TRX", "BSC", "SOL"].find((n) => networksFor(ctx).includes(n) && NETWORKS[n].re.test(a)) ?? null;
 /** Adres ve ağ birlikte doğrulanır; ağ seçilmezse gerçek zincirde Solana kabul edilir. */
 function payoutAddressInput(ctx, v, net) {
   const s = String(v ?? "").trim();
   const allowed = networksFor(ctx);
   // Ağ gönderilmezse (eski istemciler, testler) adresin biçiminden bulunur; arayüz ağı her zaman seçtirir.
-  const guess = allowed.find((k) => NETWORKS[k].re.test(s)) ?? "";
+  const guess = guessNetwork(ctx, s) ?? "";
   const n = String(net || guess).trim().toUpperCase();
   if (!allowed.includes(n)) throw bad(allowed.length > 1 ? "USDT adresinizin ağını seçin: Solana, BSC (BEP20) ya da TRON (TRC20)." : "Yalnızca Solana ağı desteklenir.");
   if (!s) throw bad("USDT çekim adresinizi girin.");
@@ -593,15 +595,43 @@ function requestPayout(ctx, userId, { asset = "USDT", amount, address }) {
 // ---------------------------------------------------------------- Yatırma bildirimi (simülasyon)
 
 function fmtDeposit(r) {
-  return { id: r.id, amount: F(BigInt(r.amount)), fromAddress: r.from_address, txid: r.txid, status: r.status, signature: r.signature, createdAt: r.created_at, reviewedAt: r.reviewed_at };
+  return { id: r.id, amount: F(BigInt(r.amount)), fromAddress: r.from_address, toAddress: r.to_address ?? null, depNetwork: r.network ?? null, txid: r.txid, status: r.status, signature: r.signature, createdAt: r.created_at, reviewedAt: r.reviewed_at };
 }
 
 /** Simülasyonda platformun yatırma adresi: yöneticinin hayali cüzdanının adresi. */
-function depositTarget(ctx) {
+// Platformun yatırma adresleri: yönetici her ağ için bir adres kaydeder; üye kendi ağının adresini görür.
+const depKey = (n) => `deposit_address_${n}`;
+const getMeta = (ctx, k) => ctx.db.prepare("SELECT value FROM meta WHERE key = ?").get(k)?.value ?? null;
+function depositAddresses(ctx) {
+  return Object.fromEntries(networksFor(ctx).map((n) => [n, getMeta(ctx, depKey(n))]));
+}
+function setDepositAddresses(ctx, input) {
   simOnly(ctx);
-  const admin = ctx.db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").get();
-  if (!admin) throw bad("Yönetici hesabı yok.");
-  return addressOf(ctx, admin.id);
+  const next = {};
+  for (const n of networksFor(ctx)) {
+    if (input?.[n] === undefined) continue;
+    const v = String(input[n] ?? "").trim();
+    if (v && !NETWORKS[n].re.test(v)) throw bad(`${NETWORKS[n].name} adresi geçersiz. ${NETWORKS[n].hint}`);
+    next[n] = v || null;
+  }
+  const put = ctx.db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  const del = ctx.db.prepare("DELETE FROM meta WHERE key = ?");
+  for (const [n, v] of Object.entries(next)) (v ? put.run(depKey(n), v) : del.run(depKey(n)));
+  return depositAddresses(ctx);
+}
+/** Üyenin ağı: kayıtta seçilen ağ; eski hesaplarda kayıtlı adresin biçiminden bulunur. */
+function memberNetwork(ctx, userId) {
+  const net = payoutNetworkOf(ctx, userId);
+  if (net) return net;
+  const a = payoutAddressOf(ctx, userId);
+  return a ? guessNetwork(ctx, a) : null;
+}
+/** Simülasyonda üyenin göreceği yatırma adresi: yöneticinin, üyenin ağı için kaydettiği adres. */
+function depositTarget(ctx, userId) {
+  simOnly(ctx);
+  const network = memberNetwork(ctx, userId);
+  if (!network) throw bad("Önce USDT adresinizi ve ağını kaydedin.");
+  return { network, networkName: NETWORKS[network].name, address: getMeta(ctx, depKey(network)) };
 }
 
 /** Üye, kayıtlı adresinden USDT gönderdiğini bildirir. Gönderen adres her zaman kayıtlı adrestir. */
@@ -609,6 +639,8 @@ function requestDeposit(ctx, userId, input) {
   simOnly(ctx);
   const from = payoutAddressOf(ctx, userId);
   if (!from) throw bad("Önce USDT adresinizi kaydedin; yatırmalar bu adresten tanınır.");
+  const target = depositTarget(ctx, userId);
+  if (!target.address) throw bad(`${target.networkName} ağı için yatırma adresi henüz ayarlanmadı. Yöneticiyle iletişime geçin.`);
   const amount = usdtUnits(input?.amount);
   const txid = String(input?.txid ?? "").trim().slice(0, 120) || null;
   if (txid && !/^[0-9A-Za-z]{16,120}$/.test(txid)) throw bad("İşlem kodu yalnızca harf ve rakamdan oluşmalı.");
@@ -616,8 +648,8 @@ function requestDeposit(ctx, userId, input) {
   if (open >= 5) throw bad("Onay bekleyen en fazla 5 yatırma bildiriminiz olabilir.");
   if (txid && ctx.db.prepare("SELECT 1 FROM deposits WHERE txid = ? AND status <> 'rejected'").get(txid)) throw bad("Bu işlem kodu daha önce bildirilmiş.");
   const r = ctx.db
-    .prepare("INSERT INTO deposits (user_id, amount, from_address, txid, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
-    .run(userId, Number(amount), from, txid, ctx.chain.now());
+    .prepare("INSERT INTO deposits (user_id, amount, from_address, txid, status, created_at, network, to_address) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)")
+    .run(userId, Number(amount), from, txid, ctx.chain.now(), target.network, target.address);
   return { id: Number(r.lastInsertRowid) };
 }
 
@@ -692,5 +724,5 @@ module.exports = {
   init, signerFor, addressOf, serial, onChain, market, account, history, buy, sell, stake, claim, unstake, faucet,
   memberFaucet, treasury, treasuryAdd, grantUsdt, setPlan,
   requestPayout, cancelPayout, reviewPayout, fmtPayout, payoutAddressInput, payoutAddressOf, payoutNetworkOf, setPayoutAddress, NETWORKS, networksFor,
-  fmtDeposit, depositTarget, requestDeposit, cancelDeposit, reviewDeposit, fmtPosition, fmtPlan, accountRaw, base58,
+  fmtDeposit, depositTarget, depositAddresses, setDepositAddresses, requestDeposit, cancelDeposit, reviewDeposit, fmtPosition, fmtPlan, accountRaw, base58,
 };

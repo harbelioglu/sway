@@ -98,8 +98,21 @@ test("kayıtlı USDT adresi: kayıtta zorunlu, çekim yalnızca bu adrese, yatı
 
     const admin = client(app.base);
     await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
-    const target = (await user.get("/api/deposits/target")).data.address;
-    assert.equal(target, (await admin.get("/api/admin/treasury")).data.address);
+    // Yönetici her ağ için yatırma adresi kaydeder; üye kendi ağının adresini görür.
+    assert.equal((await user.get("/api/deposits/target")).data.address, null); // henüz ayarlanmadı
+    assert.equal((await user.post("/api/deposits", { amount: "5" })).status, 400); // adres yokken bildirim yapılamaz
+    assert.equal((await user.post("/api/admin/deposit-addresses", { TRX: "TPlatfrmTRXadres1111111111111111aa" })).status, 403);
+    assert.equal((await admin.post("/api/admin/deposit-addresses", { TRX: "0x52908400098527886E0F7030069857D2E4169EE7" })).status, 400); // ağa uymayan adres
+    const PLAT = { SOL: "9vXm3QpLk7RtYbN2cW8sHdF4jZaG6eUyT1oKqB5nMhEr", BSC: "0x3f9c2a7b1d4e8f60a5c7b2e9d1f0a4c6b8e3d527", TRX: "TPLxM3hzwD8rQe7Hk2VbN5cYtJf9GaUs4R" };
+    const saved = await admin.post("/api/admin/deposit-addresses", PLAT);
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    assert.deepEqual((await admin.get("/api/admin/deposit-addresses")).data, PLAT);
+    const target = (await user.get("/api/deposits/target")).data;
+    assert.equal(target.network, "TRX");
+    assert.equal(target.address, PLAT.TRX); // TRON kayıtlı üye TRON adresini görür
+    const bscUser = client(app.base);
+    await reg(bscUser, "a5@test.dev", "0x1111111111111111111111111111111111111111");
+    assert.equal((await bscUser.get("/api/deposits/target")).data.address, PLAT.BSC); // BSC kayıtlı üye BSC adresini görür
 
     // yatırma bildirimi: gönderen adres her zaman kayıtlı adres
     const d = await user.post("/api/deposits", { amount: "750", txid: "abc123def456abc123def456", fromAddress: "başka" });
@@ -108,6 +121,8 @@ test("kayıtlı USDT adresi: kayıtta zorunlu, çekim yalnızca bu adrese, yatı
     const deps = (await admin.get("/api/admin/deposits")).data;
     assert.equal(deps[0].fromAddress, TRON);
     assert.equal(deps[0].registered, TRON);
+    assert.equal(deps[0].toAddress, PLAT.TRX);
+    assert.equal(deps[0].depNetwork, "TRX");
     assert.equal((await admin.get("/api/admin/overview")).data.pendingDeposits, 1);
     assert.equal((await user.post(`/api/admin/deposits/${d.data.id}`, { approve: true })).status, 403);
     const ok = await admin.post(`/api/admin/deposits/${d.data.id}`, { approve: true });
