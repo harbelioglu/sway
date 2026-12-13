@@ -49,7 +49,7 @@ if (PRESALE) {
   swap('  <link rel="stylesheet" href="/style.css">\n  <link rel="stylesheet" href="/erken.css">',
     `<style>${read(here("../public/style.css"))}${read(here("../public/erken.css"))}</style>`);
   swap('  <script src="/i18n.js"></script>\n  <script src="/rain.js"></script>\n  <script src="/erken.js"></script>',
-    `<script>window.__LP_CONFIG=${JSON.stringify({ presale: PRESALE })};</script>\n` +
+    `<script>window.__LP_CONFIG=${JSON.stringify({ presale: PRESALE, chain: { kind: "sim" } })};</script>\n` +
     ["i18n.js", "rain.js", "erken.js"].map((f) => `<script>${esc(read(here("../public/" + f)))}</script>`).join("\n"));
   fs.writeFileSync(here("dist/erken-alim.html"), lp);
   fs.copyFileSync(here("../public/og-erken.png"), here("dist/og-erken.png"));
