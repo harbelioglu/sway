@@ -261,7 +261,7 @@ async function viewAuth(app, params) {
       ? `<div><dt>${L("Kilit süresi", "Lock period")}</dt><dd>${p.lockDays} ${L("gün", "days")}</dd></div>
          <div><dt>${L("Günlük ödül", "Daily reward")}</dt><dd class="up">${pct(p.dailyPct, 2)}</dd></div>
          <div><dt>${L("Erken çıkış", "Early exit")}</dt><dd>${pct(p.earlyPenaltyPct, 2)} ${L("bedel", "fee")}</dd></div>
-         <div><dt>${L("Davet ödülü", "Invite reward")}</dt><dd class="up">${pct(2, 0)}</dd></div>`
+         <div><dt>${L("Davet ödülü", "Invite reward")}</dt><dd class="up">${pct(10, 0)}</dd></div>`
       : plans.length
         ? `<div><dt>${L("Plan sayısı", "Plans")}</dt><dd>${plans.length}</dd></div>
            <div><dt>${L("En yüksek günlük ödül", "Highest daily reward")}</dt><dd class="up">${pct(maxDaily, 2)}</dd></div>`
@@ -599,7 +599,7 @@ async function viewMarket(app, params) {
 
 function inviteStrip() {
   if (S.me.role === "admin") return "";
-  return `<a class="invite-strip" href="#/davet"><b>${L("Davet edin, %2 kazanın", "Invite friends, earn 2%")}</b><span>${L(`Davet ettiğiniz kişinin ilk alımının %2'si kadar ${esc(sym())} sizin adınıza stake edilir.`, `2% of the ${esc(sym())} your friend buys first is staked in your name.`)}</span><span class="go">${L("Davet bağlantınızı alın", "Get your invite link")}</span></a>`;
+  return `<a class="invite-strip" href="#/davet"><b>${L("Davet edin, %10 kazanın", "Invite friends, earn 10%")}</b><span>${L(`Davet ettiğiniz kişinin ilk alımının %10'u kadar ${esc(sym())} sizin adınıza stake edilir.`, `10% of the ${esc(sym())} your friend buys first is staked in your name.`)}</span><span class="go">${L("Davet bağlantınızı alın", "Get your invite link")}</span></a>`;
 }
 
 async function viewStake(app, params) {
@@ -1011,7 +1011,7 @@ async function viewAdmin(app) {
 
   function renderRefs() {
     const r = D.ov.referrals ?? { invited: 0, rewarded: 0, bonus: "0" };
-    const pc = pct((S.config.referral?.bonusPct ?? 2), 0);
+    const pc = pct((S.config.referral?.bonusPct ?? 10), 0);
     const ra = D.ov.referralAuthority;
     body().innerHTML = `
       ${ra && !ra.ready ? `<p class="note warn pad">${L(`Referans yetkilisi Solana programında ayarlı değil; davetli üyelerin ilk alımları şu an ödülsüz yapılıyor. Yönetici cüzdanıyla şunu çalıştırın: <code class="wrap">node scripts/set-referral-authority.js &lt;yönetici-anahtar-dosyası&gt; ${esc(ra.address)}</code>`, `The referral authority isn't set in the Solana program, so invited members' first buys get no reward right now. Run this with the admin wallet: <code class="wrap">node scripts/set-referral-authority.js &lt;admin-key-file&gt; ${esc(ra.address)}</code>`)}</p>` : ""}
@@ -1019,7 +1019,7 @@ async function viewAdmin(app) {
         ${big(L("Davetle gelen üye", "Invited members"), `${r.invited}`, L(`${r.rewarded} tanesi ilk alımını yaptı`, `${r.rewarded} made their first buy`))}
         ${big(L("Verilen referans ödülü", "Referral rewards given"), `${fmtAmt(r.bonus)} <small>${esc(T)}</small>`, L("Program bastı, 90 gün kilitli stake", "Minted by the program, locked 90-day stake"))}
       </div>
-      <p class="note pad">${L(`Davetle gelen üye ilk alımını yapınca, aldığı ${esc(T)} miktarının ${pc}'si davet edenin adına 90 günlük kilitli stake olarak açılır. Her davetli için bir kez verilir.`, `When an invited member makes their first buy, ${pc} of the ${esc(T)} they get is staked for the inviter, locked for 90 days. Once per invited member.`)}</p>
+      <p class="note pad">${L(`Davetle gelen üye ilk alımını yapınca, aldığı ${esc(T)} miktarının ${pc}'u davet edenin adına 90 günlük kilitli stake olarak açılır. Her davetli için bir kez verilir.`, `When an invited member makes their first buy, ${pc} of the ${esc(T)} they get is staked for the inviter, locked for 90 days. Once per invited member.`)}</p>
       ${D.refs.length ? `<div class="table-wrap"><table><thead><tr><th>${L("Davet eden", "Inviter")}</th><th>${L("Davetli", "Invited")}</th><th>${L("Kayıt", "Joined")}</th><th class="r">${L("Ödül", "Reward")}</th></tr></thead><tbody>
         ${D.refs.map((x) => `<tr><td><b>${esc(I18N.tx(x.referrer.name))}</b><small class="block">${esc(x.referrer.email)}</small></td>
           <td><b>${esc(I18N.tx(x.invited.name))}</b><small class="block">${esc(x.invited.email)}</small></td>
@@ -1293,7 +1293,7 @@ async function viewInvite(app) {
   app.innerHTML = `<div class="page-head"><h1>${L("Davet et", "Invite")}</h1></div>
   <div class="invite">
     <section class="panel"><div class="panel-b">
-      <p class="lead">${L(`Davet ettiğiniz kişi ilk alımını yaptığında, aldığı ${esc(sym())} miktarının ${pc}'si kadar ${esc(sym())} sizin adınıza otomatik stake edilir.`, `When someone you invite makes their first purchase, ${pc} of the ${esc(sym())} they buy is staked in your name automatically.`)}</p>
+      <p class="lead">${L(`Davet ettiğiniz kişi ilk alımını yaptığında, aldığı ${esc(sym())} miktarının ${pc}'u kadar ${esc(sym())} sizin adınıza otomatik stake edilir.`, `When someone you invite makes their first purchase, ${pc} of the ${esc(sym())} they buy is staked in your name automatically.`)}</p>
       <label class="field"><span>${L("Davet bağlantınız", "Your invite link")}</span><div class="input"><input class="text" id="refLink" readonly value="${esc(link)}"></div></label>
       <div class="row-btns"><button class="btn" id="copyLink">${L("Bağlantıyı kopyala", "Copy link")}</button>
         <span class="note">${L("Davet kodunuz", "Your invite code")}: <b class="num">${esc(r.code)}</b> <button class="linkbtn" id="copyCode">${L("Kopyala", "Copy")}</button></span></div>

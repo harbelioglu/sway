@@ -1,4 +1,4 @@
-// Referans: davetle gelen üyenin ilk alımında, basılan MST'nin %2'si davet edene kilitli stake olur.
+// Referans: davetle gelen üyenin ilk alımında, basılan MST'nin %10'u davet edene kilitli stake olur.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { startApp, registered, adminClient } = require("./helpers");
@@ -13,7 +13,7 @@ test("davet kodu: geçersiz kodla hesap açılmaz, kendi kodu ve davet listesi g
   const ali = await registered(app.base, "ali@test.dev", "Ali Kaya");
   const r = (await ali.get("/api/me/referrals")).data;
   assert.match(r.code, /^[A-Z2-9]{8}$/);
-  assert.equal(r.bonusPct, 2);
+  assert.equal(r.bonusPct, 10);
   assert.deepEqual(r.invited, []);
   assert.equal((await ali.get("/api/me/referrals")).data.code, r.code); // kod kalıcı
 
@@ -26,7 +26,7 @@ test("davet kodu: geçersiz kodla hesap açılmaz, kendi kodu ve davet listesi g
   void veli;
 });
 
-test("ilk alımda davet edene %2 kilitli stake; ikinci alımda yok; vade dolmadan bozdurulamaz", async (t) => {
+test("ilk alımda davet edene %10 kilitli stake; ikinci alımda yok; vade dolmadan bozdurulamaz", async (t) => {
   const app = await startApp();
   t.after(app.close);
   const admin = await adminClient(app.base);
@@ -37,7 +37,7 @@ test("ilk alımda davet edene %2 kilitli stake; ikinci alımda yok; vade dolmada
 
   const b1 = await veli.post("/api/trade/buy", { usdt: "500" });
   assert.equal(b1.status, 200, JSON.stringify(b1.data));
-  const bonus = C.fromUnits((C.toUnits(b1.data.received) * 200n) / 10000n);
+  const bonus = C.fromUnits((C.toUnits(b1.data.received) * 1000n) / 10000n);
   let a = await acct(ali);
   assert.equal(a.staking.positions.length, 1);
   const p = a.staking.positions[0];

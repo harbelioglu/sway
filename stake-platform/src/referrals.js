@@ -1,11 +1,11 @@
 // Referans (davet) sistemi. Her üyenin bir davet kodu vardır; davet linkiyle kayıt olan üyenin
-// davet edeni kaydedilir. Davet edilenin ilk alımında Solana programı, basılan MST'nin %2'si kadar
+// davet edeni kaydedilir. Davet edilenin ilk alımında Solana programı, basılan MST'nin %10'u kadar
 // MST'yi davet edenin adına 90 günlük kilitli stake olarak basar (bkz. custody.buy).
 const crypto = require("crypto");
 const { AppError } = require("./errors");
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // karışan harfler (0/O, 1/I) yok
-const BONUS_BPS = 200n; // programdaki REFERRAL_BPS ile aynı
+const BONUS_BPS = 1000n; // programdaki REFERRAL_BPS ile aynı
 
 function newCode() {
   const b = crypto.randomBytes(8);

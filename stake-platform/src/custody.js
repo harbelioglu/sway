@@ -346,7 +346,7 @@ function buy(ctx, userId, { usdt }) {
     const q = C.quoteBuy(st, amount);
     if (q.tokens <= 0n) throw bad("Tutar çok küçük.");
     const signer = signerFor(ctx, userId);
-    // Davetle gelen üyenin ilk alımı: program davet edene basılan MST'nin %2'sini kilitli stake olarak basar.
+    // Davetle gelen üyenin ilk alımı: program davet edene basılan MST'nin %10'unu kilitli stake olarak basar.
     const ref = referrals.pendingFor(ctx, userId);
     let refChain = null;
     if (ref) {

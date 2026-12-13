@@ -54,14 +54,14 @@ fiyat ve ücret programın formülüyle birebir hesaplanır), fiyat kayması sı
 ## Referans ödülü
 
 - Her üyenin 8 haneli bir davet kodu ve davet bağlantısı var (menüde **Davet et**). Kayıt formundaki "Davet kodu" alanı bağlantıdan otomatik dolar.
-- Davetle gelen üye **ilk alımını** yaptığında, o alımda basılan MST'nin **%2'si** kadar MST'yi Solana programı basar ve davet edenin adına **90 günlük plana kilitli stake** olarak açar (`buy_referred` talimatı).
+- Davetle gelen üye **ilk alımını** yaptığında, o alımda basılan MST'nin **%10'u** kadar MST'yi Solana programı basar ve davet edenin adına **90 günlük plana kilitli stake** olarak açar (`buy_referred` talimatı).
 - Bu stake günlük %1 kazandırır; kazancı her an çekilebilir. Stake'in kendisi vade dolmadan bozdurulamaz (`StakeLocked`), vade dolunca normal stake gibi serbest kalır.
 - Ödül her davetli için bir kez verilir; zincirdeki `referral` hesabı bunu garanti eder. Kişi kendini davet edemez.
 - Yönetim → Üyeler sekmesinde kimin kimi davet ettiği ve toplam referans ödülü görünür.
 - **Referans yetkilisi (kurulumda bir kez):** Davet kaydını Solana programı yalnızca sitenin "referans yetkilisi" anahtarı ortak imza atarsa açar. Böylece kimse programı doğrudan çağırıp kendi cüzdanlarıyla ödül toplayamaz. Bu anahtar `CUSTODY_MASTER_SEED`'den türetilir ve yalnızca davet kaydına imza atabilir, para hareket ettiremez. Sunucu açılırken adresini yazar; yönetici cüzdanıyla bir kez şunu çalıştırın:
   `node scripts/set-referral-authority.js <yönetici-anahtar-dosyası.json> <yazılan-adres>`
   Ayarlanmamışsa alımlar yine çalışır ama referans ödülü verilmez; Yönetim → Referanslar'da uyarı görünür.
-- **Sınırlama:** Aynı kişi ikinci bir e-postayla hesap açıp kendi kodunu kullanırsa, o hesabın ilk alımından %2 alır. Kimlik doğrulama olmadan bu tamamen engellenemez.
+- **Sınırlama:** Aynı kişi ikinci bir e-postayla hesap açıp kendi kodunu kullanırsa, o hesabın ilk alımından %10 alır. Kimlik doğrulama olmadan bu tamamen engellenemez.
 
 ## Kurulum
 

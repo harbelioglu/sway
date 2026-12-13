@@ -15,7 +15,7 @@
 //!   açılabilir. Kilit bitene kadar hiçbir token basılmaz (arz ve fiyat etkilenmez); kilit bitince
 //!   pay ve kilit boyunca biriken ödül birlikte basılır. Miktar, oran ve tarih zincirde herkese açıktır.
 //! - Referans: bir üyenin davet edeni zincirde bir kez kaydedilir. Davet edilenin referanslı ilk
-//!   alımında, basılan MST'nin %2'si kadar MST davet edenin adına basılır ve 1 numaralı planın
+//!   alımında, basılan MST'nin %10'u kadar MST davet edenin adına basılır ve 1 numaralı planın
 //!   (plan 0) koşullarıyla kilitli stake olarak açılır. Bu stake vade dolmadan bozdurulamaz.
 //! - Çok müşterili: tek program birden çok tokeni barındırır. Her token kendi `config` hesabı
 //!   (tohumu kurucunun seçtiği `market` anahtarı) ve ona bağlı basım, kasa, stake ve kayıt hesaplarıyla
@@ -45,8 +45,8 @@ pub const MIN_FOUNDER_LOCK_DAYS: u16 = 90;
 /// Kurucu payı üst sınırı (1 milyar MST)
 pub const MAX_FOUNDER_AMOUNT: u64 = 1_000_000_000 * 1_000_000;
 /// Sanal arz üst sınırı (10 milyar MST): (S + V)² hesabı taşmasın diye
-/// Referans ödülü: davet edilenin ilk alımında basılan MST'nin %2'si
-pub const REFERRAL_BPS: u128 = 200;
+/// Referans ödülü: davet edilenin ilk alımında basılan MST'nin %10'u
+pub const REFERRAL_BPS: u128 = 1000;
 /// Referans ödülünün açıldığı plan
 pub const REFERRAL_PLAN: usize = 0;
 pub const MAX_VIRTUAL_SUPPLY: u64 = 10_000_000_000 * 1_000_000;
@@ -238,7 +238,7 @@ pub mod mst_protocol {
         Ok(())
     }
 
-    /// Referanslı alım: normal alım + davet edene, basılan MST'nin %2'si kadar kilitli stake.
+    /// Referanslı alım: normal alım + davet edene, basılan MST'nin %10'u kadar kilitli stake.
     /// Her üye için yalnızca bir kez ödül verilir. `nonce` davet edenin yeni stake kaydı içindir.
     pub fn buy_referred(ctx: Context<BuyReferred>, reserve_in: u64, min_tokens_out: u64, nonce: u64) -> Result<()> {
         require!(!ctx.accounts.referral.rewarded, MstError::ReferralUsed);

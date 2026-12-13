@@ -307,7 +307,7 @@ export function createClient({ rpcUrl, programId, market }) {
       return r ? { referrer: r.referrer.toBase58(), rewarded: r.rewarded } : null;
     },
     /**
-     * Referanslı alım: davet kaydı yoksa aynı işlemde açılır; davet edene basılan MST'nin %2'si
+     * Referanslı alım: davet kaydı yoksa aynı işlemde açılır; davet edene basılan MST'nin %10'u
      * kilitli stake olarak eklenir. Dönen nonce davet edenin yeni stake kaydını gösterir.
      */
     async buyReferred(wallet, usdt, minTokens, referrerStr, register, authority) {

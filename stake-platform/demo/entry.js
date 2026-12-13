@@ -89,7 +89,7 @@ async function seedMarket() {
       const a = await custody.account(ctx, ayse);
       await custody.stake(ctx, ayse, { planIndex: 0, amount: String(Math.floor(+a.balances.MST.available * 0.8)) });
     }
-    // Demo üyenin davet ettiği üye ilk alımını yapar: demo üyeye %2 kilitli referans stake'i açılır.
+    // Demo üyenin davet ettiği üye ilk alımını yapar: demo üyeye %10 kilitli referans stake'i açılır.
     if (k === 600) {
       const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user", payoutAddress: fakeTron("mehmet@demo.dev") });
       referrals.attach(ctx, mehmet, ayse);

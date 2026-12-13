@@ -1,7 +1,7 @@
 // Solana programının veritabanında çalışan taklidi: demo ve testler için.
 // Formüller ve kurallar programla aynıdır (curve.js): alımda %ücret + basım, satımda yakım,
 // stake ödülü saniye saniye birikir ve vade sonunda durur, vadesinden önce bitirilen stake'ten
-// cayma bedeli yakılır. Referanslı ilk alımda davet edene basılan MST'nin %2'si kilitli stake olur. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
+// cayma bedeli yakılır. Referanslı ilk alımda davet edene basılan MST'nin %10'u kilitli stake olur. Gerçek para yoktur; demo modunda "Test USDT al" bu taklide USDT basar.
 const crypto = require("crypto");
 const C = require("./curve");
 // Programdaki FOUNDER_MINT_CAP_BPS / FOUNDER_MINT_INTERVAL ile aynı
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS sim_referrals (
 const VAULT = "SimVau1tReserveUSDT11111111111111111111111";
 const FEES = "SimFeeRecipientUSDT1111111111111111111111";
 const STAKE_VAULT = "SimStakeVau1tMST111111111111111111111111";
-const REFERRAL_BPS = 200n; // programdaki REFERRAL_BPS ile aynı
+const REFERRAL_BPS = 1000n; // programdaki REFERRAL_BPS ile aynı
 const REFERRAL_PLAN = 0;
 
 /** Programın kurulumdaki varsayılanları (devnet kurulumu ile aynı) */

@@ -337,7 +337,7 @@ describe("MST protokolü", () => {
     expect(await tokenBalance(stakeVault)).to.be.closeTo(0, 1e-6);
   });
 
-  it("referans: davet edilenin ilk alımında basılan MST'nin %2'si davet edene kilitli stake olur", async () => {
+  it("referans: davet edilenin ilk alımında basılan MST'nin %10'u davet edene kilitli stake olur", async () => {
     const invited = Keypair.generate();
     context.setAccount(invited.publicKey, { lamports: 10 * LAMPORTS_PER_SOL, data: Buffer.alloc(0), owner: SystemProgram.programId, executable: false });
     setUsdtAccount(invited.publicKey, 2_000);
@@ -378,7 +378,7 @@ describe("MST protokolü", () => {
     const pos = await program.account.position.fetch(positionPda(other.publicKey, 42));
     expect(pos.owner.toBase58()).to.equal(other.publicKey.toBase58());
     expect(pos.locked).to.equal(true);
-    expect(num(pos.amount)).to.be.closeTo(Math.floor(minted * U * 0.02) / U, 1e-6);
+    expect(num(pos.amount)).to.be.closeTo(Math.floor(minted * U * 0.1) / U, 1e-6);
     expect(Number(pos.unlockTs) - Number(pos.startTs)).to.equal(90 * DAY);
     expect((await tokenBalance(stakeVault)) - staked0).to.be.closeTo(num(pos.amount), 1e-6);
     expect((await supply()) - supply0).to.be.closeTo(minted + num(pos.amount), 1e-6);
