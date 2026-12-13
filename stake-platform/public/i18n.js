@@ -32,7 +32,7 @@
     "Bulunamadı.": "Not found.",
     "Cüzdan adresi 0x ile başlayan 42 karakter olmalı.": "The wallet address must be 42 characters starting with 0x.",
     "Defterde karşı emir yok, piyasa emri gerçekleşmedi.": "No matching orders in the book; the market order didn't fill.",
-    "E-posta veya şifre hatalı.": "Wrong email or password.",
+    "E-posta (ya da kullanıcı adı) veya şifre hatalı.": "Wrong email (or username) or password.",
     "Emir bulunamadı.": "Order not found.",
     "Emir tipi 'limit' veya 'market' olmalı.": "Order type must be 'limit' or 'market'.",
     "Emir tutarı çok küçük.": "The order amount is too small.",

@@ -154,7 +154,7 @@ function renderTopbar(route) {
   const bar = $("#topbar");
   if (!S.me) return (bar.hidden = true);
   bar.hidden = false;
-  const links = S.config.setupNeeded ? (S.me.role === "admin" ? [["kurulum", L("Token kurulumu", "Token setup")]] : []) : [
+  const links = S.config.setupNeeded ? (S.me.role === "admin" ? [["kurulum", L("Yönetim", "Admin")]] : []) : [
     ["piyasa", L("Piyasa", "Market")],
     ["stake", "Stake"],
     ["cuzdan", L("Cüzdan", "Wallet")],
@@ -206,7 +206,9 @@ async function viewAuth(app, params) {
       <div class="panel-b">
         <form id="authForm" novalidate>
           ${mode === "kayit" ? `<label class="field"><span>${L("Ad soyad", "Full name")}</span><div class="input"><input class="text" name="name" autocomplete="name" required></div></label>` : ""}
-          <label class="field"><span>${L("E-posta", "Email")}</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>
+          ${mode === "kayit"
+            ? `<label class="field"><span>${L("E-posta", "Email")}</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>`
+            : `<label class="field"><span>${L("E-posta ya da kullanıcı adı", "Email or username")}</span><div class="input"><input class="text" name="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></div></label>`}
           <label class="field"><span>${L("Şifre", "Password")}</span><div class="input"><input class="text" name="password" type="password" autocomplete="${mode === "kayit" ? "new-password" : "current-password"}" required></div></label>
           ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>
           ${netPickHtml("payoutNetwork")}
@@ -1097,6 +1099,7 @@ async function viewAdmin(app) {
     ["refs", L("Referanslar", "Referrals")],
     ["money", L("Kasa ve gelir", "Vault and income")],
     ["settings", L("Ayarlar", "Settings")],
+    ["token", L("Token kurulumu", "Token setup")],
   ];
   let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
   const D = { ov: null, pay: null, dep: [], users: null, stakes: [], open: new Set(), q: "", sf: "active" };
@@ -1133,7 +1136,56 @@ async function viewAdmin(app) {
   const typing = () => app.contains(document.activeElement) && document.activeElement.matches("input");
   function render() {
     if (!D.ov) return;
-    ({ todo: renderTodo, users: renderUsers, refs: renderRefs, money: renderMoney, settings: renderSettings })[tab]();
+    ({ todo: renderTodo, users: renderUsers, refs: renderRefs, money: renderMoney, settings: renderSettings, token: renderToken })[tab]();
+  }
+
+  /** Kurulu token ve (demoda) simülasyon araçları: zamanı ileri alma, yeni token kurma, sıfırlama */
+  function renderToken() {
+    const t = S.config.token || {};
+    const o = D.ov;
+    const demo = window.stakeDemo;
+    const when = (ts) => new Intl.DateTimeFormat(I18N.locale, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(ts * 1000));
+    body().innerHTML = `
+      <div class="tok-card pad">
+        <span class="logo-img" style="${S.config.token?.logo ? `background-image:url(${esc(S.config.token.logo)})` : ""}">${S.config.token?.logo ? "" : brandMark()}</span>
+        <div><b>${esc(t.name || sym())}</b> <span class="note">${esc(sym())}</span>
+          ${S.config.token?.launchedAt ? `<small class="note">${L("Kuruldu", "Launched")}: ${when(S.config.token.launchedAt)}</small>` : ""}</div>
+      </div>
+      <div class="rows adm-rows pad">
+        <div><span>${L("Fiyat", "Price")}</span><span class="num">${fmtPrice(o.pool.price)} USDT</span></div>
+        <div><span>${L("Likidite (kasadaki USDT)", "Liquidity (USDT in the vault)")}</span><span class="num">${fmtAmt(o.pool.reserve)} USDT</span></div>
+        <div><span>${L("Toplam arz", "Total supply")}</span><span class="num">${fmtAmt(o.pool.supply)} ${esc(T)}</span></div>
+        ${D.m?.pool ? `<div><span>${L("Havuzdaki", "In the pool")}</span><span class="num">${fmtAmt(D.m.pool.tokens)} ${esc(T)}</span></div>` : ""}
+        ${D.tk ? `<div><span>${L("Yönetici payı (kurulumda)", "Admin share (at launch)")}</span><span class="num">${fmtAmt(D.tk.initial)} ${esc(T)} · ${pct(D.tk.sharePct, 2)}</span></div>
+        <div><span>${L("Yönetici cüzdanında şu an", "In the admin wallet now")}</span><span class="num">${fmtAmt(D.tk.mst)} ${esc(T)}</span></div>` : ""}
+        <div><span>${L("İşlem ücreti", "Trading fee")}</span><span>${pct(o.pool.feePct, 2)}</span></div>
+      </div>
+      <p class="note pad">${L("Token bir kez kurulur; ad, sembol, arz, likidite ve yönetici payı sonradan değiştirilemez. Stake planlarını Ayarlar sekmesinden değiştirebilirsiniz.", "A token is set up once; its name, symbol, supply, liquidity and admin share can't be changed later. Staking plans can be changed on the Settings tab.")}</p>
+      ${demo ? `<h3 class="adm-h">${L("Simülasyon araçları", "Simulation tools")}</h3>
+      <div class="sim-tools pad">
+        <div class="sim-clock"><span>${L("Simülasyon saati", "Simulation time")}</span><b class="num" id="simNow">${when(Math.floor(demo.now() / 1000))}</b></div>
+        <div class="sim-btns">
+          <button class="btn ghost" data-adv="1">${L("+1 gün", "+1 day")}</button>
+          <button class="btn ghost" data-adv="30">${L("+30 gün", "+30 days")}</button>
+        </div>
+        <p class="note">${L("Zamanı ileri alarak stake ödüllerinin birikmesini ve vadelerin dolmasını deneyebilirsiniz.", "Move time forward to watch stake rewards accrue and stakes mature.")}</p>
+        <div class="sim-btns">
+          <button class="btn" id="newToken">${L("Yeni token kur", "Set up a new token")}</button>
+          <button class="btn ghost sell" id="simReset">${L("Simülasyonu sıfırla", "Reset the simulation")}</button>
+        </div>
+        <p class="note">${L("Yeni token kurmak ve sıfırlamak bu tarayıcıdaki bütün simülasyon verisini (üyeler, bakiyeler, işlemler) siler.", "Setting up a new token or resetting deletes all simulation data in this browser (members, balances, trades).")}</p>
+      </div>` : ""}`;
+    if (!demo) return;
+    $$("[data-adv]", body()).forEach((b) => (b.onclick = () => busy(b, async () => {
+      await demo.advance(Number(b.dataset.adv));
+      toast(L(`Zaman ${b.dataset.adv} gün ileri alındı.`, `Moved forward ${b.dataset.adv} days.`));
+    })));
+    $("#newToken").onclick = async () => {
+      if (await confirmDialog({ title: L("Yeni token kurulsun mu?", "Set up a new token?"), body: `<p>${L("Mevcut simülasyon silinir ve token kurulum ekranı açılır. Bu işlem geri alınamaz.", "The current simulation is deleted and the token setup screen opens. This can't be undone.")}</p>`, confirm: L("Sil ve kur", "Delete and set up"), danger: true })) demo.reset(true);
+    };
+    $("#simReset").onclick = async () => {
+      if (await confirmDialog({ title: L("Simülasyon sıfırlansın mı?", "Reset the simulation?"), body: `<p>${L("Bütün üyeler, bakiyeler ve işlemler silinir; hazır demo baştan kurulur.", "All members, balances and trades are deleted; the sample demo is rebuilt.")}</p>`, confirm: L("Sıfırla", "Reset"), danger: true })) demo.reset();
+    };
   }
 
   function renderRefs() {
@@ -1713,7 +1765,7 @@ async function viewSetup(app) {
     ["low", L("Sakin", "Calm"), L("500 USDT'lik alım ya da satım fiyatı ~%0,1 oynatır", "A 500 USDT buy or sell moves the price ~0.1%")],
   ];
   app.innerHTML = `
-    <div class="page-head"><div><h1>${L("Tokeninizi kurun", "Set up your token")}</h1>
+    <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1><h2 class="sub-h">${L("Token kurulumu", "Token setup")}</h2>
       <p>${POOL
         ? L("Bir kez yapılır. Toplam arzın yönetici payı dışında kalanı, koyduğunuz likiditeyle havuza girer; alım ve satımlar bu havuzdan yapılır, stake ve davet ödülleri kendiliğinden işler.", "You do this once. Everything except the admin share goes into the pool with the liquidity you add; buys and sells trade against it, and staking and invite rewards run on their own.")
         : L("Bir kez yapılır. Cüzdanınız imzalar ve ağ ücretlerini öder; sonrasında alımda basım, satımda yakım, stake ve davet ödülleri kendiliğinden işler.", "You do this once. Your wallet signs and pays the network fees; after that, minting on buys, burning on sells, staking and invite rewards run on their own.")}</p></div></div>

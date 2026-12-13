@@ -47,7 +47,7 @@ function login(ctx, email, password) {
     .get(String(email ?? "").trim().toLowerCase());
   // Kullanıcı yoksa da hash hesaplanır; böylece yanıt süresi hesabın varlığını ele vermez.
   const ok = verifyPassword(String(password ?? ""), user?.password_hash ?? DUMMY_HASH);
-  if (!user || !ok || user.role === "system") throw new AppError(401, "E-posta veya şifre hatalı.");
+  if (!user || !ok || user.role === "system") throw new AppError(401, "E-posta (ya da kullanıcı adı) veya şifre hatalı.");
   return user.id;
 }
 const DUMMY_HASH = hashPassword("dummy-password-1");

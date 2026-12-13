@@ -776,3 +776,19 @@ input.mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .adm-acts { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .dlg-live { font-weight: 600; color: var(--text); }
 .adm-treasury + .adm-treasury { margin-top: 0; }
+
+/* Yönetim: token sekmesi ve simülasyon araçları */
+.page-head .sub-h { margin: 4px 0 8px; font-size: 18px; font-weight: 600; color: var(--ink-2, var(--muted)); }
+.tok-card { display: flex; align-items: center; gap: 14px; }
+.tok-card .logo-img { width: 48px; height: 48px; flex: none; display: grid; place-items: center; background-size: cover; background-position: center; }
+.tok-card b { font-size: 20px; }
+.tok-card small { display: block; margin-top: 2px; }
+.sim-tools { display: grid; gap: 12px; }
+.sim-clock { display: grid; gap: 2px; }
+.sim-clock span { font-size: 13px; color: var(--muted); }
+.sim-clock b { font-size: 20px; }
+.sim-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.tok-card.pad { padding: 18px 16px 6px; }
+.adm-rows.pad, .sim-tools.pad { padding: 4px 16px 14px; }
+.adm-rows.pad { max-width: 560px; }
+.sim-tools.pad { padding-bottom: 20px; }

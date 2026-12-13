@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v12", off: "stakeDemo.offset.v12", sid: "stakeDemo.sid.v12", blank: "stakeDemo.blank.v12" };
+const K = { db: "stakeDemo.db.v13", off: "stakeDemo.offset.v13", sid: "stakeDemo.sid.v13", blank: "stakeDemo.blank.v13" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -24,7 +24,8 @@ let seedClock = null;
 Object.assign(config, {
   demoMode: true,
   sessionDays: 3650,
-  admin: { email: "admin@demo.dev", password: "Admin12345" },
+  // Demo yöneticisi: kullanıcı adı ve şifre "admin"
+  admin: { email: "admin", password: "admin" },
   chain: { ...config.chain, mode: "sim", programId: "", cluster: "demo" },
   custody: { ...config.custody, masterSeed: "" },
   // Vercel yayınında erken alım sayfası da var; tarihleri derleme ayarlar (DEMO_PRESALE_START/END).

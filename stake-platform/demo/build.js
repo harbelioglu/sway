@@ -23,7 +23,7 @@ const html = `<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MST Stake Demo</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300..800;1,400&display=swap">
-<style>${read(here("../public/style.css"))}${read(here("bar.css"))}</style></head><body>
+<style>${read(here("../public/style.css"))}</style></head><body>
 <header class="topbar" id="topbar" hidden></header>
 <main id="app" class="app"><p class="boot">Yükleniyor…</p></main>
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -34,7 +34,6 @@ const html = `<!doctype html>
 <script>${esc(read(here("../public/rain.js")))}</script>
 <script>${esc(read(here("../public/chart.js")))}</script>
 <script>${esc(read(here("../public/app.js")))}</script>
-${read(here("bar.html"))}
 </body></html>`;
 fs.mkdirSync(here("dist"), { recursive: true });
 fs.writeFileSync(here("dist/stake-demo.html"), html);
