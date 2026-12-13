@@ -85,6 +85,23 @@ CREATE TABLE IF NOT EXISTS rate_hits (
   reset_at INTEGER NOT NULL
 );
 
+-- Simülasyonda yatırma bildirimleri: üye kayıtlı adresinden USDT gönderdiğini bildirir,
+-- yönetici onaylayınca tutar yöneticinin hayali cüzdanından üyenin bakiyesine geçer.
+CREATE TABLE IF NOT EXISTS deposits (
+  id           INTEGER PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  amount       INTEGER NOT NULL CHECK (amount > 0),
+  from_address TEXT NOT NULL,
+  txid         TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+  signature    TEXT,
+  created_at   INTEGER NOT NULL,
+  reviewed_at  INTEGER,
+  reviewed_by  INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS deposits_status ON deposits(status, id);
+CREATE INDEX IF NOT EXISTS deposits_user ON deposits(user_id, id);
+
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -98,6 +115,7 @@ function openDb(file) {
   if (file !== ":memory:") db.exec("PRAGMA journal_mode = WAL;");
   migrate(db);
   db.exec(SCHEMA);
+  addColumns(db);
   db._txDepth = 0;
   return db;
 }
@@ -112,6 +130,13 @@ function migrate(db) {
     DROP INDEX IF EXISTS activity_user;`);
   db.exec(SCHEMA);
   db.exec(`INSERT INTO activity SELECT * FROM activity_old; DROP TABLE activity_old; COMMIT;`);
+}
+
+/** Sonradan eklenen sütunlar: üyenin kayıtlı USDT adresi (çekimler yalnızca buraya, yatırmalar buradan tanınır). */
+function addColumns(db) {
+  const cols = db.prepare("PRAGMA table_info(users)").all().map((c) => c.name);
+  if (!cols.includes("payout_address")) db.exec("ALTER TABLE users ADD COLUMN payout_address TEXT");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_payout_address ON users(payout_address) WHERE payout_address IS NOT NULL");
 }
 
 /** fn'i tek bir veritabanı işlemi içinde çalıştırır; hata olursa hepsi geri alınır. İç içe çağrılabilir. */

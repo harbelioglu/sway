@@ -13,6 +13,32 @@ const { AppError, bad, notFound } = require("./errors");
 
 const ASSETS = ["USDT", "MST"];
 const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const TRON_ADDRESS = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * Üyenin kayıtlı USDT adresi. Simülasyonda Tron (TRC20), BNB Chain/Ethereum (BEP20/ERC20) ve Solana biçimleri kabul edilir;
+ * gerçek ağda çekimler Solana'dan gönderildiği için yalnızca Solana adresi.
+ */
+function payoutAddressInput(ctx, v) {
+  const s = String(v ?? "").trim();
+  if (!s) throw bad("USDT çekim adresinizi girin.");
+  const sim = ctx.chain.kind === "sim";
+  const ok = SOL_ADDRESS.test(s) || (sim && (TRON_ADDRESS.test(s) || EVM_ADDRESS.test(s)));
+  if (!ok) throw bad(sim ? "Geçerli bir USDT adresi girin (TRC20, BEP20/ERC20 ya da Solana)." : "Geçerli bir Solana cüzdan adresi girin.");
+  return s;
+}
+const payoutAddressOf = (ctx, userId) => ctx.db.prepare("SELECT payout_address FROM users WHERE id = ?").get(userId)?.payout_address ?? null;
+
+/** Kayıtlı adresi olmayan eski hesaplar için: adres yalnızca bir kez yazılabilir. */
+function setPayoutAddress(ctx, userId, input) {
+  const addr = payoutAddressInput(ctx, input?.address);
+  if (addr === addressOf(ctx, userId)) throw bad("Bu adres size ait site adresi; kendi cüzdanınızın adresini girin.");
+  if (ctx.db.prepare("SELECT 1 FROM users WHERE payout_address = ? AND id <> ?").get(addr, userId)) throw bad("Bu USDT adresi başka bir hesapta kayıtlı.");
+  const r = ctx.db.prepare("UPDATE users SET payout_address = ? WHERE id = ? AND payout_address IS NULL").run(addr, userId);
+  if (!r.changes) throw bad("Kayıtlı adresiniz değiştirilemez.");
+  return { payoutAddress: addr };
+}
 const DEMO_SEED = "6d73742d64656d6f2d6d61737465722d736565642d6e6f742d666f722d7265616c"; // yalnızca taklit
 
 // ---------------------------------------------------------------- Anahtarlar
@@ -285,7 +311,8 @@ async function history(ctx, userId) {
     .all(userId)
     .map((r) => ({ ...r, usdt: F(BigInt(r.usdt)), mst: F(BigInt(r.mst)), fee: F(BigInt(r.fee)) }));
   const payouts = ctx.db.prepare("SELECT * FROM payouts WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId).map(fmtPayout);
-  return { activity: acts, payouts };
+  const deposits = ctx.db.prepare("SELECT * FROM deposits WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId).map(fmtDeposit);
+  return { activity: acts, payouts, deposits, payoutAddress: payoutAddressOf(ctx, userId) };
 }
 
 /** İşlemden önce ve sonra bakiyeye bakarak gerçekleşen miktarları bulur. */
@@ -520,9 +547,10 @@ function fmtPayout(r) {
 function requestPayout(ctx, userId, { asset, amount, address }) {
   if (!ASSETS.includes(asset)) throw bad("Geçersiz varlık.");
   const a = units(amount);
-  const to = String(address ?? "").trim();
-  if (!SOL_ADDRESS.test(to)) throw bad("Geçerli bir Solana cüzdan adresi girin.");
-  if (to === addressOf(ctx, userId)) throw bad("Kendi site adresinize çekim yapamazsınız; dış cüzdan adresinizi girin.");
+  // Çekim yalnızca üyenin kayıtlı adresine yapılır; başka adres yazılırsa talep reddedilir.
+  const to = payoutAddressOf(ctx, userId);
+  if (!to) throw bad("Önce USDT çekim adresinizi kaydedin.");
+  if (address != null && String(address).trim() && String(address).trim() !== to) throw bad("Çekim yalnızca kayıtlı adresinize yapılabilir.");
   const min = C.toUnits(ctx.config.custody.minPayout[asset]);
   if (a < min) throw bad(`En az ${F(min)} ${asset === "MST" ? ctx.config.token.symbol : asset} çekebilirsiniz.`);
   return serial(ctx, userId, async () => {
@@ -539,6 +567,70 @@ function requestPayout(ctx, userId, { asset, amount, address }) {
       .run(userId, asset, Number(a), to, ctx.chain.now(), userId, asset, Number(a), Number(have));
     if (!r.changes) throw bad("Bakiyeniz yetersiz (bekleyen çekimler düşüldü).");
     return { id: Number(r.lastInsertRowid) };
+  });
+}
+
+// ---------------------------------------------------------------- Yatırma bildirimi (simülasyon)
+
+function fmtDeposit(r) {
+  return { id: r.id, amount: F(BigInt(r.amount)), fromAddress: r.from_address, txid: r.txid, status: r.status, signature: r.signature, createdAt: r.created_at, reviewedAt: r.reviewed_at };
+}
+
+/** Simülasyonda platformun yatırma adresi: yöneticinin hayali cüzdanının adresi. */
+function depositTarget(ctx) {
+  simOnly(ctx);
+  const admin = ctx.db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").get();
+  if (!admin) throw bad("Yönetici hesabı yok.");
+  return addressOf(ctx, admin.id);
+}
+
+/** Üye, kayıtlı adresinden USDT gönderdiğini bildirir. Gönderen adres her zaman kayıtlı adrestir. */
+function requestDeposit(ctx, userId, input) {
+  simOnly(ctx);
+  const from = payoutAddressOf(ctx, userId);
+  if (!from) throw bad("Önce USDT adresinizi kaydedin; yatırmalar bu adresten tanınır.");
+  const amount = usdtUnits(input?.amount);
+  const txid = String(input?.txid ?? "").trim().slice(0, 120) || null;
+  if (txid && !/^[0-9A-Za-z]{16,120}$/.test(txid)) throw bad("İşlem kodu yalnızca harf ve rakamdan oluşmalı.");
+  const open = ctx.db.prepare("SELECT COUNT(*) AS n FROM deposits WHERE user_id = ? AND status = 'pending'").get(userId).n;
+  if (open >= 5) throw bad("Onay bekleyen en fazla 5 yatırma bildiriminiz olabilir.");
+  if (txid && ctx.db.prepare("SELECT 1 FROM deposits WHERE txid = ? AND status <> 'rejected'").get(txid)) throw bad("Bu işlem kodu daha önce bildirilmiş.");
+  const r = ctx.db
+    .prepare("INSERT INTO deposits (user_id, amount, from_address, txid, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
+    .run(userId, Number(amount), from, txid, ctx.chain.now());
+  return { id: Number(r.lastInsertRowid) };
+}
+
+function cancelDeposit(ctx, userId, id) {
+  const r = ctx.db.prepare("UPDATE deposits SET status = 'rejected', reviewed_at = ? WHERE id = ? AND user_id = ? AND status = 'pending'").run(ctx.chain.now(), id, userId);
+  if (!r.changes) throw notFound("Bekleyen yatırma bildirimi bulunamadı.");
+}
+
+/** Yönetici onayı: tutar yöneticinin hayali cüzdanından üyenin bakiyesine geçer. */
+async function reviewDeposit(ctx, adminId, id, approve) {
+  simOnly(ctx);
+  const row = ctx.db.prepare("SELECT * FROM deposits WHERE id = ?").get(id);
+  if (!row) throw notFound("Yatırma bildirimi bulunamadı.");
+  if (row.status !== "pending") throw bad("Bu bildirim zaten işlenmiş.");
+  const now = ctx.chain.now();
+  if (!approve) {
+    ctx.db.prepare("UPDATE deposits SET status = 'rejected', reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'pending'").run(now, adminId, id);
+    return { status: "rejected" };
+  }
+  return serial(ctx, adminId, async () => {
+    // Aynı bildirim iki kez onaylanamaz: önce durumu kilitle
+    const claim = ctx.db.prepare("UPDATE deposits SET status = 'approved', reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'pending'").run(now, adminId, id);
+    if (!claim.changes) throw bad("Bu bildirim zaten işlenmiş.");
+    try {
+      const amount = BigInt(row.amount);
+      const signature = await onChain(() => ctx.chain.transfer(signerFor(ctx, adminId), "USDT", addressOf(ctx, row.user_id), amount));
+      ctx.db.prepare("UPDATE deposits SET signature = ? WHERE id = ?").run(signature, id);
+      log(ctx, row.user_id, "faucet", { usdt: amount, signature });
+      return { status: "approved", signature };
+    } catch (err) {
+      ctx.db.prepare("UPDATE deposits SET status = 'pending', reviewed_at = NULL, reviewed_by = NULL WHERE id = ?").run(id);
+      throw err;
+    }
   });
 }
 
@@ -579,5 +671,6 @@ async function reviewPayout(ctx, adminId, id, approve) {
 module.exports = {
   init, signerFor, addressOf, serial, onChain, market, account, history, buy, sell, stake, claim, unstake, faucet,
   memberFaucet, treasury, treasuryAdd, grantUsdt, setPlan,
-  requestPayout, cancelPayout, reviewPayout, fmtPayout, fmtPosition, fmtPlan, accountRaw, base58,
+  requestPayout, cancelPayout, reviewPayout, fmtPayout, payoutAddressInput, payoutAddressOf, setPayoutAddress,
+  fmtDeposit, depositTarget, requestDeposit, cancelDeposit, reviewDeposit, fmtPosition, fmtPlan, accountRaw, base58,
 };

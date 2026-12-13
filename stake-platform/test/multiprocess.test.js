@@ -33,7 +33,7 @@ test("iki sunucu süreci: aynı bakiyeyle birden fazla çekim talebi kabul edilm
     const sc = r.headers.get("set-cookie"); if (sc) cookie = sc.split(";")[0];
     return { status: r.status, data: await r.json() };
   };
-  await call(port, "POST", "/api/auth/register", { name: "Çoklu Süreç", email: "mp@test.dev", password: "Sifre12345" });
+  await call(port, "POST", "/api/auth/register", { name: "Çoklu Süreç", email: "mp@test.dev", password: "Sifre12345", payoutAddress: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" });
   await call(port, "POST", "/api/wallet/faucet");
   for (let round = 0; round < 3; round++) {
     const rs = await Promise.all(Array.from({ length: 10 }, (_, i) =>

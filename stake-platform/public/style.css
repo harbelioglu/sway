@@ -722,3 +722,15 @@ html, body { overflow-x: clip; }
 @media (max-width: 900px) { .plan-edit { grid-template-columns: 1fr 1fr; } .plan-edit > b { grid-column: 1 / -1; } }
 .plan-edit .input { min-width: 0; }
 .plan-edit .input input { min-width: 0; width: 100%; }
+
+/* Kayıtlı USDT adresi */
+input.mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.locked-addr { display: grid; gap: 4px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; margin-bottom: 12px; }
+.locked-addr > span { font-size: 12px; color: var(--ink-2); }
+.locked-addr code { word-break: break-all; }
+.addr-inline { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.addr-inline code { word-break: break-all; }
+.adm-h { font-size: 15px; margin: 18px 16px 6px; }
+.adm-h:first-child { margin-top: 14px; }
+.adm-addr .tag { justify-self: start; width: fit-content; margin: 4px 0 0; }
+.reg-addr code { font-size: 11px; word-break: break-all; }

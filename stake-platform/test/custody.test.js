@@ -148,8 +148,10 @@ test("başkasının stake'ine dokunulamaz", async (t) => {
 
 test("çekim: üye adres ve tutar yazar, bakiye ayrılır; yönetici onaylayınca para dış adrese gider", async (t) => {
   const { user, admin } = await setup(t);
-  const dest = "5dXCDxqj97jfjErenaM71WQKXiEY682YBocM7ZJzaiq2";
-  assert.equal((await user.post("/api/payouts", { asset: "USDT", amount: "100", address: "0xabc" })).status, 400);
+  const dest = (await user.get("/api/auth/me")).data.user.payoutAddress;
+  assert.ok(dest);
+  // Kayıtlı adres dışındaki bir adrese çekim yapılamaz
+  assert.equal((await user.post("/api/payouts", { asset: "USDT", amount: "100", address: "5dXCDxqj97jfjErenaM71WQKXiEY682YBocM7ZJzaiq2" })).status, 400);
   assert.equal((await user.post("/api/payouts", { asset: "USDT", amount: "2000", address: dest })).status, 400);
   assert.equal((await user.post("/api/payouts", { asset: "USDT", amount: "1", address: dest })).status, 400); // en az 5
   const r = await user.post("/api/payouts", { asset: "USDT", amount: "300", address: dest });
@@ -178,7 +180,7 @@ test("çekim: üye adres ve tutar yazar, bakiye ayrılır; yönetici onaylayınc
 
 test("çekim reddi ve üyenin kendi iptali bakiyeyi serbest bırakır", async (t) => {
   const { user, admin } = await setup(t);
-  const dest = "5dXCDxqj97jfjErenaM71WQKXiEY682YBocM7ZJzaiq2";
+  const dest = (await user.get("/api/auth/me")).data.user.payoutAddress;
   const r1 = await user.post("/api/payouts", { asset: "USDT", amount: "100", address: dest });
   const r2 = await user.post("/api/payouts", { asset: "USDT", amount: "200", address: dest });
   assert.equal(num((await acct(user)).balances.USDT.available), 700);

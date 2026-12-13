@@ -208,6 +208,8 @@ async function viewAuth(app, params) {
           <label class="field"><span>${L("E-posta", "Email")}</span><div class="input"><input class="text" name="email" type="email" autocomplete="email" required></div></label>
           <label class="field"><span>${L("Şifre", "Password")}</span><div class="input"><input class="text" name="password" type="password" autocomplete="${mode === "kayit" ? "new-password" : "current-password"}" required></div></label>
           ${mode === "kayit" ? `<p class="note">${L("En az 8 karakter; en az bir harf ve bir rakam.", "At least 8 characters, with a letter and a number.")}</p>
+          <label class="field"><span>${L("USDT çekim adresiniz", "Your USDT withdrawal address")}</span><div class="input"><input class="text mono" name="payoutAddress" autocomplete="off" spellcheck="false" required placeholder="${S.config.chain.kind === "sim" ? L("TRC20, BEP20/ERC20 ya da Solana adresi", "TRC20, BEP20/ERC20 or Solana address") : L("Solana cüzdan adresi", "Solana wallet address")}"></div></label>
+          <p class="note">${L("Çekimleriniz yalnızca bu adrese gönderilir, yatırmalarınız da bu adresten tanınır. Kayıttan sonra değiştirilemez; kendi cüzdanınızın adresini dikkatle girin.", "Withdrawals go only to this address, and your deposits are recognised by it. It can't be changed after sign-up, so enter your own wallet's address carefully.")}</p>
           <label class="field"><span>${L("Davet kodu (isteğe bağlı)", "Invite code (optional)")}</span><div class="input"><input class="text" name="refCode" autocomplete="off" maxlength="8" value="${esc(refCode)}" style="text-transform:uppercase"></div></label>` : ""}
           <p class="error-text" id="authErr" hidden></p>
           ${window.stakeDemo ? `<p class="note">${L("Demo: hesaplar yalnızca bu tarayıcıda saklanır. Başka bir telefonda, bilgisayarda ya da tarayıcıda açtıysanız orada yeniden kayıt olun.", "Demo: accounts are stored only in this browser. On another phone, computer or browser, sign up again there.")}</p>` : ""}
@@ -772,10 +774,70 @@ async function viewWallet(app) {
       <div class="stack">
         <div class="panel"><div class="panel-h"><h2>${L("Para çek", "Withdraw")}</h2></div><div class="panel-b" id="withdrawBox"></div></div>
         <div class="panel"><div class="panel-h"><h2>${L("Çekim taleplerim", "My withdrawals")}</h2></div><div id="payoutBox"></div></div>
+        ${S.config.chain.kind === "sim" ? `<div class="panel"><div class="panel-h"><h2>${L("Yatırma bildirimlerim", "My deposit reports")}</h2></div><div id="depListBox"></div></div>` : ""}
       </div>
     </div>`;
 
+  const SIMW = S.config.chain.kind === "sim";
+  const myAddr = () => st.hist?.payoutAddress ?? S.me.payoutAddress ?? null;
+
+  function renderAddrSetup(box) {
+    box.innerHTML = `
+      <p class="note warn">${L("Hesabınızda kayıtlı bir USDT adresi yok. Çekim ve yatırma için önce kendi cüzdanınızın adresini kaydedin; kayıttan sonra değiştirilemez.", "Your account has no USDT address on file. Save your own wallet's address first to deposit or withdraw; it can't be changed afterwards.")}</p>
+      <label class="field"><span>${L("USDT adresiniz", "Your USDT address")}</span><div class="input"><input class="text mono" id="setAddr" autocomplete="off" spellcheck="false"></div></label>
+      <button class="btn block" id="setAddrBtn">${L("Adresi kaydet", "Save address")}</button>`;
+    $("#setAddrBtn", box).onclick = () => busy($("#setAddrBtn", box), async () => {
+      const address = $("#setAddr", box).value.trim();
+      const ok = await confirmDialog({
+        title: L("Adresi kaydet", "Save address"),
+        body: `<div class="rows"><div><span>${L("Adres", "Address")}</span><code class="wrap">${esc(address)}</code></div></div><p class="note">${L("Bu adres sonradan değiştirilemez.", "This address can't be changed later.")}</p>`,
+        confirm: L("Kaydet", "Save"),
+      });
+      if (!ok) return;
+      const r = await api("POST", "/api/me/payout-address", { address });
+      S.me.payoutAddress = r.payoutAddress;
+      toast(L("Adresiniz kaydedildi.", "Address saved."));
+      $("#depositBox").innerHTML = "";
+      await reload(true);
+    });
+  }
+
+  function renderSimDeposit() {
+    const box = $("#depositBox");
+    if (!myAddr()) return renderAddrSetup(box);
+    box.innerHTML = `
+      <p class="note">${L("Kayıtlı adresinizden aşağıdaki platform adresine USDT gönderin, sonra tutarı bildirin. Yönetici, gönderen adresin sizin kayıtlı adresiniz olduğunu kontrol edip onaylayınca tutar bakiyenize geçer.", "Send USDT from your registered address to the platform address below, then report the amount. Once an admin checks it came from your registered address and approves, it's added to your balance.")}</p>
+      <div class="rows">
+        <div><span>${L("Platform yatırma adresi", "Platform deposit address")}</span><span class="addr-inline"><code class="wrap" id="depTarget">…</code><button class="btn ghost sm" id="copyTarget" type="button">${L("Kopyala", "Copy")}</button></span></div>
+        <div><span>${L("Göndereceğiniz adres (kayıtlı)", "Send from (registered)")}</span><code class="wrap">${esc(myAddr())}</code></div>
+      </div>
+      <label class="field"><span>${L("Gönderdiğiniz tutar", "Amount you sent")}</span><div class="input"><input id="dAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">USDT</span></div></label>
+      <label class="field"><span>${L("İşlem kodu (isteğe bağlı)", "Transaction ID (optional)")}</span><div class="input"><input class="text mono" id="dTx" autocomplete="off" spellcheck="false" placeholder="${L("Cüzdanınızın gösterdiği işlem kodu", "The transaction ID your wallet shows")}"></div></label>
+      <button class="btn block" id="dSubmit">${L("Yatırmayı bildir", "Report deposit")}</button>
+      <p class="note warn">${L("Simülasyon: gerçek para göndermeyin. Bildirim, yönetici onayından sonra bakiyenize hayali USDT olarak geçer.", "Simulation: don't send real money. Once approved, the amount is added to your balance as imaginary USDT.")}</p>`;
+    api("GET", "/api/deposits/target").then((r) => {
+      if (!$("#depTarget")) return;
+      $("#depTarget").textContent = r.address;
+      $("#copyTarget").onclick = () => copyText(r.address);
+    }).catch(() => {});
+    $("#dSubmit").onclick = () => busy($("#dSubmit"), async () => {
+      const amount = toApi($("#dAmt").value);
+      const txid = $("#dTx").value.trim();
+      const ok = await confirmDialog({
+        title: L("Yatırma bildirimi", "Deposit report"),
+        body: `<div class="rows"><div><span>${L("Tutar", "Amount")}</span><b class="num">${fmtAmt(amount)} USDT</b></div><div><span>${L("Gönderen adres", "From address")}</span><code class="wrap">${esc(myAddr())}</code></div>${txid ? `<div><span>${L("İşlem kodu", "Transaction ID")}</span><code class="wrap">${esc(txid)}</code></div>` : ""}</div>`,
+        confirm: L("Bildir", "Report"),
+      });
+      if (!ok) return;
+      await api("POST", "/api/deposits", { amount, txid });
+      toast(L("Bildiriminiz alındı. Onaylanınca bakiyenize geçecek.", "Reported. It's added to your balance once approved."));
+      $("#dAmt").value = $("#dTx").value = "";
+      await reload();
+    });
+  }
+
   function renderDeposit() {
+    if (SIMW) return renderSimDeposit();
     const a = st.acct;
     $("#depositBox").innerHTML = `
       <p class="note">${L(`Bu adres yalnızca size ait. <b>Solana ağında USDT</b> gönderin; birkaç saniye içinde bakiyenizde görünür. Aynı adrese ${esc(sym())} da gönderebilirsiniz.`, `This address is yours alone. Send <b>USDT on Solana</b>; it shows in your balance within seconds. You can send ${esc(sym())} to it too.`)}</p>
@@ -798,22 +860,26 @@ async function viewWallet(app) {
     const asset = st.asset;
     const name = asset === "MST" ? sym() : "USDT";
     const min = S.config.minPayout[asset];
+    if (!myAddr()) {
+      $("#withdrawBox").innerHTML = `<p class="note">${L("Çekim yapabilmek için önce “Para yatır” bölümünden USDT adresinizi kaydedin.", "To withdraw, first save your USDT address in the “Deposit” section.")}</p>`;
+      return;
+    }
     $("#withdrawBox").innerHTML = `
       <div class="seg" role="group" aria-label="${L("Varlık", "Asset")}">
         <button type="button" data-asset="USDT" aria-pressed="${asset === "USDT"}">USDT</button>
         <button type="button" data-asset="MST" aria-pressed="${asset === "MST"}">${esc(sym())}</button>
       </div>
-      <label class="field"><span>${L("Gönderilecek Solana adresi", "Solana address to send to")}</span><div class="input"><input class="text" id="wAddr" autocomplete="off" spellcheck="false" placeholder="${L("Kendi cüzdanınızın adresi (Phantom, Binance vb.)", "Your own wallet's address (Phantom, Binance etc.)")}"></div></label>
+      <div class="locked-addr"><span>${L("Gönderilecek adres (kayıtlı, değiştirilemez)", "Send to (registered, can't be changed)")}</span><code class="wrap" id="wAddr">${esc(myAddr())}</code></div>
       <label class="field"><span>${L("Tutar", "Amount")}</span><div class="input"><input id="wAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">${esc(name)}</span><button type="button" class="linkbtn" id="wMax">${L("Tümü", "Max")}</button></div></label>
       <div class="rows"><div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(b[asset].available)} ${esc(name)}</span></div>
         <div><span>${L("En az", "Minimum")}</span><span class="num">${fmtAmt(min)} ${esc(name)}</span></div></div>
       <button class="btn block" id="wSubmit">${L("Çekim talebi gönder", "Request withdrawal")}</button>
       <p class="note">${L("Talebiniz yönetici onayından sonra Solana ağında bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.", "After an admin approves it, the amount is sent to this address on Solana. Until then it's set aside in your balance; you can cancel the request.")}</p>
-      <p class="note warn">${L("Adresi kontrol edin: gönderilen para geri alınamaz. Borsaya gönderiyorsanız borsanın Solana (SPL) yatırma adresini kullanın.", "Check the address: sent money can't be recalled. If it's an exchange, use its Solana (SPL) deposit address.")}</p>`;
+      <p class="note">${L("Güvenliğiniz için çekimler yalnızca kayıt olurken girdiğiniz adrese yapılır; başka bir adrese talep oluşturulamaz.", "For your safety, withdrawals go only to the address you entered at sign-up; you can't request one to any other address.")}</p>`;
     $$("[data-asset]", $("#withdrawBox")).forEach((x) => (x.onclick = () => { st.asset = x.dataset.asset; renderWithdraw(); }));
     $("#wMax").onclick = () => ($("#wAmt").value = inNum(toApi(b[asset].available)));
     $("#wSubmit").onclick = () => busy($("#wSubmit"), async () => {
-      const address = $("#wAddr").value.trim();
+      const address = myAddr();
       const amount = toApi($("#wAmt").value);
       const ok = await confirmDialog({
         title: L("Çekim talebi", "Withdrawal request"),
@@ -822,9 +888,9 @@ async function viewWallet(app) {
         confirm: L("Talebi gönder", "Send request"),
       });
       if (!ok) return;
-      await api("POST", "/api/payouts", { asset, amount, address });
+      await api("POST", "/api/payouts", { asset, amount });
       toast(L("Çekim talebiniz alındı. Onaylanınca adresinize gönderilecek.", "Withdrawal requested. It's sent once approved."));
-      $("#wAddr").value = $("#wAmt").value = "";
+      $("#wAmt").value = "";
       await reload();
     });
   }
@@ -843,6 +909,24 @@ async function viewWallet(app) {
         ${h.payouts.map((p) => `<tr><td>${fmtDate(p.createdAt)}</td><td class="r num">${fmtAmt(p.amount)} ${esc(p.asset === "MST" ? sym() : "USDT")}</td><td>${addrLink(p.address)}</td><td>${PST[p.status]()}</td>
           <td class="r">${p.status === "pending" ? `<button class="btn ghost sm" data-cancel="${p.id}">${L("İptal et", "Cancel")}</button>` : txLink(p.signature)}</td></tr>`).join("")}</tbody></table></div>`
       : `<div class="empty">${L("Henüz çekim talebiniz yok.", "No withdrawals yet.")}</div>`;
+    const DST = {
+      pending: () => `<span class="tag warn">${L("Onay bekliyor", "Awaiting approval")}</span>`,
+      approved: () => `<span class="tag ok">${L("Bakiyeye geçti", "Added to balance")}</span>`,
+      rejected: () => `<span class="tag bad">${L("İptal / red", "Cancelled / rejected")}</span>`,
+    };
+    if ($("#depListBox")) {
+      const ds = h.deposits ?? [];
+      $("#depListBox").innerHTML = ds.length
+        ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th class="r">${L("Tutar", "Amount")}</th><th>${L("Gönderen adres", "From")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
+          ${ds.map((d) => `<tr><td>${fmtDate(d.createdAt)}</td><td class="r num">${fmtAmt(d.amount)} USDT</td><td>${addrLink(d.fromAddress)}</td><td>${DST[d.status]()}</td>
+            <td class="r">${d.status === "pending" ? `<button class="btn ghost sm" data-dcancel="${d.id}">${L("İptal et", "Cancel")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="empty">${L("Henüz yatırma bildiriminiz yok.", "No deposit reports yet.")}</div>`;
+      $$("[data-dcancel]", $("#depListBox")).forEach((b) => (b.onclick = () => busy(b, async () => {
+        await api("DELETE", `/api/deposits/${b.dataset.dcancel}`);
+        toast(L("Bildirim iptal edildi.", "Report cancelled."));
+        await reload();
+      })));
+    }
     $$("[data-cancel]", $("#payoutBox")).forEach((b) => (b.onclick = () => busy(b, async () => {
       await api("DELETE", `/api/payouts/${b.dataset.cancel}`);
       toast(L("Çekim talebi iptal edildi.", "Withdrawal cancelled."));
@@ -854,13 +938,14 @@ async function viewWallet(app) {
       : `<div class="empty">${L("Henüz hareket yok.", "No activity yet.")}</div>`;
   }
 
-  async function reload() {
+  async function reload(force) {
     const [acct, hist] = await Promise.all([refreshBalances(), api("GET", "/api/me/history")]);
     if (!live()) return;
     st.acct = acct; st.hist = hist;
-    if (!$("#myAddr")) renderDeposit();
+    if (hist.payoutAddress) S.me.payoutAddress = hist.payoutAddress;
+    if (force || !$("#depositBox").innerHTML) renderDeposit();
     renderBalances(); renderHistory();
-    const typing = $("#wAddr")?.value || $("#wAmt")?.value;
+    const typing = $("#wAmt")?.value || $("#dAmt")?.value || $("#dTx")?.value || $("#setAddr")?.value;
     if (!typing) renderWithdraw();
   }
 
@@ -881,14 +966,14 @@ async function viewWallet(app) {
 async function viewAdmin(app) {
   if (S.me.role !== "admin") return (app.innerHTML = `<div class="empty">${L("Bu sayfa için yetkiniz yok.", "You don't have access to this page.")}</div>`);
   const TABS = [
-    ["todo", L("Çekim talepleri", "Withdrawals")],
+    ["todo", L("Talepler", "Requests")],
     ["users", L("Üyeler ve stake", "Members and stakes")],
     ["refs", L("Referanslar", "Referrals")],
     ["money", L("Kasa ve gelir", "Vault and income")],
     ["settings", L("Planlar", "Plans")],
   ];
   let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
-  const D = { ov: null, pay: null, users: null, open: new Set(), q: "" };
+  const D = { ov: null, pay: null, dep: [], users: null, open: new Set(), q: "" };
   app.innerHTML = `
     <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1></div><div id="chainTag"></div></div>
     <div class="panel adm">
@@ -908,13 +993,14 @@ async function viewAdmin(app) {
 
   const SIM = S.config.chain.kind === "sim";
   async function load() {
-    const [ov, pay, users, refs, m, tr] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null]);
+    const [ov, pay, users, refs, m, tr, dep] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null, SIM ? api("GET", "/api/admin/deposits") : []]);
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users, refs, m, tr });
+    Object.assign(D, { ov, pay, users, refs, m, tr, dep });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
       ? `<span class="tag warn">${L("Simülasyon", "Simulation")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
-    $('[data-count="todo"]').textContent = ov.pendingPayouts ? String(ov.pendingPayouts) : "";
+    const todo = (ov.pendingPayouts || 0) + (SIM ? ov.pendingDeposits || 0 : 0);
+    $('[data-count="todo"]').textContent = todo ? String(todo) : "";
     return true;
   }
   const typing = () => app.contains(document.activeElement) && document.activeElement.matches("input");
@@ -942,15 +1028,39 @@ async function viewAdmin(app) {
       </tbody></table></div>` : `<div class="empty"><b>${L("Henüz davetle gelen üye yok.", "No invited members yet.")}</b>${L("Üyeler menüdeki “Davet et” sayfasından bağlantılarını paylaşınca burada görünür.", "They'll show up here once members share their link from the “Invite” page.")}</div>`}`;
   }
 
+  function depositSection() {
+    if (!SIM) return "";
+    const open = D.dep.filter((d) => d.status === "pending");
+    const done = D.dep.filter((d) => d.status !== "pending").slice(0, 30);
+    const match = (d) => d.fromAddress === d.registered
+      ? `<span class="tag ok">${L("Kayıtlı adresle eşleşiyor", "Matches registered address")}</span>`
+      : `<span class="tag bad">${L("Kayıtlı adresle eşleşmiyor", "Doesn't match registered address")}</span>`;
+    return `<h3 class="adm-h">${L("Yatırma bildirimleri", "Deposit reports")}</h3>
+      ${open.length ? `<section class="adm-sec">
+        <p class="note">${L("Üye, kayıtlı adresinden platform adresine USDT gönderdiğini bildirdi. Gönderen adresi kontrol edin; onaylarsanız tutar hayali USDT cüzdanınızdan üyenin bakiyesine geçer.", "The member reports sending USDT from their registered address to the platform address. Check the sender; if you approve, the amount moves from your imaginary USDT wallet to the member's balance.")}</p>
+        ${open.map((d) => `<div class="adm-item">
+          <div class="adm-what"><b class="num">${fmtAmt(d.amount)} USDT</b><span>${esc(I18N.tx(d.name))}, ${esc(d.email)}, ${fmtDate(d.createdAt)}</span></div>
+          <div class="adm-addr"><span>${L("Gönderen adres", "From address")}</span><code>${esc(d.fromAddress)}</code>${match(d)}</div>
+          ${d.txid ? `<div class="adm-addr"><span>${L("İşlem kodu", "Transaction ID")}</span><code>${esc(d.txid)}</code></div>` : ""}
+          <div class="adm-act"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla ve bakiyeye ekle", "Approve and credit")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>
+        </div>`).join("")}</section>`
+      : `<div class="empty"><b>${L("Bekleyen yatırma bildirimi yok.", "No deposit reports waiting.")}</b></div>`}
+      ${done.length ? `<details class="adm-more"><summary>${L("Son işlenen yatırmalar", "Recently handled deposits")}</summary><div class="table-wrap"><table><tbody>
+        ${done.map((d) => `<tr><td>${fmtDate(d.reviewedAt ?? d.createdAt)}</td><td>${esc(d.email)}</td><td>${addrLink(d.fromAddress)}</td><td class="r num">${fmtAmt(d.amount)} USDT</td>
+          <td>${d.status === "approved" ? `<span class="tag ok">${L("Onaylandı", "Approved")}</span>` : `<span class="tag bad">${L("Reddedildi / iptal", "Rejected / cancelled")}</span>`}</td></tr>`).join("")}
+        </tbody></table></div></details>` : ""}
+      <h3 class="adm-h">${L("Çekim talepleri", "Withdrawal requests")}</h3>`;
+  }
+
   function renderTodo() {
     const open = D.pay.filter((p) => p.status === "pending" || p.status === "sending");
     const done = D.pay.filter((p) => p.status === "sent" || p.status === "rejected").slice(0, 30);
-    body().innerHTML = `
+    body().innerHTML = `${depositSection()}
       ${open.length ? `<section class="adm-sec">
         <p class="note">${L("“Onayla ve gönder” dediğinizde tutar, üyenin site adresinden yazdığı adrese Solana ağında hemen gönderilir. Reddederseniz tutar üyenin bakiyesinde kalır.", "“Approve and send” sends the amount on Solana right away, from the member's site address to the address they entered. Rejecting leaves the amount in their balance.")}</p>
         ${open.map((p) => `<div class="adm-item">
           <div class="adm-what"><b class="num">${fmtAmt(p.amount)} ${esc(aName(p.asset))}</b><span>${esc(p.email)}, ${fmtDate(p.createdAt)}</span></div>
-          <div class="adm-addr"><span>${L("Gönderilecek adres", "Send to")}</span><code>${esc(p.address)}</code></div>
+          <div class="adm-addr"><span>${L("Gönderilecek adres (üyenin kayıtlı adresi)", "Send to (member's registered address)")}</span><code>${esc(p.address)}</code>${p.registered && p.registered === p.address ? `<span class="tag ok">${L("Kayıtlı adres", "Registered address")}</span>` : ""}</div>
           ${p.error ? `<p class="note warn">${L("Son deneme başarısız:", "Last attempt failed:")} ${esc(I18N.tx(p.error))}</p>` : ""}
           <div class="adm-act">${p.status === "sending" ? `<span class="tag warn">${L("Gönderiliyor", "Sending")}</span>` : `
             <button class="btn buy sm" data-pay="${p.id}" data-ok="1">${L("Onayla ve gönder", "Approve and send")}</button><button class="btn ghost sm" data-pay="${p.id}" data-ok="0">${L("Reddet", "Reject")}</button>`}</div>
@@ -960,6 +1070,27 @@ async function viewAdmin(app) {
         ${done.map((p) => `<tr><td>${fmtDate(p.reviewedAt ?? p.createdAt)}</td><td>${esc(p.email)}</td><td class="r num">${fmtAmt(p.amount)} ${esc(aName(p.asset))}</td>
           <td>${p.status === "sent" ? `<span class="tag ok">${L("Gönderildi", "Sent")}</span>` : `<span class="tag bad">${L("Reddedildi / iptal", "Rejected / cancelled")}</span>`}</td><td class="r">${txLink(p.signature)}</td></tr>`).join("")}
         </tbody></table></div></details>` : ""}`;
+    $$("[data-dep]", body()).forEach((b) => (b.onclick = async () => {
+      const d = D.dep.find((x) => x.id === +b.dataset.dep);
+      const approve = b.dataset.ok === "1";
+      const ok = await confirmDialog({
+        title: approve ? L("Yatırmayı onayla", "Approve deposit") : L("Yatırmayı reddet", "Reject deposit"),
+        body: `<div class="rows"><div><span>${L("Üye", "Member")}</span><span>${esc(d.email)}</span></div><div><span>${L("Tutar", "Amount")}</span><b class="num">${fmtAmt(d.amount)} USDT</b></div>
+          <div><span>${L("Gönderen adres", "From address")}</span><code class="wrap">${esc(d.fromAddress)}</code></div></div>
+          <p class="note">${approve ? L("Tutar hayali USDT cüzdanınızdan üyenin bakiyesine geçer.", "The amount moves from your imaginary USDT wallet to the member's balance.") : L("Üyenin bakiyesine bir şey eklenmez.", "Nothing is added to the member's balance.")}</p>`,
+        confirm: approve ? L("Onayla", "Approve") : L("Reddet", "Reject"),
+        danger: !approve,
+      });
+      if (!ok) return;
+      await busy(b, async () => {
+        try {
+          await api("POST", `/api/admin/deposits/${d.id}`, { approve });
+          toast(approve ? L("Yatırma onaylandı; tutar üyenin bakiyesine geçti.", "Deposit approved and credited.") : L("Yatırma reddedildi.", "Deposit rejected."));
+        } finally {
+          if (await load()) render();
+        }
+      });
+    }));
     $$("[data-pay]", body()).forEach((b) => (b.onclick = async () => {
       const p = D.pay.find((x) => x.id === +b.dataset.pay);
       const approve = b.dataset.ok === "1";
@@ -987,7 +1118,7 @@ async function viewAdmin(app) {
     const st = D.ov.staking;
     const q = D.q.toLocaleLowerCase(I18N.locale);
     const list = D.users
-      .filter((u) => !q || `${u.name} ${u.email} ${u.address}`.toLocaleLowerCase(I18N.locale).includes(q))
+      .filter((u) => !q || `${u.name} ${u.email} ${u.address} ${u.payoutAddress ?? ""}`.toLocaleLowerCase(I18N.locale).includes(q))
       .sort((a, b) => +(b.staking?.staked ?? 0) - +(a.staking?.staked ?? 0) || b.id - a.id);
     const dev = devStakeCard(D.m, { manage: true });
     body().innerHTML = `
@@ -1008,7 +1139,7 @@ async function viewAdmin(app) {
           <th>${L("Üye", "Member")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th><th class="r">${L("Birikmiş ödül", "Unclaimed")}</th><th class="r">${L("Çektiği ödül", "Claimed")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th>${D.tr ? "<th></th>" : ""}</tr></thead><tbody>
         ${list.map((u) => { const s = u.staking; const open = D.open.has(u.id); return `
           <tr class="adm-user${s ? " has" : ""}" ${s ? `data-user="${u.id}" tabindex="0" aria-expanded="${open}"` : ""}>
-            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small>${u.referredBy || u.invited ? `<small>${u.referredBy ? L(`Davet eden: ${esc(u.referredBy)}`, `Invited by ${esc(u.referredBy)}`) : ""}${u.referredBy && u.invited ? ". " : ""}${u.invited ? L(`${u.invited} kişiyi davet etti`, `Invited ${u.invited}`) : ""}</small>` : ""}</td>
+            <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small><small class="reg-addr">${u.payoutAddress ? `${L("USDT adresi", "USDT address")}: <code title="${esc(u.payoutAddress)}">${esc(u.payoutAddress)}</code>` : `<span class="dim">${L("Kayıtlı USDT adresi yok", "No USDT address on file")}</span>`}</small>${u.referredBy || u.invited ? `<small>${u.referredBy ? L(`Davet eden: ${esc(u.referredBy)}`, `Invited by ${esc(u.referredBy)}`) : ""}${u.referredBy && u.invited ? ". " : ""}${u.invited ? L(`${u.invited} kişiyi davet etti`, `Invited ${u.invited}`) : ""}</small>` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.staked) : `<span class="dim">—</span>`}</td>
             <td class="r num up">${s ? `+${fmtAmt(s.dailyReward)}` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.pendingReward) : ""}</td>

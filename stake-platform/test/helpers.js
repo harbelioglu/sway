@@ -51,9 +51,18 @@ function client(base) {
   };
 }
 
+/** E-postadan türetilen, her üyeye ayrı, Solana biçiminde örnek USDT adresi */
+function testAddress(seed) {
+  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const h = require("crypto").createHash("sha256").update(String(seed)).digest();
+  let s = "";
+  for (let i = 0; i < 44; i++) s += A[(h[i % 32] + i) % 58];
+  return s;
+}
+
 async function registered(base, email, name = "Test Kullanıcı", refCode) {
   const c = client(base);
-  const r = await c.post("/api/auth/register", { email, name, password: "Sifre12345", refCode });
+  const r = await c.post("/api/auth/register", { email, name, password: "Sifre12345", refCode, payoutAddress: testAddress(email) });
   if (r.status !== 200) throw new Error(JSON.stringify(r.data));
   return c;
 }
@@ -65,4 +74,4 @@ async function adminClient(base) {
   return c;
 }
 
-module.exports = { startApp, client, registered, adminClient };
+module.exports = { startApp, client, registered, adminClient, testAddress };

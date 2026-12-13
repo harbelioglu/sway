@@ -30,12 +30,14 @@ function validateRegistration({ email, name, password }) {
   return { email, name, password };
 }
 
-function createUser(ctx, { email, name, password, role = "user" }) {
+function createUser(ctx, { email, name, password, role = "user", payoutAddress = null }) {
   const exists = ctx.db.prepare("SELECT 1 FROM users WHERE email = ?").get(email);
   if (exists) throw new AppError(409, "Bu e-posta adresiyle kayıtlı bir hesap var.");
+  if (payoutAddress && ctx.db.prepare("SELECT 1 FROM users WHERE payout_address = ?").get(payoutAddress))
+    throw new AppError(409, "Bu USDT adresi başka bir hesapta kayıtlı.");
   const { lastInsertRowid } = ctx.db
-    .prepare("INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(email, name, hashPassword(password), role, ctx.now());
+    .prepare("INSERT INTO users (email, name, password_hash, role, created_at, payout_address) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(email, name, hashPassword(password), role, ctx.now(), payoutAddress);
   return Number(lastInsertRowid);
 }
 
@@ -68,7 +70,7 @@ function userForToken(ctx, token) {
   return (
     ctx.db
       .prepare(
-        `SELECT u.id, u.email, u.name, u.role, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id
+        `SELECT u.id, u.email, u.name, u.role, u.created_at, u.payout_address FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.expires_at > ?`
       )
       .get(sha256(token), ctx.now()) ?? null

@@ -47,12 +47,23 @@ function save() {
 }
 
 const BOTS = ["alici1@demo.dev", "alici2@demo.dev", "alici3@demo.dev"];
+/** Örnek TRC20 USDT adresi (simülasyon): her e-postaya ayrı ve sabit */
+function fakeTron(seed) {
+  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let h = 2166136261;
+  let out = "T";
+  for (let i = 0; i < 33; i++) {
+    for (const ch of seed + i) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    out += A[h % 58];
+  }
+  return out;
+}
 const botIds = () => BOTS.map((e) => ctx.db.prepare("SELECT id FROM users WHERE email = ?").get(e)?.id).filter(Boolean);
 
 async function seedMarket() {
   const now = Math.floor(Date.now() / 1000);
-  for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user" });
-  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user" });
+  for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e) });
+  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user", payoutAddress: "TDemoUyeX9k2Lw8Fq3VnRb7Hs5Ty4Pc6Ma" });
   const bots = botIds();
   let rnd = 20261209;
   const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
@@ -80,13 +91,15 @@ async function seedMarket() {
     }
     // Demo üyenin davet ettiği üye ilk alımını yapar: demo üyeye %2 kilitli referans stake'i açılır.
     if (k === 600) {
-      const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user" });
+      const mehmet = auth.createUser(ctx, { email: "mehmet@demo.dev", name: "Mehmet Kara", password: "Demo12345", role: "user", payoutAddress: fakeTron("mehmet@demo.dev") });
       referrals.attach(ctx, mehmet, ayse);
       await custody.faucet(ctx, mehmet);
       await custody.buy(ctx, mehmet, { usdt: "1000" });
     }
   }
   seedClock = null;
+  // Yönetim panelinde örnek olsun: demo üyenin onay bekleyen bir yatırma bildirimi
+  custody.requestDeposit(ctx, ayse, { amount: "250", txid: "9f3c2a71be04d58e6a1f0c7d3b29e84a5c6d7f80" });
 }
 
 // ---- Simülasyon: diğer alıcı ve satıcılar (yalnızca demo) ----
@@ -106,7 +119,7 @@ async function simStep() {
   let bots = botIds();
   // "Kendi tokenini kur" ile kurulan tokende simüle alıcılar ilk adımda açılır.
   if (!bots.length) {
-    for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user" });
+    for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e) });
     bots = botIds();
   }
   const st = await ctx.chain.state();

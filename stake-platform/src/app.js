@@ -55,7 +55,7 @@ function createApp(ctx) {
     const token = auth.createSession(ctx, userId);
     res.set("Set-Cookie", auth.sessionCookie(ctx, token, ctx.config.sessionDays * 86400));
   };
-  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, payoutAddress: u.payout_address ?? u.payoutAddress ?? null });
 
   // --- Genel ---
   app.get("/api/config", h(() => ({
@@ -85,6 +85,7 @@ function createApp(ctx) {
   app.post("/api/auth/register", h((req, res) => {
     registerLimit.check(req.ip, ctx.now());
     const input = auth.validateRegistration(req.body ?? {});
+    input.payoutAddress = custody.payoutAddressInput(ctx, req.body?.payoutAddress);
     const referrerId = referrals.referrerByCode(ctx, req.body?.refCode); // geçersiz kodda hesap açılmaz
     const id = tx(ctx.db, () => {
       const uid = auth.createUser(ctx, input);
@@ -133,6 +134,10 @@ function createApp(ctx) {
 
   // --- Çekim ---
   app.post("/api/payouts", requireUser, h((req) => custody.requestPayout(ctx, req.user.id, req.body ?? {})));
+  app.post("/api/me/payout-address", requireUser, h((req) => custody.setPayoutAddress(ctx, req.user.id, req.body ?? {})));
+  app.get("/api/deposits/target", requireUser, h(() => ({ address: custody.depositTarget(ctx) })));
+  app.post("/api/deposits", requireUser, h((req) => custody.requestDeposit(ctx, req.user.id, req.body ?? {})));
+  app.delete("/api/deposits/:id", requireUser, h((req) => custody.cancelDeposit(ctx, req.user.id, Number(req.params.id))));
   app.delete("/api/payouts/:id", requireUser, h((req) => custody.cancelPayout(ctx, req.user.id, Number(req.params.id))));
   app.post("/api/wallet/faucet", requireUser, h((req) => custody.memberFaucet(ctx, req.user.id)));
 
@@ -145,6 +150,8 @@ function createApp(ctx) {
   app.post("/api/admin/setup/complete", h((req) => token.complete(ctx, req.body ?? {}, req.user.id)));
   app.get("/api/admin/overview", h(() => admin.overview(ctx)));
   app.get("/api/admin/payouts", h(() => admin.payouts(ctx)));
+  app.get("/api/admin/deposits", h(() => admin.deposits(ctx)));
+  app.post("/api/admin/deposits/:id", h((req) => custody.reviewDeposit(ctx, req.user.id, Number(req.params.id), !!req.body?.approve)));
   app.get("/api/admin/users", h(() => admin.users(ctx)));
   app.get("/api/admin/referrals", h(() => admin.referralList(ctx)));
   app.get("/api/admin/users/:id/stakes", h((req) => admin.userStakes(ctx, Number(req.params.id))));

@@ -8,7 +8,7 @@ test("kayıt, oturum, çıkış ve tekrar giriş", async (t) => {
   const c = client(app.base);
 
   assert.equal((await c.get("/api/me/account")).status, 401);
-  const reg = await c.post("/api/auth/register", { email: "Ali@Test.dev", name: "Ali Veli", password: "Sifre12345" });
+  const reg = await c.post("/api/auth/register", { email: "Ali@Test.dev", name: "Ali Veli", password: "Sifre12345", payoutAddress: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf" });
   assert.equal(reg.status, 200);
   assert.equal(reg.data.user.email, "ali@test.dev");
   assert.equal((await c.get("/api/auth/me")).data.user.name, "Ali Veli");
@@ -30,7 +30,7 @@ test("kayıt doğrulaması ve aynı e-postayla ikinci kayıt", async (t) => {
   assert.equal((await c.post("/api/auth/register", { email: "a@b.dev", name: "Ad", password: "kisa" })).status, 400);
   assert.equal((await c.post("/api/auth/register", { email: "a@b.dev", name: "Ad", password: "sadeceharf" })).status, 400);
   await registered(app.base, "a@b.dev");
-  assert.equal((await client(app.base).post("/api/auth/register", { email: "A@B.dev", name: "Ad", password: "Sifre12345" })).status, 409);
+  assert.equal((await client(app.base).post("/api/auth/register", { email: "A@B.dev", name: "Ad", password: "Sifre12345", payoutAddress: "0x52908400098527886E0F7030069857D2E4169EE7" })).status, 409);
 });
 
 test("CSRF başlığı olmayan istek reddedilir, olmayan hesapla giriş yapılamaz", async (t) => {
