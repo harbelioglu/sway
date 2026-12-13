@@ -288,3 +288,6 @@
 .sim-badge[hidden] { display: none; }
 .brand-wrap { display: inline-flex; align-items: center; }
 @media (max-width: 640px) { .sim-badge { font-size: 10.5px; padding: 2px 7px; margin-left: 6px; } }
+.lp-top-in .sim-badge { margin-left: 12px; margin-right: auto; }
+.lp-nav a { white-space: nowrap; }
+@media (max-width: 640px) { .lp-top-in .brand span { display: none; } .lp-top-in .sim-badge { margin-left: 8px; } }
