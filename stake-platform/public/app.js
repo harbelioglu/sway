@@ -388,7 +388,9 @@ async function viewMarket(app, params) {
             <select id="obTick" aria-label="${L("Fiyat kademesi", "Price step")}"></select></div></div>
           <div class="book ob"><div class="book-h"><span>${L("Fiyat", "Price")}</span><span>${esc(sym())}</span><span>${L("Toplam", "Total")} USDT</span></div>
           <div id="obAsks" class="ob-side asks"></div><div id="obMid" class="ob-mid"></div><div id="obBids" class="ob-side bids"></div></div>
-          <p class="note pad ob-note">${L("Kademeler programın fiyat eğrisinden hesaplanır: her satır, fiyatı o seviyeye taşıyan alım ya da satım miktarıdır. Satıra tıklayınca tutar forma gelir. %1 ücret hariç.", "Levels are computed from the program's price curve: each row is the buy or sell size that moves the price to that level. Click a row to fill the form. Excludes the 1% fee.")}</p></div>
+          <p class="note pad ob-note">${S.config.demoMode && S.config.chain.kind === "sim"
+            ? L("Kademeler havuz derinliğinden hesaplanır; demoda miktarlar simüle piyasa yapıcı emirleriyle dalgalanır. Satıra tıklayınca tutar forma gelir, gerçekleşecek tutar alım özetinde yazar. %1 ücret hariç.", "Levels come from the pool's depth; in the demo, sizes move with simulated market-maker orders. Click a row to fill the form; the summary shows what you'd actually get. Excludes the 1% fee.")
+            : L("Kademeler programın fiyat eğrisinden hesaplanır: her satır, fiyatı o seviyeye taşıyan alım ya da satım miktarıdır. Satıra tıklayınca tutar forma gelir. %1 ücret hariç.", "Levels are computed from the program's price curve: each row is the buy or sell size that moves the price to that level. Click a row to fill the form. Excludes the 1% fee.")}</p></div>
       </div>
       <div class="col">
         <div class="panel chart-panel"><div class="chart-tools">
@@ -448,7 +450,17 @@ async function viewMarket(app, params) {
       : `<div class="empty">${L("Henüz işlem yok.", "No trades yet.")}</div>`;
   }
 
-  const ob = { view: "both", tick: 0.0001, prev: null, scale: null };
+  const ob = { view: "both", tick: 0.0001, prev: null, scale: null, noise: new Map(), key: "" };
+  // Demo: kademe miktarları simüle piyasa yapıcı emirleriyle dalgalanır (gerçek sitede yalnızca havuz derinliği gösterilir).
+  const obJitter = () => S.config.demoMode && S.config.chain.kind === "sim";
+  function noiseAt(price) {
+    const k = price.toPrecision(10);
+    let f = ob.noise.get(k) ?? 0.75 + Math.random() * 0.5;
+    f = Math.min(1.9, Math.max(0.3, f * (1 + (Math.random() - 0.5) * 0.45)));
+    if (Math.random() < 0.08) f = 0.3 + Math.random() * 1.6; // arada bir emir eklenir / çekilir
+    ob.noise.set(k, f);
+    return f;
+  }
   function renderBook() {
     // Kademeler fiyatın büyüklüğüne göre seçilir (fiyat basamak değiştirirse yenilenir)
     const ticks = obTicks(st.m.price);
@@ -459,12 +471,36 @@ async function viewMarket(app, params) {
     const narrow = window.matchMedia("(max-width: 900px)").matches;
     const n = ob.view === "both" ? (narrow ? 7 : 12) : (narrow ? 14 : 24);
     const d = curveDepth(st.m, ob.tick, n);
+    if (obJitter()) {
+      // Her kademe miktarı dalgalanır; birikimli toplamlar yeniden hesaplanır.
+      for (const side of [d.asks, d.bids]) {
+        let cum = 0, cumMst = 0;
+        for (const x of side) { const f = noiseAt(x.price); x.mst *= f; cumMst += x.mst; cum += x.mst * x.price; x.cum = cum; x.cumMst = cumMst; }
+      }
+    }
     const dec = Math.max(0, Math.round(-Math.log10(ob.tick)));
     const fp = (v) => fmt(v, dec, dec);
     const max = Math.max(d.asks.at(-1)?.cum || 0, d.bids.at(-1)?.cum || 0) || 1;
-    const row = (x, side) => `<div class="book-row ${side}" role="button" tabindex="0" data-ob="${side}" data-usdt="${x.cum}" data-mst="${x.cumMst}"><i class="bar" style="width:${Math.min(100, (x.cum / max) * 100).toFixed(1)}%"></i><span class="num">${fp(x.price)}</span><span class="num">${fmt(x.mst, 2, 2)}</span><span class="num">${fmt(x.cum, 2, 2)}</span></div>`;
-    $("#obAsks").innerHTML = ob.view === "bid" ? "" : d.asks.slice().reverse().map((x) => row(x, "ask")).join("");
-    $("#obBids").innerHTML = ob.view === "ask" ? "" : d.bids.map((x) => row(x, "bid")).join("");
+    const row = (x, side) => `<div class="book-row ${side}" role="button" tabindex="0" data-ob="${side}" data-usdt="${x.cum}" data-mst="${x.cumMst}" data-q="${x.mst}"><i class="bar" style="width:${Math.min(100, (x.cum / max) * 100).toFixed(1)}%"></i><span class="num">${fp(x.price)}</span><span class="num">${fmt(x.mst, 2, 2)}</span><span class="num">${fmt(x.cum, 2, 2)}</span></div>`;
+    const asks = ob.view === "bid" ? [] : d.asks.slice().reverse(), bids = ob.view === "ask" ? [] : d.bids;
+    const key = `${ob.view}|${ob.tick}|${n}|${asks.map((x) => x.price).join(",")}|${bids.map((x) => x.price).join(",")}`;
+    if (key !== ob.key) {
+      $("#obAsks").innerHTML = asks.map((x) => row(x, "ask")).join("");
+      $("#obBids").innerHTML = bids.map((x) => row(x, "bid")).join("");
+      ob.key = key;
+    } else {
+      // Kademeler aynı: satırlar yerinde güncellenir, değişen miktar kısa süre yanıp söner, çubuk kayarak uzar/kısalır.
+      const upd = (el, list) => [...el.children].forEach((r, i) => {
+        const x = list[i]; if (!x) return;
+        const old = +r.dataset.q, ch = old ? Math.abs(x.mst / old - 1) : 1;
+        r.dataset.usdt = x.cum; r.dataset.mst = x.cumMst; r.dataset.q = x.mst;
+        r.querySelector(".bar").style.width = `${Math.min(100, (x.cum / max) * 100).toFixed(1)}%`;
+        const sp = r.querySelectorAll("span");
+        sp[1].textContent = fmt(x.mst, 2, 2); sp[2].textContent = fmt(x.cum, 2, 2);
+        if (ch > 0.04) { r.classList.remove("chg"); void r.offsetWidth; r.classList.add("chg"); }
+      });
+      upd($("#obAsks"), asks); upd($("#obBids"), bids);
+    }
     const dir = ob.prev == null || d.price === ob.prev ? "" : d.price > ob.prev ? "up" : "down";
     $("#obMid").innerHTML = `<b class="num ${dir || (st.m.change24h >= 0 ? "up" : "down")}${dir ? " flash-" + dir : ""}">${fmtPrice(d.price)}</b><span class="arrow ${dir}">${dir === "up" ? "▲" : dir === "down" ? "▼" : ""}</span><span class="ob-spread">${L("Kademe", "Step")} ${fp(ob.tick)}</span>`;
     ob.prev = d.price;
@@ -614,6 +650,7 @@ async function viewMarket(app, params) {
   const onResize = () => chart?.render();
   window.addEventListener("resize", onResize);
   S.timers.push({ clear: () => window.removeEventListener("resize", onResize) });
+  every(1100, () => { if (obJitter() && live()) renderBook(); });
   every(3000, async () => {
     const m = await api("GET", "/api/market").catch(() => null);
     if (!m || !live()) return;
