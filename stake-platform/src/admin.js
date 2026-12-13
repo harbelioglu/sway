@@ -103,6 +103,20 @@ async function users(ctx) {
   });
 }
 
+/** Bütün üyelerin bütün stake'leri (yönetim paneli için), üye bilgisiyle. */
+async function allStakes(ctx) {
+  const list = members(ctx);
+  const accs = await memberAccounts(ctx, list);
+  const now = ctx.chain.now();
+  const out = [];
+  for (const u of list) {
+    for (const p of accs.get(u.id).positions) {
+      out.push({ user: { id: u.id, name: u.name, email: u.email }, lockDays: Math.round((p.unlockTs - p.startTs) / 86400), ...custody.fmtPosition(p, now) });
+    }
+  }
+  return out.sort((a, b) => +b.amount - +a.amount);
+}
+
 async function userStakes(ctx, userId) {
   const a = await custody.accountRaw(ctx, userId);
   const now = ctx.chain.now();
@@ -129,4 +143,4 @@ function referralList(ctx) {
     }));
 }
 
-module.exports = { overview, payouts, deposits, users, userStakes, referralList };
+module.exports = { overview, payouts, deposits, users, userStakes, allStakes, referralList };

@@ -1085,7 +1085,7 @@ async function viewAdmin(app) {
     ["settings", L("Planlar", "Plans")],
   ];
   let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
-  const D = { ov: null, pay: null, dep: [], users: null, open: new Set(), q: "" };
+  const D = { ov: null, pay: null, dep: [], users: null, stakes: [], open: new Set(), q: "", sf: "active" };
   app.innerHTML = `
     <div class="page-head"><div><h1>${L("Yönetim", "Admin")}</h1></div><div id="chainTag"></div></div>
     <div class="panel adm">
@@ -1105,9 +1105,9 @@ async function viewAdmin(app) {
 
   const SIM = S.config.chain.kind === "sim";
   async function load() {
-    const [ov, pay, users, refs, m, tr, dep] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null, SIM ? api("GET", "/api/admin/deposits") : []]);
+    const [ov, pay, users, refs, m, tr, dep, stakes] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null, SIM ? api("GET", "/api/admin/deposits") : [], api("GET", "/api/admin/stakes").catch(() => [])]);
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users, refs, m, tr, dep });
+    Object.assign(D, { ov, pay, users, refs, m, tr, dep, stakes });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
       ? `<span class="tag warn">${L("Simülasyon", "Simulation")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
@@ -1226,6 +1226,39 @@ async function viewAdmin(app) {
     }));
   }
 
+  // Token miktarının o anki fiyatla USDT karşılığı
+  const usdOf = (t) => `≈ ${fmt(+t * (+D.m?.price || 0), 2, 2)} USDT`;
+  function stakesTable(q) {
+    const now = Date.now() / 1000;
+    const rows = D.stakes
+      .filter((p) => D.sf === "all" || (D.sf === "active" ? !p.matured : p.matured))
+      .filter((p) => !q || `${p.user.name} ${p.user.email}`.toLocaleLowerCase(I18N.locale).includes(q));
+    const sum = (k, f = () => true) => rows.filter(f).reduce((a, p) => a + +p[k], 0);
+    const daily = sum("dailyReward", (p) => !p.matured);
+    const seg = [["active", L("Süren", "Running")], ["matured", L("Vadesi dolan", "Matured")], ["all", L("Tümü", "All")]];
+    return `<h3 class="adm-h">${L("Bütün stake'ler", "All stakes")}</h3>
+      <div class="adm-tools"><div class="seg mini" role="group" aria-label="${L("Stake durumu", "Stake status")}">${seg.map(([k, t]) => `<button type="button" data-sf="${k}" aria-pressed="${D.sf === k}">${t}</button>`).join("")}</div>
+        <span class="note">${L(`${rows.length} stake`, `${rows.length} stakes`)}</span></div>
+      ${rows.length ? `<div class="table-wrap"><table class="adm-stakes"><thead><tr>
+        <th>${L("Üye", "Member")}</th><th>${L("Plan", "Plan")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th>
+        <th class="r">${L("Birikmiş", "Unclaimed")}</th><th class="r">${L("Çekilen", "Claimed")}</th><th>${L("Başlangıç", "Started")}</th><th>${L("Vade", "Matures")}</th></tr></thead><tbody>
+        ${rows.map((p) => { const left = Math.max(0, Math.ceil((p.unlockAt - now) / 86400)); return `<tr>
+          <td><b>${esc(I18N.tx(p.user.name))}</b><small>${esc(p.user.email)}</small></td>
+          <td>${p.lockDays ? L(`${p.lockDays} gün`, `${p.lockDays} days`) : L("Esnek", "Flexible")}, ${pct(p.dailyPct, 2)}${L("/gün", "/day")}${p.referral ? ` <span class="tag">${L("Referans", "Referral")}</span>` : ""}</td>
+          <td class="r num">${fmtAmt(p.amount)}<small>${usdOf(p.amount)}</small></td>
+          <td class="r num up">${p.matured ? `<span class="dim">—</span>` : `+${fmtAmt(p.dailyReward)}<small>${usdOf(p.dailyReward)}</small>`}</td>
+          <td class="r num">${fmtAmt(p.pendingReward)}<small>${usdOf(p.pendingReward)}</small></td>
+          <td class="r num">${fmtAmt(p.claimed)}</td>
+          <td>${fmtDay(p.startedAt)}</td>
+          <td>${fmtDay(p.unlockAt)}<small>${p.matured ? `<span class="tag ok">${L("Vade doldu", "Matured")}</span>` : L(`${left} gün kaldı`, `${left} days left`)}</small></td></tr>`; }).join("")}
+        </tbody><tfoot><tr><th>${L("Toplam", "Total")}</th><th></th>
+          <th class="r num">${fmtAmt(sum("amount"))}<small>${usdOf(sum("amount"))}</small></th>
+          <th class="r num up">+${fmtAmt(daily)}<small>${usdOf(daily)} ${L("/ gün", "/ day")}</small></th>
+          <th class="r num">${fmtAmt(sum("pendingReward"))}<small>${usdOf(sum("pendingReward"))}</small></th>
+          <th class="r num">${fmtAmt(sum("claimed"))}</th><th></th><th></th></tr></tfoot></table></div>`
+      : `<div class="empty">${L("Bu filtrede stake yok.", "No stakes in this filter.")}</div>`}`;
+  }
+
   function renderUsers() {
     const st = D.ov.staking;
     const q = D.q.toLocaleLowerCase(I18N.locale);
@@ -1240,15 +1273,17 @@ async function viewAdmin(app) {
         <button class="btn ghost" id="trAdd">${L("Cüzdana USDT ekle", "Add USDT to wallet")}</button></div>` : ""}
       ${dev ? `<div class="adm-dev">${dev.html}</div>` : ""}
       <div class="adm-bigs">
-        ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, L(`${st.stakers} üye stake ediyor`, `${st.stakers} members staking`))}
+        ${big(L("Bugün ödenecek toplam ödül", "Total reward due today"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, `${usdOf(st.dailyReward)}. ${L("Süren bütün stake'lerin günlük ödülü", "Daily reward of all running stakes")}`, "accent")}
+        ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, `${usdOf(st.staked)}. ${L(`${st.stakers} üye stake ediyor`, `${st.stakers} members staking`)}`)}
         ${S.config.fixedSupply && !S.config.rewardMint
-          ? `${big(L("Her gün ödenen ödül", "Paid per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, ödül deposundan", "With today's stakes, from the reward reserve"))}
+          ? `
              ${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, L("Çekildiğinde depodan ödenecek", "Paid from the reserve when claimed"))}
              ${D.m?.pool ? big(L("Ödül deposu", "Reward reserve"), `${fmtAmt(D.m.pool.rewardReserve)} <small>${esc(T)}</small>`, +st.dailyReward > 0 ? L(`Bugünkü hızla yaklaşık ${fmt(+D.m.pool.rewardReserve / +st.dailyReward, 0)} gün yeter`, `About ${fmt(+D.m.pool.rewardReserve / +st.dailyReward, 0)} days at today's rate`) : L("Henüz stake yok", "No stakes yet"), +st.dailyReward > 0 && +D.m.pool.rewardReserve / +st.dailyReward < 30 ? "bad" : "") : ""}`
-          : `${big(L("Her gün basılan ödül", "Minted per day"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, L("Bugünkü stake'lerle, program basar", "With today's stakes, minted by the program"))}
-             ${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, L("Çekildiğinde basılacak", "Minted when claimed"))}`}
+          : `${big(L("Birikmiş, çekilmemiş ödül", "Accrued, unclaimed"), `${fmtAmt(st.pendingRewards)} <small>${esc(T)}</small>`, `${usdOf(st.pendingRewards)}. ${L("Çekildiğinde basılacak", "Minted when claimed")}`)}`}
         ${D.ov.referrals ? big(L("Referans ödülleri", "Referral rewards"), `${fmtAmt(D.ov.referrals.bonus)} <small>${esc(T)}</small>`, L(`${D.ov.referrals.invited} davetli, ${D.ov.referrals.rewarded} tanesi alım yaptı`, `${D.ov.referrals.invited} invited, ${D.ov.referrals.rewarded} bought`)) : ""}
       </div>
+      ${stakesTable(q)}
+      <h3 class="adm-h">${L("Üyeler", "Members")}</h3>
       <div class="adm-tools"><label class="field"><div class="input"><input id="admQ" placeholder="${L("Ad, e-posta veya adres ara", "Search name, email or address")}" value="${esc(D.q)}" aria-label="${L("Üye ara", "Search members")}"></div></label>
         <span class="note">${L(`${D.users.length} üye`, `${D.users.length} members`)}</span></div>
       ${list.length ? `<div class="table-wrap"><table class="adm-users"><thead><tr>
@@ -1265,6 +1300,7 @@ async function viewAdmin(app) {
         </tbody></table></div>
         <p class="note pad">${L(`Stake ve ödüller ${esc(T)} cinsindendir. Bakiyeler üyenin Solana adresinden okunur. Stake eden bir üyenin satırına tıklayınca stake'leri açılır.`, `Stakes and rewards are in ${esc(T)}. Balances are read from each member's Solana address. Click a staking member's row to see each stake.`)}</p>`
       : `<div class="empty">${D.users.length ? L("Aramaya uyan üye yok.", "No members match.") : L("Henüz üye yok.", "No members yet.")}</div>`}`;
+    $$("[data-sf]", body()).forEach((b) => (b.onclick = () => { D.sf = b.dataset.sf; renderUsers(); }));
     if (dev) {
       dev.bind(async () => { if (await load()) render(); });
       clearInterval(D.devTimer);

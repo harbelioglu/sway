@@ -238,3 +238,24 @@ test("simülasyon: USDT adresi ağıyla birlikte kaydedilir; çekim yalnızca US
     await app.close();
   }
 });
+
+test("yönetim: bütün stake'ler listesi üye bilgisiyle", async () => {
+  const app = await startApp({ simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "8500000" }, simTreasury: "1000000", memberFaucet: false });
+  try {
+    const user = client(app.base);
+    const r = await user.post("/api/auth/register", { email: "st@test.dev", name: "Stake Üye", password: "Sifre12345", payoutAddress: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf", payoutNetwork: "TRX" });
+    const admin = client(app.base);
+    await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
+    await admin.post(`/api/admin/users/${r.data.user.id}/usdt`, { amount: "1000" });
+    await user.post("/api/trade/buy", { usdt: "900" });
+    const acc = (await user.get("/api/me/account")).data;
+    assert.equal((await user.post("/api/staking", { planIndex: 0, amount: String(Math.floor(+acc.balances.MST.available)) })).status, 200);
+    assert.equal((await user.get("/api/admin/stakes")).status, 403); // yalnızca yönetici
+    const list = (await admin.get("/api/admin/stakes")).data;
+    assert.equal(list.length, 1);
+    assert.equal(list[0].user.email, "st@test.dev");
+    assert.ok(+list[0].dailyReward > 0 && list[0].lockDays > 0);
+  } finally {
+    await app.close();
+  }
+});

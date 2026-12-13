@@ -159,6 +159,7 @@ function createApp(ctx) {
   app.post("/api/admin/deposits/:id", h((req) => custody.reviewDeposit(ctx, req.user.id, Number(req.params.id), !!req.body?.approve)));
   app.get("/api/admin/users", h(() => admin.users(ctx)));
   app.get("/api/admin/referrals", h(() => admin.referralList(ctx)));
+  app.get("/api/admin/stakes", h(() => admin.allStakes(ctx)));
   app.get("/api/admin/users/:id/stakes", h((req) => admin.userStakes(ctx, Number(req.params.id))));
   app.get("/api/admin/treasury", h((req) => custody.treasury(ctx, req.user.id)));
   app.post("/api/admin/treasury", h((req) => custody.treasuryAdd(ctx, req.user.id, req.body ?? {})));
