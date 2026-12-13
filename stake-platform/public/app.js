@@ -489,9 +489,11 @@ async function viewMarket(app, params) {
   const obJitter = () => S.config.demoMode && S.config.chain.kind === "sim";
   function noiseAt(price) {
     const k = price.toPrecision(10);
-    let f = ob.noise.get(k) ?? 0.75 + Math.random() * 0.5;
-    f = Math.min(1.9, Math.max(0.3, f * (1 + (Math.random() - 0.5) * 0.45)));
-    if (Math.random() < 0.08) f = 0.3 + Math.random() * 1.6; // arada bir emir eklenir / çekilir
+    let f = ob.noise.get(k) ?? 0.5 + Math.random();
+    if (f > 2.2) f *= 0.8; // büyük emir duvarı yavaşça erir
+    else f = Math.min(2.2, Math.max(0.12, f * (1 + (Math.random() - 0.5) * 0.8)));
+    if (Math.random() < 0.14) f = 0.12 + Math.random() * 1.9; // emir eklenir / çekilir
+    if (Math.random() < 0.015) f = 3 + Math.random() * 3; // arada bir büyük emir (duvar)
     ob.noise.set(k, f);
     return f;
   }
@@ -531,7 +533,7 @@ async function viewMarket(app, params) {
         r.querySelector(".bar").style.width = `${Math.min(100, (x.cum / max) * 100).toFixed(1)}%`;
         const sp = r.querySelectorAll("span");
         sp[1].textContent = fmt(x.mst, 2, 2); sp[2].textContent = fmt(x.cum, 2, 2);
-        if (ch > 0.04) { r.classList.remove("chg"); void r.offsetWidth; r.classList.add("chg"); }
+        if (ch > 0.02) { r.classList.remove("chg"); void r.offsetWidth; r.classList.add("chg"); }
       });
       upd($("#obAsks"), asks); upd($("#obBids"), bids);
     }
@@ -684,7 +686,7 @@ async function viewMarket(app, params) {
   const onResize = () => chart?.render();
   window.addEventListener("resize", onResize);
   S.timers.push({ clear: () => window.removeEventListener("resize", onResize) });
-  every(1100, () => { if (obJitter() && live()) renderBook(); });
+  every(450, () => { if (obJitter() && live()) renderBook(); });
   every(3000, async () => {
     const m = await api("GET", "/api/market").catch(() => null);
     if (!m || !live()) return;

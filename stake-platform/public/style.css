@@ -630,9 +630,9 @@ html, body { overflow-x: clip; }
 .ob-ic.ask { background: var(--sell); }
 .ob .book-h, .ob .book-row { grid-template-columns: 1.1fr 1fr 1fr; padding-inline: 12px; }
 .ob .book-row { padding-block: 2px; font-size: 12px; transition: background .15s; }
-.ob .book-row .bar { transition: width .35s ease; }
-.ob .book-row.chg.ask { animation: ob-ask .7s ease-out; }
-.ob .book-row.chg.bid { animation: ob-bid .7s ease-out; }
+.ob .book-row .bar { transition: width .25s ease; }
+.ob .book-row.chg.ask { animation: ob-ask .45s ease-out; }
+.ob .book-row.chg.bid { animation: ob-bid .45s ease-out; }
 @keyframes ob-ask { 0% { background: var(--sell-soft); } 100% { background: transparent; } }
 @keyframes ob-bid { 0% { background: var(--buy-soft); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .ob .book-row.chg { animation: none; } .ob .book-row .bar { transition: none; } }
@@ -792,3 +792,6 @@ input.mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .adm-rows.pad, .sim-tools.pad { padding: 4px 16px 14px; }
 .adm-rows.pad { max-width: 560px; }
 .sim-tools.pad { padding-bottom: 20px; }
+.ob .book-row.chg span:nth-of-type(2) { animation: ob-q .45s ease-out; }
+@keyframes ob-q { 0% { color: var(--ink); font-weight: 700; } 100% { font-weight: inherit; } }
+@media (prefers-reduced-motion: reduce) { .ob .book-row.chg span { animation: none; } }
