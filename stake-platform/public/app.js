@@ -336,11 +336,11 @@ const KIND = {
 
 // ---------------------------------------------------------------- Piyasa
 
-const IVS = [[300, () => L("5dk", "5m")], [900, () => L("15dk", "15m")], [3600, () => L("1s", "1h")], [14400, () => L("4s", "4h")], [86400, () => L("1g", "1D")]];
+const IVS = [[60, () => L("1dk", "1m")], [300, () => L("5dk", "5m")], [900, () => L("15dk", "15m")], [3600, () => L("1s", "1h")], [14400, () => L("4s", "4h")], [86400, () => L("1g", "1D")]];
 function makeChart(canvas) {
   const pad2 = (n) => String(n).padStart(2, "0");
   return window.MstChart.create(canvas, {
-    mode: "candle", interval: 900,
+    mode: "candle", interval: 60,
     fmtPrice: (p) => { const d = Math.max(5, priceDec(p) - 1); return p.toLocaleString(I18N.locale, { minimumFractionDigits: d, maximumFractionDigits: d }); },
     fmtVol: (v) => v.toLocaleString(I18N.locale, { maximumFractionDigits: v < 100 ? 2 : 0 }),
     fmtTime: (t, iv, full) => {
@@ -429,7 +429,7 @@ async function viewMarket(app, params) {
       <div class="col">
         <div class="panel chart-panel"><div class="chart-tools">
           <div class="seg mini" role="group" aria-label="${L("Grafik türü", "Chart type")}"><button type="button" data-mode="candle" aria-pressed="true">${L("Mum", "Candles")}</button><button type="button" data-mode="line" aria-pressed="false">${L("Çizgi", "Line")}</button></div>
-          <div class="seg mini" role="group" aria-label="${L("Mum aralığı", "Candle interval")}">${IVS.map(([s, l]) => `<button type="button" data-iv="${s}" aria-pressed="${s === 900}">${l()}</button>`).join("")}</div>
+          <div class="seg mini" role="group" aria-label="${L("Mum aralığı", "Candle interval")}">${IVS.map(([s, l]) => `<button type="button" data-iv="${s}" aria-pressed="${s === 60}">${l()}</button>`).join("")}</div>
           <div class="zoom" role="group" aria-label="${L("Yakınlaştırma", "Zoom")}"><button type="button" data-zoom="out" aria-label="${L("Uzaklaştır", "Zoom out")}">−</button><button type="button" data-zoom="in" aria-label="${L("Yakınlaştır", "Zoom in")}">+</button><button type="button" data-zoom="reset" aria-label="${L("Sıfırla", "Reset")}">⟲</button><button type="button" class="auto-btn" data-zoom="auto" aria-pressed="true" title="${L("Açıkken fiyat ekseni görünen mumlara göre kendiliğinden ayarlanır. Fiyat ekseninden yukarı-aşağı sürükleyince kapanır.", "When on, the price axis fits the visible candles. Dragging the price axis turns it off.")}">${L("Oto", "Auto")}</button></div>
           </div>
           <div class="chart-box tall"><canvas id="chart" aria-label="${L("Fiyat grafiği", "Price chart")}"></canvas></div>

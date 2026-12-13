@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v13", off: "stakeDemo.offset.v13", sid: "stakeDemo.sid.v13", blank: "stakeDemo.blank.v13" };
+const K = { db: "stakeDemo.db.v14", off: "stakeDemo.offset.v14", sid: "stakeDemo.sid.v14", blank: "stakeDemo.blank.v14" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -61,28 +61,51 @@ function fakeTron(seed) {
 }
 const botIds = () => BOTS.map((e) => ctx.db.prepare("SELECT id FROM users WHERE email = ?").get(e)?.id).filter(Boolean);
 
-async function seedMarket() {
+/** Simüle alıcılar yoksa açar */
+function ensureBots() {
+  if (!botIds().length) for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e), payoutNetwork: "TRX" });
+  return botIds();
+}
+/** İşlem büyüklüğü havuzun derinliğine göre ölçeklenir (8,5 milyon USDT'lik havuz = 1) */
+async function sizeScale() {
+  const st = await ctx.chain.state();
+  return Math.min(10, Math.max(1e-4, Number(st.reserve) / 1e6 / 8500000));
+}
+
+/**
+ * Son 7 günün simüle işlemleri (grafik için). Son 3 saatte yaklaşık 30 saniyede bir işlem olur
+ * ki 1 dakikalık mumlar dolu görünsün; daha eskisi ~7 dakikada bir. onStep(k) örnek üyeler için.
+ */
+async function seedHistory(onStep = async () => {}) {
   const now = Math.floor(Date.now() / 1000);
-  for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e), payoutNetwork: "TRX" });
-  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user", payoutAddress: "TDemoUyeX9k2Lw8Fq3VnRb7Hs5Ty4Pc6Ma", payoutNetwork: "TRX" });
-  const bots = botIds();
+  const bots = ensureBots();
+  const scale = await sizeScale();
   let rnd = 20261209;
   const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
-
-  // Son 7 günün işlemleri (grafik için): simüle alıcılar eğriden alıp satar.
   seedClock = now - 7 * 86400;
-  for (const id of bots) for (let k = 0; k < 6; k++) await custody.faucet(ctx, id);
-  const N = 1400; // ~7 dakikada bir işlem: mum grafiği dolu görünsün
-  for (let k = 0; k < N; k++) {
-    seedClock = now - 7 * 86400 + Math.floor((k / N) * (7 * 86400 - 3600)) + Math.floor(r() * 300);
+  for (const id of bots) await ctx.chain.faucet(custody.addressOf(ctx, id), BigInt(Math.ceil(6000 * scale * U)));
+  const N1 = 1400, N2 = 360, RECENT = 3 * 3600;
+  for (let k = 0; k < N1 + N2; k++) {
+    seedClock = k < N1
+      ? now - 7 * 86400 + Math.floor((k / N1) * (7 * 86400 - RECENT)) + Math.floor(r() * 300)
+      : now - RECENT + Math.floor(((k - N1) / N2) * (RECENT - 60)) + Math.floor(r() * 25);
     const id = bots[k % bots.length];
     let acc = await custody.account(ctx, id);
-    const sz = 150 + r() ** 2 * 4500;
-    if (+acc.balances.USDT.available < sz + 50) { await ctx.chain.faucet(custody.addressOf(ctx, id), BigInt(Math.ceil((sz + 2000) * U))); acc = await custody.account(ctx, id); }
+    const sz = (150 + r() ** 2 * 4500) * scale;
+    if (+acc.balances.USDT.available < sz + 50 * scale) { await ctx.chain.faucet(custody.addressOf(ctx, id), BigInt(Math.ceil((sz + 2000 * scale) * U))); acc = await custody.account(ctx, id); }
     try {
       if (r() < 0.6) await custody.buy(ctx, id, { usdt: sz.toFixed(2) });
       else if (+acc.balances.MST.available > 0) await custody.sell(ctx, id, { mst: (+acc.balances.MST.available * (0.1 + r() * 0.4)).toFixed(6) });
     } catch {}
+    await onStep(k);
+  }
+  seedClock = null;
+}
+
+async function seedMarket() {
+  ensureBots();
+  const ayse = auth.createUser(ctx, { email: "demo@demo.dev", name: "Demo Üye", password: "Demo12345", role: "user", payoutAddress: "TDemoUyeX9k2Lw8Fq3VnRb7Hs5Ty4Pc6Ma", payoutNetwork: "TRX" });
+  await seedHistory(async (k) => {
     // Örnek üye: 10 gün önce değil, grafiğin ortasında alıp stake etmiş olsun.
     if (k === 300) {
       await custody.faucet(ctx, ayse);
@@ -98,8 +121,7 @@ async function seedMarket() {
       await custody.faucet(ctx, mehmet);
       await custody.buy(ctx, mehmet, { usdt: "1000" });
     }
-  }
-  seedClock = null;
+  });
   // Yönetim panelinde örnek olsun: demo üyenin onay bekleyen bir yatırma bildirimi
   // Örnek platform yatırma adresleri (yönetici Ayarlar sekmesinden değiştirebilir); hayali adreslerdir.
   custody.setDepositAddresses(ctx, { SOL: "9vXm3QpLk7RtYbN2cW8sHdF4jZaG6eUyT1oKqB5nMhEr", BSC: "0x3f9c2a7b1d4e8f60a5c7b2e9d1f0a4c6b8e3d527", TRX: "TPLxM3hzwD8rQe7Hk2VbN5cYtJf9GaUs4R" });
@@ -138,7 +160,7 @@ async function simStep() {
   const dev = p / anchor - 1;
   const buy = Math.random() < clamp(0.5 - dev * 60 + wave, 0.1, 0.9);
   // Gerçekçi işlem büyüklüğü (USDT): çoğu küçük, arada bir büyük. Fiyat etkisi havuzun derinliğinden gelir.
-  const size = 40 + Math.random() ** 3 * 9000;
+  const size = (40 + Math.random() ** 3 * 9000) * Math.min(10, Math.max(1e-4, Number(st.reserve) / 1e6 / 8500000));
 
   const accs = await Promise.all(bots.map(async (id) => ({ id, acc: await custody.account(ctx, id) })));
   try {
@@ -206,6 +228,8 @@ window.fetch = async (input, init = {}) => {
     json(o) { res.headersSent = true; res.body = o; res._done(); },
   };
   await app.handle(req, res);
+  // Yeni kurulan token 1 hafta geriden başlar: son 7 günün simüle işlemleri üretilir.
+  if (method === "POST" && url.pathname === "/api/admin/setup/complete" && res.statusCode < 400) await seedHistory();
   if (method !== "GET" && res.statusCode < 400) { lastSave = realNow(); save(); }
   await new Promise((r) => setTimeout(r, 40)); // gerçek ağ hissi
   return new Response(JSON.stringify(res.body ?? {}), { status: res.statusCode, headers: { "Content-Type": "application/json" } });
