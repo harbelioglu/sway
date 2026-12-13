@@ -14,14 +14,14 @@ module.exports = {
   sessionDays: Number(env("SESSION_DAYS", 7)),
 
   // Simülasyon (DEMO_MODE=true, CHAIN_MODE=sim): havuz ve yöneticinin hayali USDT hazinesi.
-  // 1 milyar token 850.000 USDT ile havuzda: fiyat = kasa ÷ havuzdaki token = 0,00085 USDT.
+  // 1 milyar token 8.500.000 USDT ile havuzda: fiyat = kasa ÷ havuzdaki token = 0,0085 USDT.
   // Alım-satımda token basılmaz ve yakılmaz (havuzdan çıkar, havuza döner).
   // SIM_REWARDS=mint: stake ve davet ödülleri yeni basılır, arz yalnızca ödüllerle artar.
   // SIM_REWARDS=reserve: ödüller arzın içinden ayrılan depodan ödenir (SIM_POOL_TOKENS < SIM_SUPPLY olmalı).
   simMarket: {
     supply: env("SIM_SUPPLY", "1000000000"),
     poolTokens: env("SIM_POOL_TOKENS", env("SIM_REWARDS", "mint") === "reserve" ? "900000000" : env("SIM_SUPPLY", "1000000000")),
-    reserve: env("SIM_RESERVE_USDT", "850000"),
+    reserve: env("SIM_RESERVE_USDT", "8500000"),
     rewards: env("SIM_REWARDS", "mint"),
   },
   simTreasury: env("SIM_TREASURY_USDT", "1000000"),

@@ -592,6 +592,8 @@ html, body { overflow-x: clip; }
 .chart-tools .zoom { margin-left: auto; display: flex; gap: 4px; }
 .chart-tools .zoom button { width: 30px; height: 28px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 5px; font-size: 15px; line-height: 1; }
 .chart-tools .zoom button:hover { border-color: var(--ink-3); color: var(--ink); }
+.chart-tools .zoom .auto-btn { width: auto; padding: 0 9px; font-size: 12px; }
+.chart-tools .zoom .auto-btn[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); }
 .chart-box.tall { height: 460px; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .chart-hint { margin: 0; }
 @media (max-width: 560px) {

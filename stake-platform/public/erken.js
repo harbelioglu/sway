@@ -396,9 +396,9 @@
     } catch { S.state = null; }
     if (!S.state) {
       S.preview = true;
-      // Sunucusuz önizleme: simülasyonun başlangıç piyasası (1 milyar token 850.000 USDT ile havuzda, ödüller basılır)
+      // Sunucusuz önizleme: simülasyonun başlangıç piyasası (1 milyar token 8.500.000 USDT ile havuzda, ödüller basılır)
       S.state = S.cfg.chain?.kind === "sim"
-        ? { reserve: 850000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 1000000000000000n, circulating: 0, rewardMint: true, price: 850000 / 1000000000, feeBps: 100, totalStaked: 0n,
+        ? { reserve: 8500000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 1000000000000000n, circulating: 0, rewardMint: true, price: 850000 / 1000000000, feeBps: 100, totalStaked: 0n,
           plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] }
         : { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };

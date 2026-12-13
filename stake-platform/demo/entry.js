@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v8", off: "stakeDemo.offset.v8", sid: "stakeDemo.sid.v8", blank: "stakeDemo.blank.v8" };
+const K = { db: "stakeDemo.db.v9", off: "stakeDemo.offset.v9", sid: "stakeDemo.sid.v9", blank: "stakeDemo.blank.v9" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -76,9 +76,10 @@ async function seedMarket() {
     seedClock = now - 7 * 86400 + Math.floor((k / N) * (7 * 86400 - 3600)) + Math.floor(r() * 300);
     const id = bots[k % bots.length];
     let acc = await custody.account(ctx, id);
-    if (+acc.balances.USDT.available < 300) { await custody.faucet(ctx, id); acc = await custody.account(ctx, id); }
+    const sz = 150 + r() ** 2 * 4500;
+    if (+acc.balances.USDT.available < sz + 50) { await ctx.chain.faucet(custody.addressOf(ctx, id), BigInt(Math.ceil((sz + 2000) * U))); acc = await custody.account(ctx, id); }
     try {
-      if (r() < 0.6 && +acc.balances.USDT.available > 40) await custody.buy(ctx, id, { usdt: (20 + r() ** 2 * 260).toFixed(2) });
+      if (r() < 0.6) await custody.buy(ctx, id, { usdt: sz.toFixed(2) });
       else if (+acc.balances.MST.available > 0) await custody.sell(ctx, id, { mst: (+acc.balances.MST.available * (0.1 + r() * 0.4)).toFixed(6) });
     } catch {}
     // Örnek üye: 10 gün önce değil, grafiğin ortasında alıp stake etmiş olsun.
@@ -132,9 +133,9 @@ async function simStep() {
   if (Math.random() < 0.06) wave = (Math.random() - 0.5) * 0.4; // kısa dalga
   wave *= 0.88;
   const dev = p / anchor - 1;
-  const buy = Math.random() < clamp(0.5 - dev * 80 + wave, 0.1, 0.9);
+  const buy = Math.random() < clamp(0.5 - dev * 60 + wave, 0.1, 0.9);
   // Gerçekçi işlem büyüklüğü (USDT): çoğu küçük, arada bir büyük. Fiyat etkisi havuzun derinliğinden gelir.
-  const size = 15 + Math.random() ** 3 * 1200;
+  const size = 40 + Math.random() ** 3 * 9000;
 
   const accs = await Promise.all(bots.map(async (id) => ({ id, acc: await custody.account(ctx, id) })));
   try {
@@ -161,7 +162,7 @@ async function simStep() {
   saveSoon();
 }
 function simLoop() {
-  simStep().catch(console.error).finally(() => setTimeout(simLoop, 1000 + Math.random() * 2500));
+  simStep().catch(console.error).finally(() => setTimeout(simLoop, 700 + Math.random() * 1600));
 }
 
 const ready = (async () => {

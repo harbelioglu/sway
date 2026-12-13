@@ -394,10 +394,10 @@ async function viewMarket(app, params) {
         <div class="panel chart-panel"><div class="chart-tools">
           <div class="seg mini" role="group" aria-label="${L("Grafik türü", "Chart type")}"><button type="button" data-mode="candle" aria-pressed="true">${L("Mum", "Candles")}</button><button type="button" data-mode="line" aria-pressed="false">${L("Çizgi", "Line")}</button></div>
           <div class="seg mini" role="group" aria-label="${L("Mum aralığı", "Candle interval")}">${IVS.map(([s, l]) => `<button type="button" data-iv="${s}" aria-pressed="${s === 900}">${l()}</button>`).join("")}</div>
-          <div class="zoom" role="group" aria-label="${L("Yakınlaştırma", "Zoom")}"><button type="button" data-zoom="out" aria-label="${L("Uzaklaştır", "Zoom out")}">−</button><button type="button" data-zoom="in" aria-label="${L("Yakınlaştır", "Zoom in")}">+</button><button type="button" data-zoom="reset" aria-label="${L("Sıfırla", "Reset")}">⟲</button></div>
+          <div class="zoom" role="group" aria-label="${L("Yakınlaştırma", "Zoom")}"><button type="button" data-zoom="out" aria-label="${L("Uzaklaştır", "Zoom out")}">−</button><button type="button" data-zoom="in" aria-label="${L("Yakınlaştır", "Zoom in")}">+</button><button type="button" data-zoom="reset" aria-label="${L("Sıfırla", "Reset")}">⟲</button><button type="button" class="auto-btn" data-zoom="auto" aria-pressed="true" title="${L("Açıkken fiyat ekseni görünen mumlara göre kendiliğinden ayarlanır. Fiyat ekseninden yukarı-aşağı sürükleyince kapanır.", "When on, the price axis fits the visible candles. Dragging the price axis turns it off.")}">${L("Oto", "Auto")}</button></div>
           </div>
           <div class="chart-box tall"><canvas id="chart" aria-label="${L("Fiyat grafiği", "Price chart")}"></canvas></div>
-          <p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın, sürükleyerek geçmişe gidin, çift tıklayınca başa dönün.", "Zoom with the wheel or two fingers, drag to go back in time, double-click to reset.")}</p>
+          <p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın. Grafiği sürükleyerek geçmişe gidin ya da son mumu ortaya alın. Sağdaki fiyat ekseninden yukarı-aşağı sürükleyerek mumları dikeyde büyütün; Oto kapalıyken grafik dikeyde de kayar. Çift tıklayınca başa döner.", "Zoom with the wheel or two fingers. Drag the chart to go back in time or bring the last candle to the middle. Drag the price axis up or down to stretch candles vertically; with Auto off the chart also moves vertically. Double-click to reset.")}</p>
           <p class="note pad">${S.config.rewardMint
             ? L(`Alım-satımda token basılmaz ve yakılmaz: alımda ${esc(sym())} havuzdan alınır ve fiyat yükselir, satışta havuza döner ve fiyat düşer. Fiyat = kasadaki USDT ÷ havuzdaki ${esc(sym())}. Arz yalnızca stake ve davet ödülleri basıldıkça artar.`, `Nothing is minted or burned on trades: buying takes ${esc(sym())} from the pool and lifts the price; selling returns it and lowers the price. Price = USDT in the vault ÷ ${esc(sym())} in the pool. Supply only grows as staking and invite rewards are minted.`)
             : S.config.fixedSupply
@@ -432,7 +432,7 @@ async function viewMarket(app, params) {
 
   let chart = null;
   function renderChart() {
-    if (!chart) chart = makeChart($("#chart"));
+    if (!chart) { chart = makeChart($("#chart")); chart.onAuto((v) => { const b = $("[data-zoom=auto]"); if (b) b.setAttribute("aria-pressed", v); }); }
     chart.setData(st.m.history, st.m.price, st.m.now);
   }
 
@@ -608,7 +608,7 @@ async function viewMarket(app, params) {
   }));
   $$("[data-zoom]", app).forEach((b) => (b.onclick = () => {
     const z = b.dataset.zoom;
-    if (z === "reset") chart?.reset(); else chart?.zoom(z === "in" ? 1 / 1.3 : 1.3);
+    if (z === "reset") chart?.reset(); else if (z === "auto") chart?.setAuto(!chart.auto); else chart?.zoom(z === "in" ? 1 / 1.3 : 1.3);
   }));
   await load();
   const onResize = () => chart?.render();

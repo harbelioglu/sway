@@ -205,7 +205,7 @@ Programın kendi testleri `solana/` klasöründedir.
 
 `DEMO_MODE=true` ve `CHAIN_MODE=sim` ile site gerçek para ve blokzincir olmadan çalışır:
 
-- **Havuz:** `SIM_SUPPLY` (varsayılan 1.000.000.000) token, `SIM_RESERVE_USDT` (varsayılan 850.000) USDT ile havuza konur. Fiyat = kasadaki USDT ÷ havuzdaki token (başlangıçta 0,00085). Alım-satımda token basılmaz ve yakılmaz: alımda havuzdan çıkar, satışta havuza döner; kasa × havuz sabit kalır. 500 USDT'lik işlem fiyatı yaklaşık %0,12 oynatır.
+- **Havuz:** `SIM_SUPPLY` (varsayılan 1.000.000.000) token, `SIM_RESERVE_USDT` (varsayılan 8.500.000) USDT ile havuza konur. Fiyat = kasadaki USDT ÷ havuzdaki token (başlangıçta 0,0085). Alım-satımda token basılmaz ve yakılmaz: alımda havuzdan çıkar, satışta havuza döner; kasa × havuz sabit kalır. 500 USDT'lik işlem fiyatı yaklaşık %0,012, 10.000 USDT'lik işlem yaklaşık %0,24 oynatır.
 - **Ödüller (`SIM_REWARDS`):**
   - `mint` (varsayılan): stake ve davet ödülleri yeni basılır; arz yalnızca ödüllerle artar, vadesinden önce bitirilen stake'in cayma bedeli yakılır. Ödül basıldıkça havuz değişmez, ama ödül alanlar sattıkça fiyat düşer.
   - `reserve`: ödüller arzın içinden ayrılan depodan ödenir; `SIM_POOL_TOKENS` (ör. 900.000.000) havuza, kalanı depoya gider. Toplam arz hiç değişmez; depo bitince ödül çekilemez.

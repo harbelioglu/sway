@@ -1,11 +1,12 @@
 // Fiyat grafiği: mum ya da çizgi, zaman aralığı, hacim çubukları, artı imleci (OHLC ve yüzde değişim),
-// fare tekerleği / iki parmakla yakınlaştırma, sürükleyerek kaydırma. Bağımlılık yok; renkler CSS değişkenlerinden.
+// fare tekerleği / iki parmakla yakınlaştırma, sürükleyerek kaydırma (sağda boşluk bırakılabilir),
+// fiyat ekseninden dikey sürükleyerek dikey ölçek; "Oto" kapalıyken grafik dikeyde de kaydırılır. Bağımlılık yok; renkler CSS değişkenlerinden.
 (function () {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   function create(canvas, opts) {
     const o = Object.assign({ mode: "candle", interval: 900, fmtPrice: (p) => p.toFixed(5), fmtTime: (t) => new Date(t * 1000).toISOString(), fmtVol: (v) => v.toFixed(0), labels: {} }, opts);
-    const st = { mode: o.mode, iv: o.interval, points: [], price: 0, now: 0, candles: [], count: 70, offset: 0, hover: null, drag: null, pinch: null, pointers: new Map() };
+    const st = { mode: o.mode, iv: o.interval, points: [], price: 0, now: 0, candles: [], count: 70, offset: -6, auto: true, yr: null, onAuto: null, hover: null, drag: null, pinch: null, pointers: new Map() };
 
     // ---- Veri -> mumlar
     function build() {
@@ -28,9 +29,15 @@
       }
       const last = out[out.length - 1];
       if (last && st.price) { last.c = st.price; last.h = Math.max(last.h, st.price); last.l = Math.min(last.l, st.price); }
+      const grew = st.candles.length ? out.length - st.candles.length : 0;
+      // Kullanıcı geçmişe kaydırdıysa yeni mum gelince görünüm yerinde kalır; canlı izlemede son mum yerinde kalır.
+      if (grew > 0 && st.offset > 0) st.offset += grew;
       st.candles = out;
-      st.offset = clamp(st.offset, 0, Math.max(0, out.length - 8));
+      st.offset = clampOff(st.offset);
     }
+
+    // Sağda boşluk bırakılabilir (negatif kaydırma): son mum ortaya alınabilir.
+    function clampOff(v) { const n = st.candles.length; return clamp(v, -Math.round(st.count * 0.85), Math.max(0, n - 8)); }
 
     // ---- Çizim
     const css = () => getComputedStyle(document.documentElement);
@@ -53,17 +60,19 @@
       const volH = Math.round(plotH * 0.18);
       const priceH = plotH - volH - 6;
       const C = st.candles, n = C.length;
-      const count = clamp(Math.round(st.count), 12, Math.max(12, n));
-      const end = n - Math.round(st.offset);
-      const start = Math.max(0, end - count);
+      const count = clamp(Math.round(st.count), 12, Math.max(12, Math.min(n, 400)));
+      const endV = n - st.offset; // görünen sağ kenar (mum sırası, kesirli olabilir; n'yi aşarsa sağda boşluk)
+      const end = Math.min(n, Math.ceil(endV));
+      const start = Math.max(0, Math.floor(endV - count));
       const vis = C.slice(start, end);
       const cw = plotW / count;
-      const xOf = (i) => plotW - (end - i - 0.5) * cw; // i: mutlak mum sırası; sağdan hizalı
+      const xOf = (i) => plotW - (endV - i - 0.5) * cw; // i: mutlak mum sırası
       let hi = -Infinity, lo = Infinity, vmax = 0;
       for (const c of vis) { hi = Math.max(hi, st.mode === "candle" ? c.h : c.c); lo = Math.min(lo, st.mode === "candle" ? c.l : c.c); vmax = Math.max(vmax, c.v); }
       if (!isFinite(hi)) { hi = lo = st.price || 1; }
-      if (hi - lo < hi * 0.01) { const m = (hi + lo) / 2; hi = m * 1.005; lo = m * 0.995; } // en az %1'lik dikey aralık: küçük oynamalar abartılı görünmesin
+      if (hi - lo < hi * 0.002) { const m = (hi + lo) / 2; hi = m * 1.001; lo = m * 0.999; }
       const pad = (hi - lo) * 0.1; hi += pad; lo -= pad;
+      if (st.auto) st.yr = { hi, lo }; else ({ hi, lo } = st.yr);
       const yOf = (p) => padT + (1 - (p - lo) / (hi - lo)) * priceH;
       const pOfY = (y) => lo + (1 - (y - padT) / priceH) * (hi - lo);
       lay = { padR, padT, padB, plotW, plotH, priceH, volH, cw, start, end, xOf, yOf, pOfY, w, h, count };
@@ -138,7 +147,7 @@
       const hv = st.hover;
       let shown = lastC, idx = n - 1;
       if (hv && hv.x < plotW && hv.y > padT && hv.y < padT + plotH) {
-        idx = clamp(Math.round(end - 0.5 - (plotW - hv.x) / cw), start, end - 1);
+        idx = clamp(Math.round(endV - 0.5 - (plotW - hv.x) / cw), start, end - 1);
         shown = C[idx];
         const xx = Math.round(xOf(idx)) + 0.5, yy = Math.round(hv.y) + 0.5;
         g.setLineDash([3, 4]); g.strokeStyle = MUTED; g.beginPath(); g.moveTo(xx, padT); g.lineTo(xx, padT + plotH); g.moveTo(0, yy); g.lineTo(plotW, yy); g.stroke(); g.setLineDash([]);
@@ -178,14 +187,15 @@
     function zoomAt(f, px) {
       if (!lay) return;
       const n = st.candles.length;
-      const old = clamp(Math.round(st.count), 12, Math.max(12, n));
+      const old = st.count;
       const next = clamp(old * f, 12, Math.max(12, Math.min(n, 400)));
       if (px != null && px < lay.plotW) {
         // İmlecin altındaki mum yerinde kalsın
         const fromRight = (lay.plotW - px) / lay.cw; // sağ kenardan mum sayısı
-        st.offset = clamp(st.offset + fromRight - fromRight * (next / old), 0, Math.max(0, n - 8));
+        st.offset = st.offset + fromRight - fromRight * (next / old);
       }
       st.count = next;
+      st.offset = clampOff(st.offset);
       render();
     }
     canvas.addEventListener("wheel", (e) => {
@@ -202,7 +212,8 @@
         st.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), count: st.count };
         st.drag = null;
       } else {
-        st.drag = { x: e.clientX, offset: st.offset, moved: false };
+        const onAxis = lay && e.clientX - r.left > lay.plotW;
+        st.drag = { x: e.clientX, y: e.clientY, offset: st.offset, yr: st.yr && { ...st.yr }, axis: onAxis, moved: false };
         st.hover = { x: e.clientX - r.left, y: e.clientY - r.top };
         render();
       }
@@ -210,6 +221,7 @@
     canvas.addEventListener("pointermove", (e) => {
       const r = rect();
       const p = { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (lay && !st.drag) canvas.style.cursor = p.x > lay.plotW ? "ns-resize" : "crosshair";
       if (st.pointers.has(e.pointerId)) st.pointers.set(e.pointerId, p);
       if (st.pinch && st.pointers.size === 2) {
         const [a, b] = [...st.pointers.values()];
@@ -218,9 +230,17 @@
         return;
       }
       if (st.drag && lay) {
-        const dx = e.clientX - st.drag.x;
-        if (Math.abs(dx) > 3) st.drag.moved = true;
-        if (st.drag.moved) st.offset = clamp(st.drag.offset + dx / lay.cw, 0, Math.max(0, st.candles.length - 8));
+        const dx = e.clientX - st.drag.x, dy = e.clientY - st.drag.y;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) st.drag.moved = true;
+        const y0 = st.drag.yr;
+        if (st.drag.moved && st.drag.axis && y0) {
+          // Fiyat ekseninden dikey sürükleme: mumları dikeyde büyütür / küçültür.
+          const f = Math.exp(dy * 0.008), m = (y0.hi + y0.lo) / 2, half = ((y0.hi - y0.lo) / 2) * f;
+          st.yr = { hi: m + half, lo: m - half }; setAuto(false);
+        } else if (st.drag.moved) {
+          st.offset = clampOff(st.drag.offset + dx / lay.cw);
+          if (!st.auto && y0) { const k = (dy / lay.priceH) * (y0.hi - y0.lo); st.yr = { hi: y0.hi + k, lo: y0.lo + k }; }
+        }
       }
       st.hover = p;
       render();
@@ -235,13 +255,17 @@
     canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { st.hover = null; render(); } });
     canvas.addEventListener("dblclick", () => api.reset());
+    function setAuto(v) { if (st.auto !== v) { st.auto = v; st.onAuto && st.onAuto(v); } }
 
     const api = {
       setData(points, price, now) { st.points = points; st.price = price; st.now = now; build(); render(); },
       setMode(m) { st.mode = m; render(); },
-      setInterval(iv) { st.iv = iv; st.offset = 0; st.count = 70; build(); render(); },
+      setInterval(iv) { st.iv = iv; st.candles = []; st.offset = -6; st.count = 70; build(); render(); },
       zoom(f) { zoomAt(f, lay ? lay.plotW : null); },
-      reset() { st.offset = 0; st.count = 70; render(); },
+      reset() { st.offset = -6; st.count = 70; setAuto(true); render(); },
+      setAuto(v) { setAuto(v); render(); },
+      onAuto(fn) { st.onAuto = fn; },
+      get auto() { return st.auto; },
       render,
       get mode() { return st.mode; },
       get interval() { return st.iv; },
