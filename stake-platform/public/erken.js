@@ -154,15 +154,15 @@
   });
   addEventListener("resize", () => S.state && drawHeroCurve());
 
+  // Simülasyonda kasa, havuz ve toplam arz yalnızca yöneticiye gösterilir; bu sayfa herkese açık.
+  const hideVault = () => POOL();
   function fillMarquee() {
     const st = S.state;
     const sep = `<svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true"><path d="M1 9 Q 9 9 17 1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
     const items = [
       L(`Fiyat <b>${fmtPrice(st.price)} USDT</b>`, `Price <b>${fmtPrice(st.price)} USDT</b>`),
-      L(`Kasada <b>${fmt(R0(), 0)} USDT</b>`, `In the vault <b>${fmt(R0(), 0)} USDT</b>`),
-      POOL()
-        ? L(`Havuzda <b>${fmt(T0(), 0)} MST</b>`, `In the pool <b>${fmt(T0(), 0)} MST</b>`)
-        : L(`Dolaşımda <b>${fmt(S0(), 0)} MST</b>`, `Circulating <b>${fmt(S0(), 0)} MST</b>`),
+      hideVault() ? null : L(`Kasada <b>${fmt(R0(), 0)} USDT</b>`, `In the vault <b>${fmt(R0(), 0)} USDT</b>`),
+      hideVault() ? null : L(`Dolaşımda <b>${fmt(S0(), 0)} MST</b>`, `Circulating <b>${fmt(S0(), 0)} MST</b>`),
       L(`Stake edilen <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`, `Staked <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`),
       POOL() && st.rewardMint
         ? L(`Alım-satımda basım <b>yok</b>`, `Minting on trades <b>none</b>`)
@@ -171,9 +171,11 @@
         : L(`Basma yetkisi <b>programda</b>`, `Mint authority <b>held by the program</b>`),
       L(`Satış <b>her zaman açık</b>`, `Selling <b>always open</b>`),
       L(`İşlem ücreti <b>${pct(st.feeBps / 100, 2)}</b>`, `Trading fee <b>${pct(st.feeBps / 100, 2)}</b>`),
-    ].map((t) => `<span>${t}</span>${sep}`).join("");
+    ].filter(Boolean).map((t) => `<span>${t}</span>${sep}`).join("");
     $("#marquee").innerHTML = `<div>${items}</div><div>${items}</div>`;
-    $("#vaultNum").textContent = fmt(R0(), 0);
+    const vn = $("#vaultNum");
+    if (hideVault()) { vn.textContent = "USDT"; if (vn.nextElementSibling) vn.nextElementSibling.textContent = ""; }
+    else vn.textContent = fmt(R0(), 0);
   }
 
   // ---- alım kutusu
@@ -203,14 +205,14 @@
     if (first) {
       $("#stats").innerHTML = `
         <div class="rv"><span>${L("Şu anki fiyat", "Current price")}</span><b data-n="price">0</b><small>USDT / MST</small></div>
-        <div class="rv"><span>${L("Kasadaki USDT", "USDT in vault")}</span><b data-n="reserve">0</b></div>
-        <div class="rv"><span>${L("Dolaşımdaki MST", "MST in circulation")}</span><b data-n="supply">0</b></div>
+        ${hideVault() ? "" : `<div class="rv"><span>${L("Kasadaki USDT", "USDT in vault")}</span><b data-n="reserve">0</b></div>
+        <div class="rv"><span>${L("Dolaşımdaki MST", "MST in circulation")}</span><b data-n="supply">0</b></div>`}
         <div class="rv"><span>${L("Stake edilen MST", "MST staked")}</span><b data-n="staked">0</b></div>
         ${S.preview ? `<p class="lp-preview">${L("Önizleme: rakamlar örnek bir kasa ve arzla hesaplandı. Program yayına alınınca canlı veriler görünür.", "Preview: figures use a sample vault and supply. Live data appears once the program is deployed.")}</p>` : ""}`;
       $$("#stats .rv").forEach((el) => io.observe(el));
       $("#liveTag").hidden = S.preview;
     }
-    const nums = { price: [st.price, 4], reserve: [R0(), 0], supply: [S0(), 0], staked: [Number(st.totalStaked) / 1e6, 0] };
+    const nums = { price: [st.price, 4], ...(hideVault() ? {} : { reserve: [R0(), 0], supply: [S0(), 0] }), staked: [Number(st.totalStaked) / 1e6, 0] };
     const show = () => Object.entries(nums).forEach(([n, [v, d]]) => countTo($(`[data-n="${n}"]`), v, d, 1400));
     if (first) {
       const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) { show(); o.disconnect(); } }, { threshold: 0.4 });
@@ -247,7 +249,7 @@
     const s3 = s2 - (s2 - s1) * 0.6;
     S.story = [
       POOL()
-        ? { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, havuzda ${fmt(T0(), 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and the pool ${fmt(T0(), 0)} MST. The price is ${fmtPrice(priceAtS(s0))} USDT.`) }
+        ? { s: s0, t: L("Bugün", "Today"), d: L(`Fiyat ${fmtPrice(priceAtS(s0))} USDT. Alım-satım havuz üzerinden yapılır.`, `The price is ${fmtPrice(priceAtS(s0))} USDT. Trades go through the pool.`) }
         : { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, dolaşımda ${fmt(s0, 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and ${fmt(s0, 0)} MST circulate. The price is ${fmtPrice(priceAtS(s0))} USDT.`) },
       POOL()
         ? { s: s1, t: L("Siz 1.000 USDT ile alıyorsunuz", "You buy with 1,000 USDT"), d: L(`Havuzdan ${fmt(mine, 0)} MST cüzdanınıza geçer, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.`, `${fmt(mine, 0)} MST move from the pool to your wallet and the USDT goes into the vault. The price rises to ${fmtPrice(priceAtS(s1))} USDT.`) }
@@ -398,7 +400,7 @@
       S.preview = true;
       // Sunucusuz önizleme: simülasyonun başlangıç piyasası (1 milyar token 8.500.000 USDT ile havuzda, ödüller basılır)
       S.state = S.cfg.chain?.kind === "sim"
-        ? { reserve: 8500000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 1000000000000000n, circulating: 0, rewardMint: true, price: 850000 / 1000000000, feeBps: 100, totalStaked: 0n,
+        ? { reserve: 8500000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 1000000000000000n, circulating: 0, rewardMint: true, price: 8500000 / 1000000000, feeBps: 100, totalStaked: 0n,
           plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] }
         : { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };
@@ -415,6 +417,7 @@
         else el.innerHTML = v;
       });
     }
+    if (hideVault()) $("#storySupply").parentElement.hidden = true; // dolaşımdaki miktar da yalnızca yöneticiye
     if (window.MstRain) MstRain.mount(document.querySelector(".lp-hero"));
     renderStats(true); calc(); buildStory(); accrue(); fillMarquee(); drawHeroCurve();
     setInterval(refresh, 15000);

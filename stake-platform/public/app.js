@@ -425,11 +425,11 @@ async function viewMarket(app, params) {
       <div class="t-stat"><span>${L("24s en yüksek", "24h high")}</span><b class="num">${fmtPrice(m.high24h)}</b></div>
       <div class="t-stat"><span>${L("24s en düşük", "24h low")}</span><b class="num">${fmtPrice(m.low24h)}</b></div>
       <div class="t-stat"><span>${L("24s hacim", "24h volume")}</span><b class="num">${fmtAmt(m.volume24h)} USDT</b></div>
-      <div class="t-stat"><span>${L("Kasadaki USDT", "USDT in vault")}</span><b class="num">${fmtAmt(m.reserve)}</b></div>
+      ${S.me?.role !== "admin" ? `<div class="t-stat"><span>${L("24s işlem", "24h trades")}</span><b class="num">${fmt(m.trades24h || 0, 0)}</b></div>` : `<div class="t-stat"><span>${L("Kasadaki USDT", "USDT in vault")}</span><b class="num">${fmtAmt(m.reserve)}</b></div>
       ${m.pool
         ? `<div class="t-stat"><span>${L("Havuzdaki", "In pool")} ${esc(sym())}</span><b class="num">${fmt(m.pool.tokens, 0)}</b></div>
           <div class="t-stat"><span>${m.pool.rewardMint ? L("Toplam arz", "Total supply") : L("Toplam arz (sabit)", "Total supply (fixed)")}</span><b class="num">${fmt(m.supply, 0)}</b></div>`
-        : `<div class="t-stat"><span>${L("Dolaşımdaki", "Supply")} ${esc(sym())}</span><b class="num">${fmt(m.supply, 0)}</b></div>`}`;
+        : `<div class="t-stat"><span>${L("Dolaşımdaki", "Supply")} ${esc(sym())}</span><b class="num">${fmt(m.supply, 0)}</b></div>`}`}`;
   }
 
   let chart = null;
