@@ -13,6 +13,10 @@ async function startApp(overrides = {}) {
     admin: { email: "admin@test.dev", password: "AdminPass123" },
     chain: { ...baseConfig.chain, mode: "sim" },
     custody: { ...baseConfig.custody, masterSeed: "" },
+    // Testler programın varsayılan piyasasıyla (100.000 MST, 9.900 USDT) çalışır
+    simMarket: null,
+    simTreasury: 0,
+    memberFaucet: true,
     ...overrides,
   };
   const ctx = { db: openDb(":memory:"), config, now: () => clock.t };

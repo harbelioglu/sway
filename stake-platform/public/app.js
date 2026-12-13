@@ -20,7 +20,9 @@ function fmt(v, max = 6, min = 0) {
   if (v === null || v === undefined || Number.isNaN(n)) return "–";
   return n.toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max });
 }
-const fmtPrice = (v) => fmt(v, 6, 4);
+/** Fiyatın gösterim basamağı: küçük fiyatlarda (0,0003 gibi) hareket görünsün diye en az 4 anlamlı basamak */
+const priceDec = (v) => (v > 0 && v < 0.01 ? Math.min(10, Math.ceil(-Math.log10(v)) + 4) : 6);
+const fmtPrice = (v) => (v > 0 && v < 0.01 ? fmt(v, priceDec(v), priceDec(v)) : fmt(v, 6, 4));
 const fmtAmt = (v) => fmt(v, 4, 2);
 const fmtDate = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "short", timeStyle: "short" });
 const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(I18N.locale, { day: "numeric", month: "long", year: "numeric" });
@@ -292,7 +294,7 @@ async function copyText(t) {
 }
 const KIND = {
   buy: () => L("Alım", "Buy"), sell: () => L("Satım", "Sell"), stake: () => "Stake", claim: () => L("Ödül", "Reward"), compound: () => L("Ödül stake'e eklendi", "Reward restaked"),
-  claim_usdt: () => L("Ödül USDT olarak", "Reward as USDT"), unstake: () => L("Stake bitti", "Stake ended"), payout: () => L("Çekim gönderildi", "Withdrawal sent"), faucet: () => "Test USDT",
+  claim_usdt: () => L("Ödül USDT olarak", "Reward as USDT"), unstake: () => L("Stake bitti", "Stake ended"), payout: () => L("Çekim gönderildi", "Withdrawal sent"), faucet: () => L("USDT yüklendi", "USDT added"),
   referral: () => L("Referans ödülü (stake)", "Referral reward (staked)"),
 };
 
@@ -303,7 +305,7 @@ function makeChart(canvas) {
   const pad2 = (n) => String(n).padStart(2, "0");
   return window.MstChart.create(canvas, {
     mode: "candle", interval: 900,
-    fmtPrice: (p) => p.toLocaleString(I18N.locale, { minimumFractionDigits: 5, maximumFractionDigits: 5 }),
+    fmtPrice: (p) => { const d = Math.max(5, priceDec(p) - 1); return p.toLocaleString(I18N.locale, { minimumFractionDigits: d, maximumFractionDigits: d }); },
     fmtVol: (v) => v.toLocaleString(I18N.locale, { maximumFractionDigits: v < 100 ? 2 : 0 }),
     fmtTime: (t, iv, full) => {
       const d = new Date(t * 1000);
@@ -316,7 +318,8 @@ function makeChart(canvas) {
   });
 }
 
-const OB_TICKS = [0.00001, 0.0001, 0.001];
+/** Emir defteri kademeleri fiyatın büyüklüğüne göre: 0,1 için 0,00001 / 0,0001 / 0,001 */
+const obTicks = (p) => { const e = Math.floor(Math.log10(p > 0 ? p : 0.1)) - 3; return [e - 1, e, e + 1].map((k) => +(10 ** k).toPrecision(1)); };
 /** Eğri derinliği: R(S) = k·S(S+2V), fiyat p(S) = 2k(S+V) doğrusal olduğundan kademe başına arz farkı = Δp / 2k. */
 function curveDepth(m, tick, n) {
   const R = Number(m.curve.reserve) / 1e6, S = Number(m.curve.supply) / 1e6, V = Number(m.curve.virtualSupply) / 1e6;
@@ -356,7 +359,7 @@ async function viewMarket(app, params) {
         <div class="panel ob-panel"><div class="panel-h ob-head"><h2>${L("Emir defteri", "Order book")}</h2>
           <div class="ob-tools"><div class="seg mini ob-view" role="group" aria-label="${L("Görünüm", "View")}">
             <button type="button" data-obv="both" aria-pressed="true" title="${L("Alış ve satış", "Bids and asks")}"><i class="ob-ic both"></i></button><button type="button" data-obv="bid" aria-pressed="false" title="${L("Yalnız alış", "Bids only")}"><i class="ob-ic bid"></i></button><button type="button" data-obv="ask" aria-pressed="false" title="${L("Yalnız satış", "Asks only")}"><i class="ob-ic ask"></i></button></div>
-            <select id="obTick" aria-label="${L("Fiyat kademesi", "Price step")}">${OB_TICKS.map((t) => `<option value="${t}"${t === 0.0001 ? " selected" : ""}>${t}</option>`).join("")}</select></div></div>
+            <select id="obTick" aria-label="${L("Fiyat kademesi", "Price step")}"></select></div></div>
           <div class="book ob"><div class="book-h"><span>${L("Fiyat", "Price")}</span><span>${esc(sym())}</span><span>${L("Toplam", "Total")} USDT</span></div>
           <div id="obAsks" class="ob-side asks"></div><div id="obMid" class="ob-mid"></div><div id="obBids" class="ob-side bids"></div></div>
           <p class="note pad ob-note">${L("Kademeler programın fiyat eğrisinden hesaplanır: her satır, fiyatı o seviyeye taşıyan alım ya da satım miktarıdır. Satıra tıklayınca tutar forma gelir. %1 ücret hariç.", "Levels are computed from the program's price curve: each row is the buy or sell size that moves the price to that level. Click a row to fill the form. Excludes the 1% fee.")}</p></div>
@@ -412,8 +415,14 @@ async function viewMarket(app, params) {
       : `<div class="empty">${L("Henüz işlem yok.", "No trades yet.")}</div>`;
   }
 
-  const ob = { view: "both", tick: 0.0001, prev: null };
+  const ob = { view: "both", tick: 0.0001, prev: null, scale: null };
   function renderBook() {
+    // Kademeler fiyatın büyüklüğüne göre seçilir (fiyat basamak değiştirirse yenilenir)
+    const ticks = obTicks(st.m.price);
+    if (ob.scale !== ticks[1]) {
+      ob.scale = ob.tick = ticks[1];
+      $("#obTick").innerHTML = ticks.map((t) => `<option value="${t}"${t === ob.tick ? " selected" : ""}>${fmt(t, 12, 0)}</option>`).join("");
+    }
     const narrow = window.matchMedia("(max-width: 900px)").matches;
     const n = ob.view === "both" ? (narrow ? 7 : 12) : (narrow ? 14 : 24);
     const d = curveDepth(st.m, ob.tick, n);
@@ -855,7 +864,7 @@ async function viewWallet(app) {
     if (!typing) renderWithdraw();
   }
 
-  if (S.config.demoMode && S.config.chain.kind === "sim") {
+  if (S.config.demoMode && S.config.chain.kind === "sim" && S.config.memberFaucet) {
     $("#faucetBox").innerHTML = `<button class="btn ghost" id="faucet">${L("Test USDT al (demo)", "Get test USDT (demo)")}</button>`;
     $("#faucet").onclick = () => busy($("#faucet"), async () => {
       const r = await api("POST", "/api/wallet/faucet");
@@ -897,12 +906,13 @@ async function viewAdmin(app) {
   const aName = (a) => (a === "MST" ? T : a);
   const big = (label, value, sub = "", cls = "") => `<div class="adm-big ${cls}"><span>${label}</span><b class="num">${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
 
+  const SIM = S.config.chain.kind === "sim";
   async function load() {
-    const [ov, pay, users, refs, m] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market")]);
+    const [ov, pay, users, refs, m, tr] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null]);
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users, refs, m });
+    Object.assign(D, { ov, pay, users, refs, m, tr });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
-      ? `<span class="tag warn">${L("Demo zinciri", "Demo chain")}</span>`
+      ? `<span class="tag warn">${L("Simülasyon", "Simulation")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
     $('[data-count="todo"]').textContent = ov.pendingPayouts ? String(ov.pendingPayouts) : "";
     return true;
@@ -981,6 +991,10 @@ async function viewAdmin(app) {
       .sort((a, b) => +(b.staking?.staked ?? 0) - +(a.staking?.staked ?? 0) || b.id - a.id);
     const dev = devStakeCard(D.m, { manage: true });
     body().innerHTML = `
+      ${D.tr ? `<div class="adm-treasury">
+        <div><span>${L("Hayali USDT cüzdanınız", "Your imaginary USDT wallet")}</span><b class="num">${fmtAmt(D.tr.usdt)} <small>USDT</small></b>
+          <small>${L("Üyelere aktardığınız USDT buradan düşer. Simülasyondur, gerçek para değildir.", "USDT you send to members comes from here. It's a simulation, not real money.")}</small></div>
+        <button class="btn ghost" id="trAdd">${L("Cüzdana USDT ekle", "Add USDT to wallet")}</button></div>` : ""}
       ${dev ? `<div class="adm-dev">${dev.html}</div>` : ""}
       <div class="adm-bigs">
         ${big(L("Toplam stake", "Total staked"), `${fmtAmt(st.staked)} <small>${esc(T)}</small>`, L(`${st.stakers} üye stake ediyor`, `${st.stakers} members staking`))}
@@ -991,7 +1005,7 @@ async function viewAdmin(app) {
       <div class="adm-tools"><label class="field"><div class="input"><input id="admQ" placeholder="${L("Ad, e-posta veya adres ara", "Search name, email or address")}" value="${esc(D.q)}" aria-label="${L("Üye ara", "Search members")}"></div></label>
         <span class="note">${L(`${D.users.length} üye`, `${D.users.length} members`)}</span></div>
       ${list.length ? `<div class="table-wrap"><table class="adm-users"><thead><tr>
-          <th>${L("Üye", "Member")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th><th class="r">${L("Birikmiş ödül", "Unclaimed")}</th><th class="r">${L("Çektiği ödül", "Claimed")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th></tr></thead><tbody>
+          <th>${L("Üye", "Member")}</th><th class="r">${L("Stake", "Staked")}</th><th class="r">${L("Günlük ödül", "Daily reward")}</th><th class="r">${L("Birikmiş ödül", "Unclaimed")}</th><th class="r">${L("Çektiği ödül", "Claimed")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th>${D.tr ? "<th></th>" : ""}</tr></thead><tbody>
         ${list.map((u) => { const s = u.staking; const open = D.open.has(u.id); return `
           <tr class="adm-user${s ? " has" : ""}" ${s ? `data-user="${u.id}" tabindex="0" aria-expanded="${open}"` : ""}>
             <td><b>${esc(I18N.tx(u.name))}</b><small>${esc(u.email)} ${addrLink(u.address)}</small>${u.referredBy || u.invited ? `<small>${u.referredBy ? L(`Davet eden: ${esc(u.referredBy)}`, `Invited by ${esc(u.referredBy)}`) : ""}${u.referredBy && u.invited ? ". " : ""}${u.invited ? L(`${u.invited} kişiyi davet etti`, `Invited ${u.invited}`) : ""}</small>` : ""}</td>
@@ -999,8 +1013,8 @@ async function viewAdmin(app) {
             <td class="r num up">${s ? `+${fmtAmt(s.dailyReward)}` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.pendingReward) : ""}</td>
             <td class="r num">${s ? fmtAmt(s.claimed) : ""}</td>
-            <td class="r num">${fmtAmt(u.usdt)}</td><td class="r num">${fmtAmt(u.mst)}</td></tr>
-          ${open ? `<tr class="adm-detail"><td colspan="7" data-stakes="${u.id}"><span class="note">${L("Yükleniyor…", "Loading…")}</span></td></tr>` : ""}`; }).join("")}
+            <td class="r num">${fmtAmt(u.usdt)}</td><td class="r num">${fmtAmt(u.mst)}</td>${D.tr ? `<td class="r"><button class="btn buy sm" data-grant="${u.id}">${L("USDT gönder", "Send USDT")}</button></td>` : ""}</tr>
+          ${open ? `<tr class="adm-detail"><td colspan="${D.tr ? 8 : 7}" data-stakes="${u.id}"><span class="note">${L("Yükleniyor…", "Loading…")}</span></td></tr>` : ""}`; }).join("")}
         </tbody></table></div>
         <p class="note pad">${L(`Stake ve ödüller ${esc(T)} cinsindendir. Bakiyeler üyenin Solana adresinden okunur. Stake eden bir üyenin satırına tıklayınca stake'leri açılır.`, `Stakes and rewards are in ${esc(T)}. Balances are read from each member's Solana address. Click a staking member's row to see each stake.`)}</p>`
       : `<div class="empty">${D.users.length ? L("Aramaya uyan üye yok.", "No members match.") : L("Henüz üye yok.", "No members yet.")}</div>`}`;
@@ -1009,6 +1023,31 @@ async function viewAdmin(app) {
       clearInterval(D.devTimer);
       D.devTimer = setInterval(() => (live() && tab === "users" ? dev.tick() : clearInterval(D.devTimer)), 1000);
     }
+    $("#trAdd") && ($("#trAdd").onclick = () => askAmount({
+      title: L("Cüzdana USDT ekle", "Add USDT to wallet"),
+      note: L("Hayali USDT'dir; yalnızca bu simülasyonda geçerlidir.", "Imaginary USDT, valid only in this simulation."),
+      confirm: L("Ekle", "Add"),
+      run: async (amount) => {
+        D.tr = await api("POST", "/api/admin/treasury", { amount });
+        toast(L(`${fmtAmt(amount)} USDT eklendi.`, `Added ${fmtAmt(amount)} USDT.`));
+      },
+    }));
+    $$("[data-grant]", body()).forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation();
+      const u = D.users.find((x) => x.id === +b.dataset.grant);
+      askAmount({
+        title: L("Üyeye USDT gönder", "Send USDT to member"),
+        head: `<div class="rows"><div><span>${L("Üye", "Member")}</span><span>${esc(I18N.tx(u.name))} <small class="dim">${esc(u.email)}</small></span></div>
+          <div><span>${L("Cüzdanınızda", "In your wallet")}</span><span class="num">${fmtAmt(D.tr.usdt)} USDT</span></div></div>`,
+        note: L("Tutar üyenin USDT bakiyesine hemen geçer; üye bununla token alıp satabilir ve stake edebilir.", "The amount lands in the member's USDT balance right away; they can buy, sell and stake with it."),
+        confirm: L("Gönder", "Send"),
+        run: async (amount) => {
+          const r = await api("POST", `/api/admin/users/${u.id}/usdt`, { amount });
+          D.tr = r.treasury;
+          toast(L(`${esc(u.email)} hesabına ${fmtAmt(r.amount)} USDT gönderildi.`, `Sent ${fmtAmt(r.amount)} USDT to ${esc(u.email)}.`));
+        },
+      });
+    }));
     const q$ = $("#admQ");
     q$.oninput = () => { D.q = q$.value; const pos = q$.selectionStart; renderUsers(); const n = $("#admQ"); n.focus(); n.setSelectionRange(pos, pos); };
     $$("[data-user]", body()).forEach((r) => {
@@ -1018,6 +1057,23 @@ async function viewAdmin(app) {
     });
     for (const id of D.open) loadStakes(id);
   }
+
+  /** Tutar soran pencere; onaylanınca run(amount) çalışır ve liste yenilenir */
+  async function askAmount({ title, head = "", note, confirm, run }) {
+    const ok = await confirmDialog({
+      title,
+      body: `${head}<label class="field"><span>${L("Tutar", "Amount")}</span><div class="input"><input id="dlgAmt" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">USDT</span></div></label>
+        <div class="chips">${[100, 500, 1000, 5000].map((v) => `<button type="button" class="chip" data-amt="${v}">${fmtAmt(v)}</button>`).join("")}</div>
+        <p class="note">${note}</p>`,
+      confirm,
+    });
+    if (!ok) return;
+    const amount = toApi($("#dlgAmt").value);
+    if (!amount || !(+amount > 0)) return toast(L("Geçerli bir tutar girin.", "Enter a valid amount."), true);
+    try { await run(amount); } catch (e) { return toast(e.message, true); }
+    if (await load()) render();
+  }
+  document.addEventListener("click", (e) => { const c = e.target.closest("#dialog [data-amt]"); if (c) $("#dlgAmt").value = inNum(c.dataset.amt); });
 
   async function loadStakes(id) {
     const rows = await api("GET", `/api/admin/users/${id}/stakes`).catch(() => null);
@@ -1056,12 +1112,38 @@ async function viewAdmin(app) {
   }
 
   function renderSettings() {
+    if (SIM) return renderSimPlans();
     body().innerHTML = `<section class="adm-sec">
       <p class="note">${L("Planlar, işlem ücreti ve alımı durdurma Solana programında tutulur. Bunları yalnızca programın yönetici cüzdanı değiştirebilir; site yalnızca gösterir. Değişiklik yalnızca yeni stake'lere uygulanır.", "Plans, the trading fee and pausing live in the Solana program. Only the program's admin wallet can change them; the site only shows them. Changes apply to new stakes only.")}</p>
       <div class="table-wrap"><table><thead><tr><th>${L("Plan", "Plan")}</th><th class="r">${L("Günlük", "Daily")}</th><th class="r">${L("Kilit", "Lock")}</th><th class="r">${L("Cayma bedeli", "Early-exit fee")}</th><th class="r">${L("En az", "Minimum")}</th><th>${L("Durum", "Status")}</th></tr></thead><tbody>
         ${D.ov.plans.map((p) => `<tr><td>#${p.index + 1}</td><td class="r num">${pct(p.dailyPct, 2)}</td><td class="r">${p.lockDays ? L(`${p.lockDays} gün`, `${p.lockDays} days`) : L("Yok", "None")}</td>
           <td class="r num">${pct(p.earlyPenaltyPct, 2)}</td><td class="r num">${fmtAmt(p.minAmount)} ${esc(T)}</td><td>${p.active ? `<span class="tag ok">${L("Açık", "Open")}</span>` : `<span class="tag">${L("Kapalı", "Closed")}</span>`}</td></tr>`).join("")}
       </tbody></table></div></section>`;
+  }
+
+  function renderSimPlans() {
+    body().innerHTML = `<section class="adm-sec">
+      <p class="note">${L("Stake planlarını buradan değiştirebilirsiniz. Değişiklik yalnızca bundan sonra açılan stake'lere uygulanır; açık stake'ler başladıkları koşulla devam eder.", "Change the staking plans here. Changes apply only to stakes opened from now on; open stakes keep the terms they started with.")}</p>
+      ${D.ov.plans.map((p) => `<form class="plan-edit" data-plan="${p.index}">
+        <b>${L("Plan", "Plan")} #${p.index + 1}</b>
+        <label class="field"><span>${L("Günlük oran", "Daily rate")}</span><div class="input"><input name="dailyPct" inputmode="decimal" value="${inNum(String(p.dailyPct))}"><span class="unit">%</span></div></label>
+        <label class="field"><span>${L("Kilit", "Lock")}</span><div class="input"><input name="lockDays" inputmode="numeric" value="${p.lockDays}"><span class="unit">${L("gün", "days")}</span></div></label>
+        <label class="field"><span>${L("Cayma bedeli", "Early-exit fee")}</span><div class="input"><input name="earlyPenaltyPct" inputmode="decimal" value="${inNum(String(p.earlyPenaltyPct))}"><span class="unit">%</span></div></label>
+        <label class="field"><span>${L("En az stake", "Minimum stake")}</span><div class="input"><input name="minAmount" inputmode="decimal" value="${inNum(String(p.minAmount))}"><span class="unit">${esc(T)}</span></div></label>
+        <label class="check"><input type="checkbox" name="active"${p.active ? " checked" : ""}> ${L("Açık", "Open")}</label>
+        <button class="btn buy">${L("Kaydet", "Save")}</button>
+      </form>`).join("")}</section>`;
+    $$("[data-plan]", body()).forEach((f) => (f.onsubmit = (e) => {
+      e.preventDefault();
+      const d = new FormData(f);
+      busy($("button", f), async () => {
+        await api("POST", `/api/admin/plans/${f.dataset.plan}`, {
+          dailyPct: toApi(d.get("dailyPct")), lockDays: d.get("lockDays"), earlyPenaltyPct: toApi(d.get("earlyPenaltyPct")), minAmount: toApi(d.get("minAmount")), active: d.get("active") === "on",
+        });
+        toast(L("Plan kaydedildi.", "Plan saved."));
+        if (await load()) render();
+      });
+    }));
   }
 
   if (await load()) render();

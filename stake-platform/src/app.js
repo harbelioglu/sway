@@ -62,6 +62,7 @@ function createApp(ctx) {
     token: token.needsSetup(ctx) ? { name: "Token", symbol: "TOKEN", logo: null } : { ...ctx.config.token, ...token.publicInfo(ctx) },
     setupNeeded: token.needsSetup(ctx),
     demoMode: ctx.config.demoMode,
+    memberFaucet: !!ctx.config.memberFaucet,
     chain: { kind: ctx.chain.kind, cluster: ctx.config.chain.cluster, programId: ctx.config.chain.programId || null },
     slippagePct: ctx.config.custody.slippageBps / 100,
     minPayout: ctx.config.custody.minPayout,
@@ -133,7 +134,7 @@ function createApp(ctx) {
   // --- Çekim ---
   app.post("/api/payouts", requireUser, h((req) => custody.requestPayout(ctx, req.user.id, req.body ?? {})));
   app.delete("/api/payouts/:id", requireUser, h((req) => custody.cancelPayout(ctx, req.user.id, Number(req.params.id))));
-  app.post("/api/wallet/faucet", requireUser, h((req) => custody.faucet(ctx, req.user.id)));
+  app.post("/api/wallet/faucet", requireUser, h((req) => custody.memberFaucet(ctx, req.user.id)));
 
   // --- Yönetim ---
   app.use("/api/admin", requireAdmin);
@@ -147,6 +148,10 @@ function createApp(ctx) {
   app.get("/api/admin/users", h(() => admin.users(ctx)));
   app.get("/api/admin/referrals", h(() => admin.referralList(ctx)));
   app.get("/api/admin/users/:id/stakes", h((req) => admin.userStakes(ctx, Number(req.params.id))));
+  app.get("/api/admin/treasury", h((req) => custody.treasury(ctx, req.user.id)));
+  app.post("/api/admin/treasury", h((req) => custody.treasuryAdd(ctx, req.user.id, req.body ?? {})));
+  app.post("/api/admin/users/:id/usdt", h((req) => custody.grantUsdt(ctx, req.user.id, Number(req.params.id), req.body ?? {})));
+  app.post("/api/admin/plans/:index", h((req) => custody.setPlan(ctx, Number(req.params.index), req.body ?? {})));
   app.post("/api/admin/payouts/:id", h((req) => custody.reviewPayout(ctx, req.user.id, Number(req.params.id), !!req.body?.approve)));
 
   app.use("/api", (req, res, next) => next(new AppError(404, "Bulunamadı.")));

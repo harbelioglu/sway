@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v5", off: "stakeDemo.offset.v5", sid: "stakeDemo.sid.v5", blank: "stakeDemo.blank.v5" };
+const K = { db: "stakeDemo.db.v6", off: "stakeDemo.offset.v6", sid: "stakeDemo.sid.v6", blank: "stakeDemo.blank.v6" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -68,7 +68,7 @@ async function seedMarket() {
     if (+acc.balances.USDT.available < 300) { await custody.faucet(ctx, id); acc = await custody.account(ctx, id); }
     try {
       if (r() < 0.6 && +acc.balances.USDT.available > 40) await custody.buy(ctx, id, { usdt: (20 + r() ** 2 * 260).toFixed(2) });
-      else if (+acc.balances.MST.available > 300) await custody.sell(ctx, id, { mst: String(Math.round(200 + r() * 2000)) });
+      else if (+acc.balances.MST.available > 0) await custody.sell(ctx, id, { mst: (+acc.balances.MST.available * (0.1 + r() * 0.4)).toFixed(6) });
     } catch {}
     // Örnek üye: 10 gün önce değil, grafiğin ortasında alıp stake etmiş olsun.
     if (k === 300) {

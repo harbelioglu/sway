@@ -65,7 +65,10 @@ function init(ctx) {
     if (!ctx.config.demoMode) throw new Error("CHAIN_MODE=sim yalnızca DEMO_MODE=true ile kullanılabilir (gerçek para yoktur).");
     // setupDemo: token kurulum sihirbazını denemek için boş başlar
     const blank = !ctx.token && !!ctx.config.setupDemo;
-    ctx.chain = require("./chain/sim").createSimChain(ctx, { blank });
+    const sm = ctx.config.simMarket;
+    const units = (v) => BigInt(Math.round(Number(v) * 1e6));
+    const initial = sm ? { supply: units(sm.supply), reserve: units(sm.reserve), virtualSupply: units(sm.virtualSupply ?? 0) } : undefined;
+    ctx.chain = require("./chain/sim").createSimChain(ctx, { blank, initial });
     if (!blank) token.adopt(ctx, "sim");
     // Yalnızca test: bakiye okumasına ağ gecikmesi ekler (yarış durumlarını denemek için)
     const lag = Number(process.env.SIM_LATENCY_MS || 0);
@@ -431,6 +434,73 @@ function unstake(ctx, userId, address) {
 
 // ---------------------------------------------------------------- Demo
 
+/** Üyenin kendi isteğiyle test USDT alması (MEMBER_FAUCET kapalıyken yalnızca simüle alıcılar kullanır) */
+function memberFaucet(ctx, userId) {
+  if (!ctx.config.memberFaucet) throw bad("USDT'yi yönetici aktarır.");
+  return faucet(ctx, userId);
+}
+
+const simOnly = (ctx) => {
+  if (!ctx.config.demoMode || ctx.chain.kind !== "sim") throw bad("Bu işlem yalnızca simülasyonda yapılabilir.");
+};
+function usdtUnits(v) {
+  const u = C.toUnits(v);
+  if (u === null || u <= 0n) throw bad("Geçerli bir USDT miktarı girin.");
+  if (u > 100_000_000n * C.U) throw bad("Tek seferde en fazla 100.000.000 USDT.");
+  return u;
+}
+
+/** Yöneticinin hayali USDT hazinesi: yöneticinin site adresindeki USDT */
+async function treasury(ctx, adminId) {
+  simOnly(ctx);
+  const address = addressOf(ctx, adminId);
+  const acc = (await ctx.chain.accounts([address])).get(address);
+  return { address, usdt: F(acc.usdt) };
+}
+
+/** Hazineye hayali USDT ekler (simülasyon) */
+function treasuryAdd(ctx, adminId, input) {
+  simOnly(ctx);
+  const amount = usdtUnits(input?.amount);
+  return serial(ctx, adminId, async () => {
+    await ctx.chain.faucet(addressOf(ctx, adminId), amount);
+    return treasury(ctx, adminId);
+  });
+}
+
+/** Yönetici hazinesinden bir üyeye USDT aktarır (simülasyon) */
+function grantUsdt(ctx, adminId, userId, input) {
+  simOnly(ctx);
+  const user = ctx.db.prepare("SELECT id, role FROM users WHERE id = ?").get(userId);
+  if (!user || user.role !== "user") throw bad("Üye bulunamadı.");
+  const amount = usdtUnits(input?.amount);
+  return serial(ctx, adminId, async () => {
+    const signature = await onChain(() => ctx.chain.transfer(signerFor(ctx, adminId), "USDT", addressOf(ctx, userId), amount));
+    log(ctx, userId, "faucet", { usdt: amount, signature });
+    return { amount: F(amount), signature, treasury: await treasury(ctx, adminId) };
+  });
+}
+
+/** Stake planını değiştirir (simülasyon; gerçek ağda planı programın yönetici cüzdanı değiştirir) */
+async function setPlan(ctx, index, input) {
+  simOnly(ctx);
+  const st = await ctx.chain.state();
+  const cur = st.plans[index];
+  if (!cur) throw bad("Plan bulunamadı.");
+  const num = (v, lo, hi, msg) => {
+    const n = Number(String(v ?? "").replace(",", "."));
+    if (!Number.isFinite(n) || n < lo || n > hi) throw bad(msg);
+    return n;
+  };
+  const dailyBps = Math.round(num(input.dailyPct, 0, 10, "Günlük oran %0 ile %10 arasında olmalı.") * 100);
+  const lockDays = Math.round(num(input.lockDays, 0, 3650, "Kilit 0 ile 3650 gün arasında olmalı."));
+  const penaltyBps = Math.round(num(input.earlyPenaltyPct, 0, 90, "Cayma bedeli %0 ile %90 arasında olmalı.") * 100);
+  const minAmount = C.toUnits(String(input.minAmount ?? ""));
+  if (minAmount === null) throw bad("En az stake miktarı geçersiz.");
+  await ctx.chain.setPlan(index, { lockDays, dailyBps, penaltyBps, minAmount, active: input.active !== false });
+  return fmtPlan({ index, lockDays, dailyBps, penaltyBps, minAmount, active: input.active !== false });
+}
+
 function faucet(ctx, userId) {
   if (!ctx.config.demoMode || ctx.chain.kind !== "sim") throw bad("Test USDT yalnızca demoda verilir.");
   return serial(ctx, userId, async () => {
@@ -508,5 +578,6 @@ async function reviewPayout(ctx, adminId, id, approve) {
 
 module.exports = {
   init, signerFor, addressOf, serial, onChain, market, account, history, buy, sell, stake, claim, unstake, faucet,
+  memberFaucet, treasury, treasuryAdd, grantUsdt, setPlan,
   requestPayout, cancelPayout, reviewPayout, fmtPayout, fmtPosition, fmtPlan, accountRaw, base58,
 };

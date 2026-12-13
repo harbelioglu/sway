@@ -13,6 +13,12 @@ function seed(ctx, log = console.log) {
   }
   const adminId = auth.createUser(ctx, { email: email.toLowerCase(), name: "Yönetici", password, role: "admin" });
   ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('seeded', ?)").run(String(ctx.now()));
+  // Simülasyon: yöneticinin hayali USDT hazinesi (üyelere buradan aktarılır)
+  const t = Number(ctx.config.simTreasury || 0);
+  if (ctx.chain?.kind === "sim" && ctx.config.simMarket && t > 0) {
+    const custody = require("./custody");
+    ctx.chain.faucet(custody.addressOf(ctx, adminId), BigInt(Math.round(t * 1e6)));
+  }
   log(`Yönetici hesabı oluşturuldu: ${email}`);
   if (generated) log(`Geçici yönetici şifresi: ${password}  (ADMIN_PASSWORD ile kendiniz belirleyin)`);
   return { adminId, email, password };

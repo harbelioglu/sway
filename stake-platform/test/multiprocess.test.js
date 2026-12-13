@@ -10,7 +10,7 @@ const path = require("node:path");
 function startServer(port, db) {
   const p = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/server.js"], {
     cwd: path.join(__dirname, ".."),
-    env: { ...process.env, PORT: String(port), DB_PATH: db, DEMO_MODE: "true", CHAIN_MODE: "sim", SIM_LATENCY_MS: "250", ADMIN_EMAIL: "admin@test.dev", ADMIN_PASSWORD: "Admin12345" },
+    env: { ...process.env, PORT: String(port), DB_PATH: db, DEMO_MODE: "true", CHAIN_MODE: "sim", SIM_LATENCY_MS: "250", ADMIN_EMAIL: "admin@test.dev", ADMIN_PASSWORD: "Admin12345", MEMBER_FAUCET: "true" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   return new Promise((ok, fail) => {
