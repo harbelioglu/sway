@@ -201,12 +201,13 @@ Programın kendi testleri `solana/` klasöründedir.
   SPK'nın kripto varlık hizmet sağlayıcı düzenlemelerine ve MASAK yükümlülüklerine tabidir.
   Yayına almadan önce hukuki danışmanlık alın.
 
-## Simülasyon modu (sabit arzlı havuz)
+## Simülasyon modu (havuz)
 
 `DEMO_MODE=true` ve `CHAIN_MODE=sim` ile site gerçek para ve blokzincir olmadan çalışır:
 
-- **Toplam arz sabit:** `SIM_SUPPLY` (varsayılan 1.000.000.000). Alım-satımda token basılmaz ve yakılmaz.
-- **Havuz:** `SIM_POOL_TOKENS` (varsayılan 900.000.000) token, `SIM_RESERVE_USDT` (varsayılan 850.000) USDT ile havuza konur. Fiyat = kasadaki USDT ÷ havuzdaki token (başlangıçta ≈ 0,000944). Alımda token havuzdan çıkar, satışta havuza döner; kasa × havuz sabit kalır. 500 USDT'lik işlem fiyatı yaklaşık %0,12 oynatır.
-- **Ödül deposu:** Kalan token (varsayılan 100.000.000) stake ve davet ödülleri için ayrılır. Vadesinden önce bitirilen stake'in cayma bedeli depoya geri döner. Depo bitince ödül çekilemez; Yönetim → Üyeler ve stake sekmesi deponun kaç gün yeteceğini gösterir.
+- **Havuz:** `SIM_SUPPLY` (varsayılan 1.000.000.000) token, `SIM_RESERVE_USDT` (varsayılan 850.000) USDT ile havuza konur. Fiyat = kasadaki USDT ÷ havuzdaki token (başlangıçta 0,00085). Alım-satımda token basılmaz ve yakılmaz: alımda havuzdan çıkar, satışta havuza döner; kasa × havuz sabit kalır. 500 USDT'lik işlem fiyatı yaklaşık %0,12 oynatır.
+- **Ödüller (`SIM_REWARDS`):**
+  - `mint` (varsayılan): stake ve davet ödülleri yeni basılır; arz yalnızca ödüllerle artar, vadesinden önce bitirilen stake'in cayma bedeli yakılır. Ödül basıldıkça havuz değişmez, ama ödül alanlar sattıkça fiyat düşer.
+  - `reserve`: ödüller arzın içinden ayrılan depodan ödenir; `SIM_POOL_TOKENS` (ör. 900.000.000) havuza, kalanı depoya gider. Toplam arz hiç değişmez; depo bitince ödül çekilemez.
 - **Yöneticinin hayali USDT cüzdanı:** `SIM_TREASURY_USDT` (varsayılan 1.000.000). Üyelere USDT buradan aktarılır, yatırma bildirimleri buradan onaylanır.
 - **Kayıtlı USDT adresi:** Üye kayıt olurken USDT adresini girer; çekimler yalnızca bu adrese yapılır, yatırma bildirimleri bu adresten tanınır.

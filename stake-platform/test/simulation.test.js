@@ -5,17 +5,18 @@ const { startApp, client } = require("./helpers");
 
 test("simülasyon: hazine, üyeye USDT aktarımı, alım-satım, plan değişikliği ve çekim talebi", async () => {
   const app = await startApp({
-    simMarket: { supply: "1000000000", poolTokens: "900000000", reserve: "850000" },
+    simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "850000" },
     simTreasury: "1000000",
     memberFaucet: false,
   });
   try {
     const anon = client(app.base);
     const m = (await anon.get("/api/market")).data;
-    assert.ok(Math.abs(m.price - 850000 / 900000000) < 1e-12, String(m.price)); // kasa ÷ havuzdaki token
+    assert.ok(Math.abs(m.price - 850000 / 1000000000) < 1e-12, String(m.price)); // kasa ÷ havuzdaki token = 0,00085
     assert.equal(Number(m.supply), 1_000_000_000);
-    assert.equal(Number(m.pool.tokens), 900_000_000);
-    assert.equal(Number(m.pool.rewardReserve), 100_000_000);
+    assert.equal(Number(m.pool.tokens), 1_000_000_000);
+    assert.equal(m.pool.rewardReserve, null);
+    assert.equal(m.pool.rewardMint, true);
 
     const admin = client(app.base);
     assert.equal((await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" })).status, 200);
@@ -47,7 +48,7 @@ test("simülasyon: hazine, üyeye USDT aktarımı, alım-satım, plan değişikl
     // Toplam arz değişmez: token havuzdan çıkar, basılmaz
     assert.equal(Number(m2.supply), 1_000_000_000);
     const got = Number((await user.get("/api/me/account")).data.balances.MST.available);
-    assert.ok(Math.abs(Number(m2.pool.tokens) - (900_000_000 - got)) < 1e-3);
+    assert.ok(Math.abs(Number(m2.pool.tokens) - (1_000_000_000 - got)) < 1e-3);
     // Satışta token havuza döner, arz yine değişmez
     const sl = await user.post("/api/trade/sell", { mst: String(Math.floor(got / 10)) });
     assert.equal(sl.status, 200, JSON.stringify(sl.data));
@@ -79,7 +80,7 @@ test("simülasyon: hazine, üyeye USDT aktarımı, alım-satım, plan değişikl
 
 test("kayıtlı USDT adresi: kayıtta zorunlu, çekim yalnızca bu adrese, yatırma bildirimleri bu adresten", async () => {
   const app = await startApp({
-    simMarket: { supply: "1000000000", poolTokens: "900000000", reserve: "850000" },
+    simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "850000" },
     simTreasury: "1000000",
     memberFaucet: false,
   });
@@ -131,9 +132,9 @@ test("kayıtlı USDT adresi: kayıtta zorunlu, çekim yalnızca bu adrese, yatı
   }
 });
 
-test("sabit arz: stake ödülü ve cayma bedeli ödül deposundan/deposuna, toplam arz hep 1 milyar", async () => {
+test("ödül deposu modu: stake ödülü ve cayma bedeli ödül deposundan/deposuna, toplam arz hep 1 milyar", async () => {
   const app = await startApp({
-    simMarket: { supply: "1000000000", poolTokens: "900000000", reserve: "850000" },
+    simMarket: { supply: "1000000000", poolTokens: "900000000", reserve: "850000", rewards: "reserve" },
     simTreasury: "1000000",
     memberFaucet: false,
   });
@@ -163,6 +164,42 @@ test("sabit arz: stake ödülü ve cayma bedeli ödül deposundan/deposuna, topl
     const end = (await anon.get("/api/market")).data;
     assert.ok(Math.abs(Number(end.pool.rewardReserve) - Number(after.pool.rewardReserve) - mst * 0.45) < 1);
     assert.equal(Number(end.supply), 1_000_000_000);
+  } finally {
+    await app.close();
+  }
+});
+
+test("ödüller basılır: alım-satımda arz değişmez, stake ödülü yeni basılır, cayma bedeli yakılır", async () => {
+  const app = await startApp({
+    simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "850000", rewards: "mint" },
+    simTreasury: "1000000",
+    memberFaucet: false,
+  });
+  try {
+    const anon = client(app.base);
+    const admin = client(app.base);
+    await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
+    const user = client(app.base);
+    await user.post("/api/auth/register", { email: "m@test.dev", name: "Basım Üye", password: "Sifre12345", payoutAddress: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf" });
+    const uid = (await admin.get("/api/admin/users")).data.find((u) => u.email === "m@test.dev").id;
+    await admin.post(`/api/admin/users/${uid}/usdt`, { amount: "1000" });
+    await user.post("/api/trade/buy", { usdt: "1000" });
+    const m1 = (await anon.get("/api/market")).data;
+    assert.equal(Number(m1.supply), 1_000_000_000); // alımda basım yok
+    const mst = Math.floor(Number((await user.get("/api/me/account")).data.balances.MST.available));
+    await user.post("/api/staking", { planIndex: 0, amount: String(mst) });
+    const pos = (await user.get("/api/me/account")).data.staking.positions[0];
+    app.clock.t += 10 * 86400;
+    assert.equal((await user.post(`/api/staking/${pos.address}/claim`, {})).status, 200);
+    const m2 = (await anon.get("/api/market")).data;
+    const minted = Number(m2.supply) - 1_000_000_000;
+    assert.ok(Math.abs(minted - mst * 0.01 * 10) < 1, String(minted)); // ödül yeni basıldı
+    assert.equal(m2.pool.tokens, m1.pool.tokens); // havuz etkilenmedi
+    assert.equal(m2.price, m1.price);
+    const un = await user.post(`/api/staking/${pos.address}/unstake`);
+    assert.equal(un.status, 200, JSON.stringify(un.data));
+    const m3 = (await anon.get("/api/market")).data;
+    assert.ok(Math.abs(Number(m2.supply) - Number(m3.supply) - mst * 0.45) < 1); // cayma bedeli yakıldı
   } finally {
     await app.close();
   }

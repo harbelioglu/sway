@@ -8,7 +8,7 @@ const auth = require("../src/auth.js");
 const custody = require("../src/custody.js");
 const referrals = require("../src/referrals.js");
 
-const K = { db: "stakeDemo.db.v7", off: "stakeDemo.offset.v7", sid: "stakeDemo.sid.v7", blank: "stakeDemo.blank.v7" };
+const K = { db: "stakeDemo.db.v8", off: "stakeDemo.offset.v8", sid: "stakeDemo.sid.v8", blank: "stakeDemo.blank.v8" };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },

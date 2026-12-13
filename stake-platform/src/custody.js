@@ -95,7 +95,7 @@ function init(ctx) {
     const units = (v) => BigInt(Math.round(Number(v) * 1e6));
     const initial = !sm ? undefined
       : sm.poolTokens != null
-        ? { supply: units(sm.supply), reserve: units(sm.reserve), poolTokens: units(sm.poolTokens) }
+        ? { supply: units(sm.supply), reserve: units(sm.reserve), poolTokens: units(sm.poolTokens), rewardMint: sm.rewards !== "reserve" }
         : { supply: units(sm.supply), reserve: units(sm.reserve), virtualSupply: units(sm.virtualSupply ?? 0) };
     ctx.chain = require("./chain/sim").createSimChain(ctx, { blank, initial });
     if (!blank) token.adopt(ctx, "sim");
@@ -262,7 +262,9 @@ async function market(ctx) {
     supply: F(st.supply),
     virtualSupply: F(st.virtualSupply),
     // Sabit arzlı havuz (simülasyon): havuzdaki token, ödül deposu ve dolaşımdaki token
-    pool: st.poolTokens !== undefined ? { tokens: F(st.poolTokens), rewardReserve: F(st.rewardReserve), circulating: F(st.supply - st.poolTokens - st.rewardReserve) } : null,
+    pool: st.poolTokens !== undefined
+      ? { tokens: F(st.poolTokens), rewardReserve: st.rewardReserve === null ? null : F(st.rewardReserve), rewardMint: st.rewardReserve === null, circulating: F(st.supply - st.poolTokens - (st.rewardReserve ?? 0n)) }
+      : null,
     totalStaked: F(st.totalStaked),
     feePct: st.feeBps / 100,
     paused: st.paused,

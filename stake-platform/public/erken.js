@@ -164,7 +164,9 @@
         ? L(`Havuzda <b>${fmt(T0(), 0)} MST</b>`, `In the pool <b>${fmt(T0(), 0)} MST</b>`)
         : L(`Dolaşımda <b>${fmt(S0(), 0)} MST</b>`, `Circulating <b>${fmt(S0(), 0)} MST</b>`),
       L(`Stake edilen <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`, `Staked <b>${fmt(Number(st.totalStaked) / 1e6, 0)} MST</b>`),
-      POOL()
+      POOL() && st.rewardMint
+        ? L(`Alım-satımda basım <b>yok</b>`, `Minting on trades <b>none</b>`)
+        : POOL()
         ? L(`Toplam arz <b>${fmt(Number(st.supply) / 1e6, 0)} MST, sabit</b>`, `Total supply <b>${fmt(Number(st.supply) / 1e6, 0)} MST, fixed</b>`)
         : L(`Basma yetkisi <b>programda</b>`, `Mint authority <b>held by the program</b>`),
       L(`Satış <b>her zaman açık</b>`, `Selling <b>always open</b>`),
@@ -245,7 +247,7 @@
     const s3 = s2 - (s2 - s1) * 0.6;
     S.story = [
       POOL()
-        ? { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, havuzda ${fmt(T0(), 0)} MST var. Toplam arz sabit; fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and the pool ${fmt(T0(), 0)} MST. Total supply is fixed; the price is ${fmtPrice(priceAtS(s0))} USDT.`) }
+        ? { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, havuzda ${fmt(T0(), 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and the pool ${fmt(T0(), 0)} MST. The price is ${fmtPrice(priceAtS(s0))} USDT.`) }
         : { s: s0, t: L("Bugün", "Today"), d: L(`Kasada ${fmt(R0(), 0)} USDT, dolaşımda ${fmt(s0, 0)} MST var. Fiyat ${fmtPrice(priceAtS(s0))} USDT.`, `The vault holds ${fmt(R0(), 0)} USDT and ${fmt(s0, 0)} MST circulate. The price is ${fmtPrice(priceAtS(s0))} USDT.`) },
       POOL()
         ? { s: s1, t: L("Siz 1.000 USDT ile alıyorsunuz", "You buy with 1,000 USDT"), d: L(`Havuzdan ${fmt(mine, 0)} MST cüzdanınıza geçer, USDT kasaya girer. Fiyat ${fmtPrice(priceAtS(s1))} USDT'ye çıkar.`, `${fmt(mine, 0)} MST move from the pool to your wallet and the USDT goes into the vault. The price rises to ${fmtPrice(priceAtS(s1))} USDT.`) }
@@ -368,7 +370,7 @@
     if (!m.curve) throw new Error("no market");
     return {
       reserve: BigInt(m.curve.reserve), supply: BigInt(m.curve.supply), virtualSupply: BigInt(m.curve.virtualSupply), feeBps: m.curve.feeBps,
-      ...(m.curve.poolTokens != null ? { poolTokens: BigInt(m.curve.poolTokens), circulating: Number(m.pool?.circulating ?? 0) } : {}),
+      ...(m.curve.poolTokens != null ? { poolTokens: BigInt(m.curve.poolTokens), circulating: Number(m.pool?.circulating ?? 0), rewardMint: !!m.pool?.rewardMint } : {}),
       price: m.price, totalStaked: S.M.toUnits(String(m.totalStaked)) ?? 0n, programId: S.cfg.chain?.programId || null,
       plans: m.plans.map((p) => ({ active: p.active, lockDays: p.lockDays, dailyBps: Math.round(p.dailyPct * 100), penaltyBps: Math.round(p.earlyPenaltyPct * 100) })),
     };
@@ -394,17 +396,20 @@
     } catch { S.state = null; }
     if (!S.state) {
       S.preview = true;
-      // Sunucusuz önizleme: simülasyonun başlangıç piyasası (1 milyar sabit arz, 900 milyonu 850.000 USDT ile havuzda)
+      // Sunucusuz önizleme: simülasyonun başlangıç piyasası (1 milyar token 850.000 USDT ile havuzda, ödüller basılır)
       S.state = S.cfg.chain?.kind === "sim"
-        ? { reserve: 850000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 900000000000000n, circulating: 0, price: 850000 / 900000000, feeBps: 100, totalStaked: 0n,
+        ? { reserve: 850000000000n, supply: 1000000000000000n, virtualSupply: 0n, poolTokens: 1000000000000000n, circulating: 0, rewardMint: true, price: 850000 / 1000000000, feeBps: 100, totalStaked: 0n,
           plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] }
         : { reserve: 9900000000n, supply: 100000000000n, virtualSupply: 4900000000000n, price: 0.1, feeBps: 100, totalStaked: 0n,
         plans: [{ active: true, lockDays: 90, dailyBps: 100, penaltyBps: 4500 }] };
     }
     // Sabit arzlı havuz (simülasyon): basım/yakım anlatan metinler havuz metinleriyle değişir, kurucu payı satırları gizlenir.
     if (S.state.poolTokens != null) {
+      const mintMode = !!S.state.rewardMint;
       $$("[data-pool]").forEach((el) => {
-        const v = I18N.en ? el.dataset.poolEn : el.dataset.pool;
+        // Ödüllerin basıldığı modda: data-pool-mint yoksa sayfanın asıl (basım anlatan) metni doğrudur
+        if (mintMode && el.dataset.poolMint === undefined) return;
+        const v = mintMode ? (I18N.en ? el.dataset.poolMintEn : el.dataset.poolMint) : (I18N.en ? el.dataset.poolEn : el.dataset.pool);
         if (!v) el.hidden = true;
         else if (el instanceof SVGElement) el.textContent = v;
         else el.innerHTML = v;

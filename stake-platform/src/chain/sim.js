@@ -83,8 +83,11 @@ function createSimChain(ctx, opts = {}) {
     // Sabit arz: toplam arzın poolTokens kadarı kasadaki USDT ile havuza, kalanı ödül deposuna
     const d = { ...DEFAULTS, ...opts.initial };
     if (d.poolTokens <= 0n || d.poolTokens > d.supply) throw new Error("Havuzdaki token toplam arzdan fazla olamaz");
+    // rewardMint: ödüller yeni basılır (arz yalnızca ödüllerle artar); tüm başlangıç arzı havuzdadır.
+    if (d.rewardMint) d.supply = d.poolTokens;
     put("supply", d.supply);
     put("pool", 1);
+    put("rewardMint", d.rewardMint ? 1 : 0);
     put("virtualSupply", 0);
     put("feeBps", d.feeBps);
     put("paused", 0);
@@ -137,7 +140,7 @@ function createSimChain(ctx, opts = {}) {
       reserve,
       supply,
       virtualSupply,
-      ...(pool ? { poolTokens, rewardReserve: bal(REWARDS, "MST") } : {}),
+      ...(pool ? { poolTokens, rewardReserve: get("rewardMint") === "1" ? null : bal(REWARDS, "MST") } : {}),
       feeBps: Number(get("feeBps")),
       paused: get("paused") === "1",
       totalStaked: BigInt(get("totalStaked")),
@@ -191,9 +194,11 @@ function createSimChain(ctx, opts = {}) {
     return q.tokens;
   };
   const isPool = () => get("pool") === "1";
+  /** Havuz modunda ödüller depodan mı ödenir (true) yoksa yeni mi basılır (false) */
+  const fromReserve = () => isPool() && get("rewardMint") !== "1";
   /** Ödül öder: havuz modunda ödül deposundan aktarılır (arz değişmez), eğri modunda basılır. */
   const mint = (owner, v) => {
-    if (isPool()) {
+    if (fromReserve()) {
       if (bal(REWARDS, "MST") < v) fail("Ödül deposu yetersiz");
       sub(REWARDS, "MST", v);
       add(owner, "MST", v);
@@ -390,7 +395,7 @@ function createSimChain(ctx, opts = {}) {
         sub(STAKE_VAULT, "MST", p.amount);
         if (penalty > 0n) {
           // Havuz modunda cayma bedeli ödül deposuna döner; eğri modunda yakılır
-          if (isPool()) add(REWARDS, "MST", penalty);
+          if (fromReserve()) add(REWARDS, "MST", penalty);
           else put("supply", BigInt(get("supply")) - penalty);
         }
         add(signer.address, "MST", p.amount - penalty);
