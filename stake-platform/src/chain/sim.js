@@ -44,6 +44,8 @@ const STAKE_VAULT = "SimStakeVau1tMST111111111111111111111111";
 // Sabit arzlı havuz modu: alım-satım tokenleri havuzdan, ödüller ödül deposundan
 const POOL = "SimPoo1TokensMST11111111111111111111111111";
 const REWARDS = "SimRewardDeposuMST1111111111111111111111";
+// Yönetici payı: kurulumda toplam arzın bir kısmı yöneticiye ayrılır (yönetici hesabı açılınca ona geçer)
+const ADMIN_ALLOC = "SimYoneticiPayiMST11111111111111111111111";
 const REFERRAL_BPS = 1000n; // programdaki REFERRAL_BPS ile aynı
 const REFERRAL_PLAN = 0;
 
@@ -82,9 +84,10 @@ function createSimChain(ctx, opts = {}) {
   if (get("supply") === undefined && !opts.blank && opts.initial?.poolTokens !== undefined) {
     // Sabit arz: toplam arzın poolTokens kadarı kasadaki USDT ile havuza, kalanı ödül deposuna
     const d = { ...DEFAULTS, ...opts.initial };
-    if (d.poolTokens <= 0n || d.poolTokens > d.supply) throw new Error("Havuzdaki token toplam arzdan fazla olamaz");
-    // rewardMint: ödüller yeni basılır (arz yalnızca ödüllerle artar); tüm başlangıç arzı havuzdadır.
-    if (d.rewardMint) d.supply = d.poolTokens;
+    const adminTokens = d.adminTokens ?? 0n;
+    if (d.poolTokens <= 0n || d.poolTokens + adminTokens > d.supply) throw new Error("Havuzdaki token ve yönetici payı toplam arzdan fazla olamaz");
+    // rewardMint: ödüller yeni basılır (arz yalnızca ödüllerle artar); başlangıç arzı havuz + yönetici payıdır.
+    if (d.rewardMint) d.supply = d.poolTokens + adminTokens;
     put("supply", d.supply);
     put("pool", 1);
     put("rewardMint", d.rewardMint ? 1 : 0);
@@ -95,7 +98,10 @@ function createSimChain(ctx, opts = {}) {
     put("plans", JSON.stringify(d.plans));
     setBal(VAULT, "USDT", d.reserve);
     setBal(POOL, "MST", d.poolTokens);
-    setBal(REWARDS, "MST", d.supply - d.poolTokens);
+    setBal(ADMIN_ALLOC, "MST", adminTokens);
+    put("adminAlloc", adminTokens);
+    put("initialSupply", d.supply);
+    setBal(REWARDS, "MST", d.supply - d.poolTokens - adminTokens);
   } else if (get("supply") === undefined && !opts.blank) {
     const d = { ...DEFAULTS, ...(opts.initial ?? {}) };
     put("supply", d.supply);
@@ -238,6 +244,47 @@ function createSimChain(ctx, opts = {}) {
         }
         return [sig(), sig()];
       });
+    },
+    /** Sabit arzlı havuz kurulumu (simülasyon): toplam arzın havuz kısmı kasadaki USDT ile havuza, yönetici payı yöneticiye */
+    async launchPool(admin, p) {
+      return atomic(() => {
+        if (get("supply") !== undefined) fail("Token zaten kurulu");
+        sub(admin, "USDT", p.reserve);
+        setBal(VAULT, "USDT", p.reserve);
+        put("supply", p.poolTokens + p.adminTokens);
+        put("pool", 1);
+        put("rewardMint", 1);
+        put("virtualSupply", 0);
+        put("feeBps", p.feeBps);
+        put("paused", 0);
+        put("totalStaked", 0);
+        put("adminAlloc", p.adminTokens);
+        put("initialSupply", p.poolTokens + p.adminTokens);
+        put("plans", JSON.stringify(p.plans.map((x) => ({ ...x, minAmount: String(x.minAmount) }))));
+        setBal(POOL, "MST", p.poolTokens);
+        add(admin, "MST", p.adminTokens);
+        if (p.founder && BigInt(p.founder.amount) > 0n) {
+          const t = now();
+          put("founder", JSON.stringify({ beneficiary: p.founder.beneficiary, amount: String(p.founder.amount), dailyBps: p.founder.dailyBps, startTs: t, unlockTs: t + p.founder.lockDays * 86400, released: false }));
+        }
+        return [sig(), sig()];
+      });
+    },
+    /** Kurulumda ayrılan yönetici payını yöneticinin adresine aktarır (bir kez) */
+    async claimAdminAlloc(to) {
+      return atomic(() => {
+        const v = bal(ADMIN_ALLOC, "MST");
+        if (v > 0n) {
+          sub(ADMIN_ALLOC, "MST", v);
+          add(to, "MST", v);
+        }
+        return v;
+      });
+    },
+    /** Kurulumda yöneticiye ayrılan toplam pay */
+    adminAlloc() {
+      const a = BigInt(get("adminAlloc") ?? 0), s = BigInt(get("initialSupply") ?? 0);
+      return { amount: a, sharePct: s > 0n ? Number((a * 1000000n) / s) / 10000 : 0 };
     },
     /** Geliştirici payı: kilit açılınca pay + kilit boyunca biriken ödül basılır (bir kez) */
     async founderAction(kind, signer) {

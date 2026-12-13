@@ -19,6 +19,10 @@ function seed(ctx, log = console.log) {
     const custody = require("./custody");
     ctx.chain.faucet(custody.addressOf(ctx, adminId), BigInt(Math.round(t * 1e6)));
   }
+  if (ctx.chain?.kind === "sim" && ctx.chain.claimAdminAlloc) {
+    const custody = require("./custody");
+    ctx.chain.claimAdminAlloc(custody.addressOf(ctx, adminId));
+  }
   log(`Yönetici hesabı oluşturuldu: ${email}`);
   if (generated) log(`Geçici yönetici şifresi: ${password}  (ADMIN_PASSWORD ile kendiniz belirleyin)`);
   return { adminId, email, password };

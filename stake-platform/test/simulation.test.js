@@ -274,3 +274,75 @@ test("yönetim: bütün stake'ler listesi üye bilgisiyle", async () => {
     await app.close();
   }
 });
+
+test("yönetici payı: kurulumda arzın %10'u yöneticide kalır; üyeye ve tüm üyelere (airdrop) gönderilir", async () => {
+  const app = await startApp({ simMarket: { supply: "1000000000", poolTokens: "900000000", reserve: "8500000", adminSharePct: "10" }, simTreasury: "1000000", memberFaucet: false });
+  try {
+    const admin = client(app.base);
+    await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
+    let w = (await admin.get("/api/admin/tokens")).data;
+    assert.equal(+w.mst, 100000000);
+    assert.equal(+w.initial, 100000000);
+    assert.equal(w.sharePct, 10);
+    const st = await app.ctx.chain.state();
+    assert.equal(st.supply, 1000000000n * 1000000n);
+    assert.equal(st.poolTokens, 900000000n * 1000000n);
+
+    const ids = [];
+    const users = [];
+    for (const [i, a] of ["TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf", "TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW"].entries()) {
+      const u = client(app.base);
+      const r = await u.post("/api/auth/register", { email: `ad${i}@test.dev`, name: `Üye ${i}`, password: "Sifre12345", payoutAddress: a, payoutNetwork: "TRX" });
+      ids.push(r.data.user.id);
+      users.push(u);
+    }
+    assert.equal((await users[0].post("/api/admin/tokens/send", { to: "all", amount: "1" })).status, 403);
+    assert.equal((await admin.post("/api/admin/tokens/send", { to: [ids[0]], amount: "0" })).status, 400);
+    assert.equal((await admin.post("/api/admin/tokens/send", { to: [999], amount: "5" })).status, 400);
+    assert.equal((await admin.post("/api/admin/tokens/send", { to: "all", amount: "60000000" })).status, 400); // 2 × 60M > 100M
+
+    let r = await admin.post("/api/admin/tokens/send", { to: [ids[0]], amount: "5000" });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    r = await admin.post("/api/admin/tokens/send", { to: "all", amount: "1000" });
+    assert.equal(r.data.count, 2);
+    assert.equal(+r.data.total, 2000);
+    assert.equal(+r.data.wallet.mst, 100000000 - 7000);
+    assert.equal(+r.data.wallet.sent, 7000);
+
+    const a0 = (await users[0].get("/api/me/account")).data;
+    assert.equal(+a0.balances.MST.available, 6000);
+    const h = (await users[1].get("/api/me/history")).data;
+    assert.ok(h.activity.some((x) => x.kind === "airdrop" && +x.mst === 1000));
+    // üye aldığı tokeni stake edebilir; arz değişmez
+    assert.equal((await users[0].post("/api/staking", { planIndex: 0, amount: "6000" })).status, 200);
+    assert.equal((await app.ctx.chain.state()).supply, 1000000000n * 1000000n);
+  } finally {
+    await app.close();
+  }
+});
+
+test("kurulum (sabit arz): toplam arz, likidite ve yönetici payı seçilir", async () => {
+  const app = await startApp({ setupDemo: true, simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "8500000" } });
+  try {
+    const admin = client(app.base);
+    await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
+    const input = { name: "Acme Coin", symbol: "ACME", totalSupply: "1000000000", liquidity: "8500000", adminSharePct: "15" };
+    assert.equal((await admin.post("/api/admin/setup/prepare", { ...input, adminSharePct: "95" })).status, 400);
+    const pre = await admin.post("/api/admin/setup/prepare", input);
+    assert.equal(pre.status, 200, JSON.stringify(pre.data));
+    const s = pre.data.summary;
+    assert.equal(s.pool, true);
+    assert.equal(s.adminTokens, 150000000);
+    assert.equal(s.poolTokens, 850000000);
+    assert.ok(Math.abs(s.startPrice - 0.01) < 1e-12);
+    assert.equal((await admin.post("/api/admin/setup/complete", input)).status, 200);
+    const w = (await admin.get("/api/admin/tokens")).data;
+    assert.equal(+w.mst, 150000000);
+    assert.equal(w.sharePct, 15);
+    const st = await app.ctx.chain.state();
+    assert.equal(st.poolTokens, 850000000n * 1000000n);
+    assert.equal(st.reserve, 8500000n * 1000000n);
+  } finally {
+    await app.close();
+  }
+});

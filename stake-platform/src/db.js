@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS payouts_user ON payouts(user_id, id);
 CREATE TABLE IF NOT EXISTS activity (
   id         INTEGER PRIMARY KEY,
   user_id    INTEGER REFERENCES users(id),
-  kind       TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'stake', 'claim', 'compound', 'claim_usdt', 'unstake', 'payout', 'faucet', 'referral')),
+  kind       TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'stake', 'claim', 'compound', 'claim_usdt', 'unstake', 'payout', 'faucet', 'referral', 'airdrop')),
   usdt       INTEGER NOT NULL DEFAULT 0,
   mst        INTEGER NOT NULL DEFAULT 0,
   fee        INTEGER NOT NULL DEFAULT 0,
@@ -120,10 +120,10 @@ function openDb(file) {
   return db;
 }
 
-/** Eski veritabanları: activity tablosunun izin verilen işlem türlerine 'referral' eklenir. */
+/** Eski veritabanları: activity tablosunun izin verilen işlem türlerine 'referral' ve 'airdrop' eklenir. */
 function migrate(db) {
   const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'activity'").get();
-  if (!row || row.sql.includes("'referral'")) return;
+  if (!row || row.sql.includes("'airdrop'")) return;
   db.exec(`BEGIN;
     ALTER TABLE activity RENAME TO activity_old;
     DROP INDEX IF EXISTS activity_time;

@@ -63,13 +63,14 @@ function toast(msg, err = false) {
 }
 
 /** Basit onay diyaloğu. Onaylanırsa true döner. */
-function confirmDialog({ title, body, confirm, danger = false }) {
+function confirmDialog({ title, body, confirm, danger = false, onOpen }) {
   const d = $("#dialog");
   d.innerHTML = `<form method="dialog" class="dlg">
     <h2>${esc(title)}</h2>${body}
     <div class="dlg-actions"><button class="btn ghost" value="no">${L("Vazgeç", "Cancel")}</button>
     <button class="btn ${danger ? "sell" : ""}" value="yes">${esc(confirm)}</button></div></form>`;
   d.showModal();
+  onOpen?.();
   return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true }));
 }
 
@@ -328,6 +329,7 @@ const KIND = {
   buy: () => L("Alım", "Buy"), sell: () => L("Satım", "Sell"), stake: () => "Stake", claim: () => L("Ödül", "Reward"), compound: () => L("Ödül stake'e eklendi", "Reward restaked"),
   claim_usdt: () => L("Ödül USDT olarak", "Reward as USDT"), unstake: () => L("Stake bitti", "Stake ended"), payout: () => L("Çekim gönderildi", "Withdrawal sent"), faucet: () => L("USDT yüklendi", "USDT added"),
   referral: () => L("Referans ödülü (stake)", "Referral reward (staked)"),
+  airdrop: () => L("Airdrop (yöneticiden)", "Airdrop (from admin)"),
 };
 
 // ---------------------------------------------------------------- Piyasa
@@ -1118,8 +1120,9 @@ async function viewAdmin(app) {
   const SIM = S.config.chain.kind === "sim";
   async function load() {
     const [ov, pay, users, refs, m, tr, dep, stakes, depAddr] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/payouts"), api("GET", "/api/admin/users"), api("GET", "/api/admin/referrals"), api("GET", "/api/market"), SIM ? api("GET", "/api/admin/treasury") : null, SIM ? api("GET", "/api/admin/deposits") : [], api("GET", "/api/admin/stakes").catch(() => []), SIM ? api("GET", "/api/admin/deposit-addresses").catch(() => ({})) : {}]);
+    const tk = SIM ? await api("GET", "/api/admin/tokens").catch(() => null) : null;
     if (!live()) return false;
-    Object.assign(D, { ov, pay, users, refs, m, tr, dep, stakes, depAddr });
+    Object.assign(D, { ov, pay, users, refs, m, tr, dep, stakes, depAddr, tk });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
       ? `<span class="tag warn">${L("Simülasyon", "Simulation")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
@@ -1284,6 +1287,12 @@ async function viewAdmin(app) {
         <div><span>${L("Hayali USDT cüzdanınız", "Your imaginary USDT wallet")}</span><b class="num">${fmtAmt(D.tr.usdt)} <small>USDT</small></b>
           <small>${L("Üyelere aktardığınız USDT buradan düşer. Simülasyondur, gerçek para değildir.", "USDT you send to members comes from here. It's a simulation, not real money.")}</small></div>
         <button class="btn ghost" id="trAdd">${L("Cüzdana USDT ekle", "Add USDT to wallet")}</button></div>` : ""}
+      ${D.tk ? `<div class="adm-treasury tk">
+        <div><span>${L(`${esc(T)} cüzdanınız`, `Your ${esc(T)} wallet`)}</span><b class="num">${fmtAmt(D.tk.mst)} <small>${esc(T)}</small></b>
+          <small>${+D.tk.initial > 0 ? L(`Kurulumda size ayrılan pay: ${fmtAmt(D.tk.initial)} ${esc(T)} (pay oranı: ${pct(D.tk.sharePct, 2)}).`, `Allocated to you at launch: ${fmtAmt(D.tk.initial)} ${esc(T)} (${pct(D.tk.sharePct, 2)} of supply).`) : L("Kurulumda size pay ayrılmadı.", "No allocation was set at launch.")}
+          ${+D.tk.sent > 0 ? L(` Bugüne kadar üyelere ${fmtAmt(D.tk.sent)} ${esc(T)} gönderdiniz.`, ` You've sent ${fmtAmt(D.tk.sent)} ${esc(T)} to members so far.`) : ""}
+          ${L(" Üyelere tek tek ya da hepsine birden (airdrop) gönderebilirsiniz.", " Send to members one by one, or to all of them at once (airdrop).")}</small></div>
+        <button class="btn" id="tkAll"${D.users.length ? "" : " disabled"}>${L("Tüm üyelere airdrop", "Airdrop to all members")}</button></div>` : ""}
       ${dev ? `<div class="adm-dev">${dev.html}</div>` : ""}
       <div class="adm-bigs">
         ${big(L("Bugün ödenecek toplam ödül", "Total reward due today"), `${fmtAmt(st.dailyReward)} <small>${esc(T)}</small>`, `${usdOf(st.dailyReward)}. ${L("Süren bütün stake'lerin günlük ödülü", "Daily reward of all running stakes")}`, "accent")}
@@ -1308,7 +1317,7 @@ async function viewAdmin(app) {
             <td class="r num up">${s ? `+${fmtAmt(s.dailyReward)}` : ""}</td>
             <td class="r num">${s ? fmtAmt(s.pendingReward) : ""}</td>
             <td class="r num">${s ? fmtAmt(s.claimed) : ""}</td>
-            <td class="r num">${fmtAmt(u.usdt)}</td><td class="r num">${fmtAmt(u.mst)}</td>${D.tr ? `<td class="r"><button class="btn buy sm" data-grant="${u.id}">${L("USDT gönder", "Send USDT")}</button></td>` : ""}</tr>
+            <td class="r num">${fmtAmt(u.usdt)}</td><td class="r num">${fmtAmt(u.mst)}</td>${D.tr ? `<td class="r"><div class="adm-acts"><button class="btn buy sm" data-grant="${u.id}">${L("USDT gönder", "Send USDT")}</button>${D.tk ? `<button class="btn ghost sm" data-tok="${u.id}">${L(`${esc(T)} gönder`, `Send ${esc(T)}`)}</button>` : ""}</div></td>` : ""}</tr>
           ${open ? `<tr class="adm-detail"><td colspan="${D.tr ? 8 : 7}" data-stakes="${u.id}"><span class="note">${L("Yükleniyor…", "Loading…")}</span></td></tr>` : ""}`; }).join("")}
         </tbody></table></div>
         <p class="note pad">${L(`Stake ve ödüller ${esc(T)} cinsindendir. Bakiyeler üyenin Solana adresinden okunur. Stake eden bir üyenin satırına tıklayınca stake'leri açılır.`, `Stakes and rewards are in ${esc(T)}. Balances are read from each member's Solana address. Click a staking member's row to see each stake.`)}</p>`
@@ -1344,6 +1353,41 @@ async function viewAdmin(app) {
         },
       });
     }));
+    $$("[data-tok]", body()).forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation();
+      const u = D.users.find((x) => x.id === +b.dataset.tok);
+      askAmount({
+        unit: T, chips: [1000, 10000, 100000, 1000000],
+        title: L(`Üyeye ${T} gönder`, `Send ${T} to member`),
+        head: `<div class="rows"><div><span>${L("Üye", "Member")}</span><span>${esc(I18N.tx(u.name))} <small class="dim">${esc(u.email)}</small></span></div>
+          <div><span>${L("Cüzdanınızda", "In your wallet")}</span><span class="num">${fmtAmt(D.tk.mst)} ${esc(T)}</span></div></div>`,
+        note: L(`Tokenler sizin ${esc(T)} cüzdanınızdan üyenin bakiyesine hemen geçer; üye satabilir ya da stake edebilir.`, `The tokens move from your ${esc(T)} wallet to the member's balance right away; they can sell or stake them.`),
+        confirm: L("Gönder", "Send"),
+        run: async (amount) => {
+          const r = await api("POST", "/api/admin/tokens/send", { to: [u.id], amount });
+          D.tk = r.wallet;
+          toast(L(`${esc(u.email)} hesabına ${fmtAmt(r.amount)} ${esc(T)} gönderildi.`, `Sent ${fmtAmt(r.amount)} ${esc(T)} to ${esc(u.email)}.`));
+        },
+      });
+    }));
+    $("#tkAll") && ($("#tkAll").onclick = () => {
+      const n = D.users.length;
+      askAmount({
+        unit: T, chips: [100, 1000, 10000, 100000],
+        title: L("Tüm üyelere airdrop", "Airdrop to all members"),
+        head: `<div class="rows"><div><span>${L("Alıcı", "Recipients")}</span><span>${L(`${n} üye`, `${n} members`)}</span></div>
+          <div><span>${L("Cüzdanınızda", "In your wallet")}</span><span class="num">${fmtAmt(D.tk.mst)} ${esc(T)}</span></div></div>`,
+        label: L("Üye başına miktar", "Amount per member"),
+        live: (v) => (+v > 0 ? L(`Toplam: ${fmtAmt(v * n)} ${esc(T)}`, `Total: ${fmtAmt(v * n)} ${esc(T)}`) : ""),
+        note: L("Her üyeye aynı miktar gönderilir ve toplam cüzdanınızdan düşer. Geri alınamaz.", "Every member gets the same amount and the total comes out of your wallet. This can't be undone."),
+        confirm: L("Gönder", "Send"),
+        run: async (amount) => {
+          const r = await api("POST", "/api/admin/tokens/send", { to: "all", amount });
+          D.tk = r.wallet;
+          toast(L(`${r.count} üyeye ${fmtAmt(r.amount)} ${esc(T)} gönderildi (toplam ${fmtAmt(r.total)}).`, `Sent ${fmtAmt(r.amount)} ${esc(T)} to ${r.count} members (total ${fmtAmt(r.total)}).`));
+        },
+      });
+    });
     const q$ = $("#admQ");
     q$.oninput = () => { D.q = q$.value; const pos = q$.selectionStart; renderUsers(); const n = $("#admQ"); n.focus(); n.setSelectionRange(pos, pos); };
     $$("[data-user]", body()).forEach((r) => {
@@ -1355,12 +1399,14 @@ async function viewAdmin(app) {
   }
 
   /** Tutar soran pencere; onaylanınca run(amount) çalışır ve liste yenilenir */
-  async function askAmount({ title, head = "", note, confirm, run }) {
+  async function askAmount({ title, head = "", note, confirm, run, unit = "USDT", chips = [100, 500, 1000, 5000], label, live: preview }) {
     const ok = await confirmDialog({
       title,
-      body: `${head}<label class="field"><span>${L("Tutar", "Amount")}</span><div class="input"><input id="dlgAmt" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">USDT</span></div></label>
-        <div class="chips">${[100, 500, 1000, 5000].map((v) => `<button type="button" class="chip" data-amt="${v}">${fmtAmt(v)}</button>`).join("")}</div>
+      body: `${head}<label class="field"><span>${label || L("Tutar", "Amount")}</span><div class="input"><input id="dlgAmt" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">${esc(unit)}</span></div></label>
+        <div class="chips">${chips.map((v) => `<button type="button" class="chip" data-amt="${v}">${fmtAmt(v)}</button>`).join("")}</div>
+        ${preview ? `<p class="note dlg-live" id="dlgLive"></p>` : ""}
         <p class="note">${note}</p>`,
+      onOpen: preview ? () => { const i = $("#dlgAmt"), o = $("#dlgLive"); const up = () => (o.textContent = preview(+toApi(i.value) || 0)); i.addEventListener("input", up); $("#dialog .dlg").addEventListener("click", (e) => { if (e.target.closest("[data-amt]")) setTimeout(up); }); } : undefined,
       confirm,
     });
     if (!ok) return;
@@ -1397,7 +1443,8 @@ async function viewAdmin(app) {
         ${D.m?.pool ? `<div><span>${D.m.pool.rewardMint ? L("Toplam arz (ödüllerle artar)", "Total supply (grows with rewards)") : L("Toplam arz (sabit)", "Total supply (fixed)")}</span><span class="num">${fmtAmt(o.pool.supply)} ${esc(T)}</span></div>
           <div><span>${L("Havuzdaki", "In the pool")}</span><span class="num">${fmtAmt(D.m.pool.tokens)} ${esc(T)}</span></div>
           ${D.m.pool.rewardReserve != null ? `<div><span>${L("Ödül deposu", "Reward reserve")}</span><span class="num">${fmtAmt(D.m.pool.rewardReserve)} ${esc(T)}</span></div>` : ""}
-          <div><span>${L("Üyelerin elinde ve stake'te", "Held and staked by members")}</span><span class="num">${fmtAmt(D.m.pool.circulating)} ${esc(T)}</span></div>`
+          ${D.tk ? `<div><span>${L("Yönetici cüzdanında", "In the admin wallet")}</span><span class="num">${fmtAmt(D.tk.mst)} ${esc(T)}</span></div>` : ""}
+          <div><span>${D.tk ? L("Üyelerin elinde ve stake'te", "Held and staked by members") : L("Havuz dışında", "Outside the pool")}</span><span class="num">${fmtAmt(D.tk ? Math.max(0, +D.m.pool.circulating - +D.tk.mst) : D.m.pool.circulating)} ${esc(T)}</span></div>`
         : `<div><span>${L("Dolaşımdaki", "Supply")} ${esc(T)}</span><span class="num">${fmtAmt(o.pool.supply)}</span></div>`}
         <div><span>${L("Stake edilen", "Staked")}</span><span class="num">${fmtAmt(o.pool.totalStaked)} ${esc(T)}</span></div>
         <div><span>${L("Son 24 saatteki işlem", "Trades in 24h")}</span><span class="num">${o.trades24h}</span></div>
@@ -1657,6 +1704,8 @@ function readLogo(file) {
 
 async function viewSetup(app) {
   const sim = S.config.chain.kind === "sim";
+  // Simülasyon (sabit arz): toplam arz, likidite ve yönetici payı seçilir; alım-satım havuzdan yapılır.
+  const POOL = sim && !!S.config.fixedSupply;
   const st = { wallet: null, provider: null, logo: null, summary: null, err: null };
   const MOTIONS = [
     ["mid", L("Dengeli", "Balanced"), L("500 USDT'lik alım ya da satım fiyatı ~%0,5 oynatır", "A 500 USDT buy or sell moves the price ~0.5%")],
@@ -1665,7 +1714,9 @@ async function viewSetup(app) {
   ];
   app.innerHTML = `
     <div class="page-head"><div><h1>${L("Tokeninizi kurun", "Set up your token")}</h1>
-      <p>${L("Bir kez yapılır. Cüzdanınız imzalar ve ağ ücretlerini öder; sonrasında alımda basım, satımda yakım, stake ve davet ödülleri kendiliğinden işler.", "You do this once. Your wallet signs and pays the network fees; after that, minting on buys, burning on sells, staking and invite rewards run on their own.")}</p></div></div>
+      <p>${POOL
+        ? L("Bir kez yapılır. Toplam arzın yönetici payı dışında kalanı, koyduğunuz likiditeyle havuza girer; alım ve satımlar bu havuzdan yapılır, stake ve davet ödülleri kendiliğinden işler.", "You do this once. Everything except the admin share goes into the pool with the liquidity you add; buys and sells trade against it, and staking and invite rewards run on their own.")
+        : L("Bir kez yapılır. Cüzdanınız imzalar ve ağ ücretlerini öder; sonrasında alımda basım, satımda yakım, stake ve davet ödülleri kendiliğinden işler.", "You do this once. Your wallet signs and pays the network fees; after that, minting on buys, burning on sells, staking and invite rewards run on their own.")}</p></div></div>
     <div class="setup">
       <form class="setup-form" id="setupForm" autocomplete="off" novalidate>
         <section class="panel setup-step"><h2>${L("Cüzdan", "Wallet")}</h2>
@@ -1684,7 +1735,15 @@ async function viewSetup(app) {
           </div>
           <p class="note">${L("Logo kare olarak 256 px'e küçültülür. Ad, sembol ve logo Solana'daki token bilgisine yazılır.", "The logo is cropped square to 256 px. Name, symbol and logo are written to the token's Solana metadata.")}</p>
         </section>
-        <section class="panel setup-step"><h2>${L("Fiyat ve başlangıç arzı", "Price and starting supply")}</h2>
+        ${POOL ? `<section class="panel setup-step"><h2>${L("Arz, likidite ve yönetici payı", "Supply, liquidity and admin share")}</h2>
+          <div class="grid2">
+            <label class="field"><span>${L("Toplam arz", "Total supply")}</span><div class="input"><input name="totalSupply" inputmode="decimal" value="${inNum("1000000000")}"><span class="unit" data-sym>TOKEN</span></div></label>
+            <label class="field"><span>${L("Likidite (kasaya konacak)", "Liquidity (into the vault)")}</span><div class="input"><input name="liquidity" inputmode="decimal" value="${inNum("8500000")}"><span class="unit">USDT</span></div></label>
+          </div>
+          <label class="field share-field"><span>${L("Yönetici payı (toplam arzın yüzdesi)", "Admin share (percent of total supply)")}</span>
+            <div class="share-row"><input type="range" id="shareRange" min="0" max="50" step="1" value="10" aria-label="${L("Yönetici payı", "Admin share")}"><div class="input"><input name="adminSharePct" inputmode="decimal" value="10"><span class="unit">%</span></div></div></label>
+          <p class="note">${L("Yönetici payı sizin token cüzdanınızda kalır; yönetim panelinden üyelere tek tek ya da hepsine birden (airdrop) gönderebilir, satabilir ya da stake edebilirsiniz. Kalan arz likiditeyle havuza girer ve başlangıç fiyatı likidite ÷ havuzdaki token olur. Pay büyüdükçe havuz küçülür: fiyat yükselir ama işlemler fiyatı daha çok oynatır.", "The admin share stays in your token wallet; from the admin panel you can send it to members one by one or all at once (airdrop), sell it or stake it. The rest goes into the pool with the liquidity, and the starting price is liquidity ÷ tokens in the pool. A larger share means a smaller pool: a higher price, but trades move it more.")}</p>
+        </section>` : `<section class="panel setup-step"><h2>${L("Fiyat ve başlangıç arzı", "Price and starting supply")}</h2>
           <div class="grid2">
             <label class="field"><span>${L("Başlangıç fiyatı", "Starting price")}</span><div class="input"><input name="price" inputmode="decimal" value="${inNum("0.1")}"><span class="unit">USDT</span></div></label>
             <label class="field"><span>${L("Başlangıç arzı (size verilir)", "Starting supply (yours)")}</span><div class="input"><input name="initialSupply" inputmode="decimal" value="${inNum("1000")}"><span class="unit" data-sym>TOKEN</span></div></label>
@@ -1692,7 +1751,7 @@ async function viewSetup(app) {
           <fieldset class="motion"><legend>${L("Fiyat hareketi", "Price movement")}</legend>
             ${MOTIONS.map(([v, t, d], i) => `<label><input type="radio" name="motion" value="${v}"${i === 0 ? " checked" : ""}><b>${t}</b><span>${d}</span></label>`).join("")}</fieldset>
           <p class="note">${L("Başlangıç arzı alıcıların alabileceği miktarı sınırlamaz: her alımda yeni token basılır, her satışta yakılır. Bu tokenler size verilir ve karşılığı olan USDT'yi siz kasaya koyarsınız; düşük tutarsanız (ör. 1.000) kasaya daha az USDT koyarsınız. Fiyatın ne kadar oynayacağını başlangıç arzı değil, “Fiyat hareketi” seçimi belirler.", "The starting supply doesn't limit how much buyers can get: every buy mints new tokens, every sale burns them. These tokens are yours and you put the matching USDT into the vault; keep it low (e.g. 1,000) and you put in less USDT. How much the price moves is set by “Price movement”, not by the starting supply.")}</p>
-        </section>
+        </section>`}
         <section class="panel setup-step"><h2>${L("Geliştirici payı", "Developer allocation")}</h2>
           <div class="grid2">
             <label class="field"><span>${L("Miktar", "Amount")}</span><div class="input"><input name="devAmount" inputmode="decimal" value="0"><span class="unit" data-sym>TOKEN</span></div></label>
@@ -1706,7 +1765,7 @@ async function viewSetup(app) {
         <div class="rows" id="sumRows"><div><span>${L("Bilgileri girin", "Fill in the details")}</span><span></span></div></div>
         <div id="sumWarn"></div>
         <button class="btn block" id="launch" type="button">${L("Tokeni oluştur", "Create token")}</button>
-        <p class="note" id="launchNote">${sim ? L("Demo: işlem gerçekleşmez, taklit zincirde kurulur.", "Demo: nothing real happens; it's set up on the simulated chain.") : L("İki işlem imzalanır: tokeni oluşturma ve ilk likidite. Ağ ücreti yaklaşık 0,03 SOL.", "You'll sign two transactions: creating the token and the first liquidity. Network fee about 0.03 SOL.")}</p>
+        <p class="note" id="launchNote">${POOL ? L("Simülasyon: kasaya konacak hayali USDT otomatik eklenir.", "Simulation: the imaginary USDT for the vault is added automatically.") : sim ? L("Demo: işlem gerçekleşmez, taklit zincirde kurulur.", "Demo: nothing real happens; it's set up on the simulated chain.") : L("İki işlem imzalanır: tokeni oluşturma ve ilk likidite. Ağ ücreti yaklaşık 0,03 SOL.", "You'll sign two transactions: creating the token and the first liquidity. Network fee about 0.03 SOL.")}</p>
       </div></aside>
     </div>`;
 
@@ -1719,6 +1778,9 @@ async function viewSetup(app) {
       logo: st.logo,
       price: toApi(f.get("price") || ""),
       initialSupply: toApi(f.get("initialSupply") || ""),
+      totalSupply: toApi(f.get("totalSupply") || ""),
+      liquidity: toApi(f.get("liquidity") || ""),
+      adminSharePct: toApi(f.get("adminSharePct") || "0") || "0",
       motion: f.get("motion"),
       devAmount: toApi(f.get("devAmount") || "0") || "0",
       devWallet: String(f.get("devWallet") || "").trim() || undefined,
@@ -1739,6 +1801,23 @@ async function viewSetup(app) {
       return;
     }
     const sy = esc(s.symbol);
+    if (s.pool) {
+      $("#sumRows").innerHTML = `
+        <div><span>${L("Başlangıç fiyatı", "Starting price")}</span><b class="num">${fmtPrice(s.startPrice)} USDT</b></div>
+        <div><span>${L("Toplam arz", "Total supply")}</span><span class="num">${fmtAmt(s.totalSupply)} ${sy}</span></div>
+        <div><span>${L("Havuza giren", "Into the pool")}</span><span class="num">${fmtAmt(s.poolTokens)} ${sy}</span></div>
+        <div><span>${L(`Yönetici payı (${pct(s.adminSharePct, 2)})`, `Admin share (${pct(s.adminSharePct, 2)})`)}</span><b class="num">${fmtAmt(s.adminTokens)} ${sy}</b></div>
+        <div><span>${L("Kasaya konacak", "Into the vault")}</span><b class="num">${fmtAmt(s.reserveUsdt)} USDT</b></div>
+        <div><span>${L("500 USDT alımın etkisi", "Impact of a 500 USDT buy")}</span><span class="num">+${pct(s.impact500 * 100, 3)}</span></div>
+        <div><span>${L("İşlem ücreti", "Trading fee")}</span><span>${pct(s.feePct, 0)}</span></div>
+        <div><span>${L("Stake planı", "Staking plan")}</span><span>${s.plan.lockDays} ${L("gün", "days")}, ${L("günlük", "daily")} ${pct(s.plan.dailyPct, 0)}</span></div>
+        ${s.dev ? `<div><span>${L("Geliştirici payı", "Developer allocation")}</span><span class="num">${fmtAmt(s.dev.amount)} ${sy}</span></div>
+        <div><span>${L(`${s.dev.lockDays} gün sonra basılacak`, `Minted after ${s.dev.lockDays} days`)}</span><b class="num">${fmtAmt(s.dev.total)} ${sy}</b></div>` : ""}`;
+      $("#sumWarn").innerHTML = s.adminSharePct > 20
+        ? `<div class="warn">${L(`Yönetici payı yüksek (toplam arzın ${pct(s.adminSharePct, 0)} kadarı). Bu tokenler havuza satılırsa ödeme alıcıların kasaya koyduğu USDT'den yapılır ve fiyat sert düşer.`, `The admin share is ${pct(s.adminSharePct, 0)} of supply. If it's sold into the pool, payment comes from the buyers' USDT in the vault and the price drops sharply.`)}</div>`
+        : "";
+      return;
+    }
     $("#sumRows").innerHTML = `
       <div><span>${L("Başlangıç fiyatı", "Starting price")}</span><b class="num">${fmtPrice(s.startPrice)} USDT</b></div>
       <div><span>${L("Size verilecek", "You receive")}</span><span class="num">${fmtAmt(s.initialSupply)} ${sy}</span></div>
@@ -1762,7 +1841,7 @@ async function viewSetup(app) {
     t = setTimeout(async () => {
       const my = ++seq;
       const x = input();
-      if (!x.name || !x.symbol || !x.price || !x.initialSupply) { st.summary = null; st.err = null; return renderSum(); }
+      if (!x.name || !x.symbol || (POOL ? !x.totalSupply || !x.liquidity : !x.price || !x.initialSupply)) { st.summary = null; st.err = null; return renderSum(); }
       try {
         const r = await api("POST", "/api/admin/setup/prepare", { ...x, logo: undefined });
         if (my !== seq) return;
@@ -1775,6 +1854,11 @@ async function viewSetup(app) {
     }, 350);
   };
   form.addEventListener("input", refresh);
+  if (POOL) {
+    const r = $("#shareRange"), n = form.elements.adminSharePct;
+    r.oninput = () => { n.value = inNum(r.value); refresh(); };
+    n.addEventListener("input", () => { const v = +toApi(n.value); if (v >= 0 && v <= 50) r.value = String(v); });
+  }
   $("#logoFile").onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -1809,7 +1893,7 @@ async function viewSetup(app) {
     if (!s) throw new Error(st.err || L("Bilgileri tamamlayın.", "Complete the details."));
     const ok = await confirmDialog({
       title: L(`${s.symbol} oluşturulsun mu?`, `Create ${s.symbol}?`),
-      body: `<p>${L("Bu işlem geri alınamaz. Ad, sembol, başlangıç fiyatı ve geliştirici payı sonradan değiştirilemez.", "This can't be undone. Name, symbol, starting price and the developer allocation can't be changed later.")}</p>`,
+      body: `<p>${POOL ? L(`Bu işlem geri alınamaz. Ad, sembol, toplam arz, likidite ve yönetici payı (${fmtAmt(s.adminTokens)} ${esc(s.symbol)}) sonradan değiştirilemez.`, `This can't be undone. Name, symbol, total supply, liquidity and the admin share (${fmtAmt(s.adminTokens)} ${esc(s.symbol)}) can't be changed later.`) : L("Bu işlem geri alınamaz. Ad, sembol, başlangıç fiyatı ve geliştirici payı sonradan değiştirilemez.", "This can't be undone. Name, symbol, starting price and the developer allocation can't be changed later.")}</p>`,
       confirm: L("Oluştur", "Create"),
     });
     if (!ok) return;

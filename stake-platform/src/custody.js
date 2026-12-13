@@ -109,7 +109,7 @@ function init(ctx) {
     const units = (v) => BigInt(Math.round(Number(v) * 1e6));
     const initial = !sm ? undefined
       : sm.poolTokens != null
-        ? { supply: units(sm.supply), reserve: units(sm.reserve), poolTokens: units(sm.poolTokens), rewardMint: sm.rewards !== "reserve" }
+        ? { supply: units(sm.supply), reserve: units(sm.reserve), poolTokens: units(sm.poolTokens), rewardMint: sm.rewards !== "reserve", adminTokens: (units(sm.supply) * BigInt(Math.round(Number(sm.adminSharePct || 0) * 100))) / 10000n }
         : { supply: units(sm.supply), reserve: units(sm.reserve), virtualSupply: units(sm.virtualSupply ?? 0) };
     ctx.chain = require("./chain/sim").createSimChain(ctx, { blank, initial });
     if (!blank) token.adopt(ctx, "sim");
@@ -529,6 +529,51 @@ function grantUsdt(ctx, adminId, userId, input) {
   });
 }
 
+/** Yöneticinin token cüzdanı: kurulumda ayrılan pay ve şu anki bakiye */
+async function tokenWallet(ctx, adminId) {
+  simOnly(ctx);
+  const address = addressOf(ctx, adminId);
+  const acc = (await ctx.chain.accounts([address])).get(address);
+  const alloc = ctx.chain.adminAlloc ? ctx.chain.adminAlloc() : { amount: 0n, sharePct: 0 };
+  const sent = ctx.db.prepare("SELECT COALESCE(SUM(mst), 0) AS t, COUNT(*) AS n FROM activity WHERE kind = 'airdrop'").get();
+  return {
+    address,
+    mst: F(acc.mst),
+    initial: F(alloc.amount),
+    sharePct: alloc.sharePct,
+    sent: F(BigInt(sent.t)),
+    sentCount: sent.n,
+  };
+}
+
+/**
+ * Yönetici cüzdanından üyelere token aktarır (simülasyon). input.to: "all" ya da üye id listesi;
+ * input.amount: üye başına miktar. Toplam, yöneticinin bakiyesini aşamaz.
+ */
+function sendTokens(ctx, adminId, input) {
+  simOnly(ctx);
+  const amount = C.toUnits(String(input?.amount ?? ""));
+  if (amount === null || amount <= 0n) throw bad("Geçerli bir token miktarı girin.");
+  const ids = input?.to === "all"
+    ? ctx.db.prepare("SELECT id FROM users WHERE role = 'user' ORDER BY id").all().map((r) => r.id)
+    : [...new Set((Array.isArray(input?.to) ? input.to : []).map(Number))];
+  if (!ids.length) throw bad("Alıcı seçin.");
+  if (ids.length > 5000) throw bad("Tek seferde en fazla 5.000 üyeye gönderilebilir.");
+  const valid = new Set(ctx.db.prepare(`SELECT id FROM users WHERE role = 'user' AND id IN (${ids.map(() => "?").join(",")})`).all(...ids).map((r) => r.id));
+  if (valid.size !== ids.length) throw bad("Üye bulunamadı.");
+  const total = amount * BigInt(ids.length);
+  return serial(ctx, adminId, async () => {
+    const me = addressOf(ctx, adminId);
+    const have = (await ctx.chain.accounts([me])).get(me).mst;
+    if (have < total) throw bad(`Cüzdanınızda yeterli token yok: ${ids.length} üye × ${F(amount)} = ${F(total)} gerekli, bakiyeniz ${F(have)}.`);
+    for (const id of ids) {
+      const signature = await onChain(() => ctx.chain.transfer(signerFor(ctx, adminId), "MST", addressOf(ctx, id), amount));
+      log(ctx, id, "airdrop", { mst: amount, signature });
+    }
+    return { count: ids.length, amount: F(amount), total: F(total), wallet: await tokenWallet(ctx, adminId) };
+  });
+}
+
 /** Stake planını değiştirir (simülasyon; gerçek ağda planı programın yönetici cüzdanı değiştirir) */
 async function setPlan(ctx, index, input) {
   simOnly(ctx);
@@ -722,7 +767,7 @@ async function reviewPayout(ctx, adminId, id, approve) {
 
 module.exports = {
   init, signerFor, addressOf, serial, onChain, market, account, history, buy, sell, stake, claim, unstake, faucet,
-  memberFaucet, treasury, treasuryAdd, grantUsdt, setPlan,
+  memberFaucet, treasury, treasuryAdd, grantUsdt, setPlan, tokenWallet, sendTokens,
   requestPayout, cancelPayout, reviewPayout, fmtPayout, payoutAddressInput, payoutAddressOf, payoutNetworkOf, setPayoutAddress, NETWORKS, networksFor,
   fmtDeposit, depositTarget, depositAddresses, setDepositAddresses, requestDeposit, cancelDeposit, reviewDeposit, fmtPosition, fmtPlan, accountRaw, base58,
 };

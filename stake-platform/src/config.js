@@ -20,7 +20,9 @@ module.exports = {
   // SIM_REWARDS=reserve: ödüller arzın içinden ayrılan depodan ödenir (SIM_POOL_TOKENS < SIM_SUPPLY olmalı).
   simMarket: {
     supply: env("SIM_SUPPLY", "1000000000"),
-    poolTokens: env("SIM_POOL_TOKENS", env("SIM_REWARDS", "mint") === "reserve" ? "900000000" : env("SIM_SUPPLY", "1000000000")),
+    // Toplam arzın yönetici cüzdanında kalan yüzdesi (airdrop, dağıtım vb. için); kalanı havuza girer
+    adminSharePct: env("SIM_ADMIN_SHARE_PCT", "10"),
+    poolTokens: env("SIM_POOL_TOKENS", String(Number(env("SIM_SUPPLY", "1000000000")) * ((env("SIM_REWARDS", "mint") === "reserve" ? 90 : 100) - Number(env("SIM_ADMIN_SHARE_PCT", "10"))) / 100)),
     reserve: env("SIM_RESERVE_USDT", "8500000"),
     rewards: env("SIM_REWARDS", "mint"),
   },

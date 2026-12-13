@@ -767,3 +767,12 @@ input.mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .dep-warn { margin-bottom: 12px; }
 .dep-addrs .field { margin-bottom: 10px; }
 .dep-addrs .field > span .tag { margin-left: 6px; }
+
+/* Kurulum: yönetici payı kaydırıcısı */
+.share-field { margin-top: 14px; }
+.share-row { display: grid; grid-template-columns: 1fr 120px; gap: 12px; align-items: center; }
+.share-row input[type="range"] { width: 100%; accent-color: var(--brand, #ff6a00); }
+/* Yönetim: üye satırındaki işlem düğmeleri ve dağıtım önizlemesi */
+.adm-acts { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.dlg-live { font-weight: 600; color: var(--text); }
+.adm-treasury + .adm-treasury { margin-top: 0; }

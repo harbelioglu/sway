@@ -111,7 +111,65 @@ function plan(ctx, input, adminWallet) {
   };
 }
 
-const summary = (pl) => ({
+/**
+ * Sabit arzlı havuz (simülasyon) kurulumu: toplam arz, kasaya konacak USDT (likidite) ve yönetici payı.
+ * Yönetici payı toplam arzın yüzdesidir ve yöneticinin cüzdanında kalır; kalanı likiditeyle havuza girer.
+ * Fiyat = likidite ÷ havuzdaki token.
+ */
+function planPool(ctx, input) {
+  const name = String(input.name ?? "").trim();
+  const symbol = String(input.symbol ?? "").trim().toUpperCase();
+  if (name.length < 2 || Buffer.byteLength(name) > 32) bad("Token adı 2–32 karakter olmalı");
+  if (!/^[A-Z0-9]{2,10}$/.test(symbol)) bad("Sembol 2–10 harf ya da rakam olmalı");
+  let logo = null;
+  if (input.logo) {
+    const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(input.logo));
+    if (!m) bad("Logo PNG, JPEG ya da WebP olmalı");
+    if (Buffer.from(m[2], "base64").length > LOGO_MAX) bad("Logo en fazla 256 KB olabilir");
+    logo = { type: m[1], data: m[2] };
+  }
+  const supply = decimalUnits(input.totalSupply, "Toplam arz");
+  if (supply < 1000n * U) bad("Toplam arz en az 1.000 token olmalı");
+  if (supply > 1_000_000_000_000n * U) bad("Toplam arz en fazla 1 trilyon token olabilir");
+  const reserve = decimalUnits(input.liquidity, "Likidite");
+  if (reserve < 100n * U) bad("Likidite en az 100 USDT olmalı");
+  if (reserve > 10_000_000_000n * U) bad("Likidite en fazla 10 milyar USDT olabilir");
+  const share = Number(String(input.adminSharePct ?? "0").replace(",", "."));
+  if (!Number.isFinite(share) || share < 0 || share > 90) bad("Yönetici payı %0 ile %90 arasında olmalı");
+  const shareBps = BigInt(Math.round(share * 100));
+  const adminTokens = (supply * shareBps) / 10000n;
+  const poolTokens = supply - adminTokens;
+  const devAmount = input.devAmount ? decimalUnits(input.devAmount, "Geliştirici payı") : 0n;
+  if (devAmount > MAX_FOUNDER) bad("Geliştirici payı en fazla 1 milyar token olabilir");
+  const p0 = PLANS[0];
+  const devReward = (devAmount * BigInt(p0.dailyBps) * BigInt(p0.lockDays)) / 10000n;
+  return {
+    pool: true, name, symbol, logo,
+    seed: { reserve, tokens: supply, poolTokens, adminTokens, virtualSupply: 0n },
+    sharePct: Number(shareBps) / 100,
+    startPrice: Number(reserve) / Number(poolTokens),
+    feeBps: FEE_BPS,
+    plans: PLANS,
+    founder: devAmount > 0n ? { beneficiary: String(input.devWallet || "yönetici adresi"), amount: devAmount, lockDays: p0.lockDays, dailyBps: p0.dailyBps, reward: devReward } : null,
+  };
+}
+
+const summary = (pl) => pl.pool ? {
+  pool: true,
+  name: pl.name,
+  symbol: pl.symbol,
+  startPrice: pl.startPrice,
+  totalSupply: Number(pl.seed.tokens) / 1e6,
+  poolTokens: Number(pl.seed.poolTokens) / 1e6,
+  adminTokens: Number(pl.seed.adminTokens) / 1e6,
+  adminSharePct: pl.sharePct,
+  reserveUsdt: Number(pl.seed.reserve) / 1e6,
+  feePct: pl.feeBps / 100,
+  plan: { lockDays: pl.plans[0].lockDays, dailyPct: pl.plans[0].dailyBps / 100, penaltyPct: pl.plans[0].penaltyBps / 100 },
+  dev: pl.founder ? { wallet: pl.founder.beneficiary, amount: Number(pl.founder.amount) / 1e6, reward: Number(pl.founder.reward) / 1e6, total: Number(pl.founder.amount + pl.founder.reward) / 1e6, lockDays: pl.founder.lockDays } : null,
+  // 500 USDT'lik alımın fiyat etkisi (x·y=k): fiyat (1 + net/R)² katına çıkar
+  impact500: (1 + (500 * (1 - pl.feeBps / 10000)) / (Number(pl.seed.reserve) / 1e6)) ** 2 - 1,
+} : ({
   name: pl.name,
   symbol: pl.symbol,
   startPrice: pl.startPrice,
@@ -136,6 +194,7 @@ async function prepare(ctx, input, userId) {
   // Geliştirici payı varsayılan olarak yöneticinin sitedeki adresine gider: ödülü çekip sitede
   // satabilir, stake edebilir ya da kendi cüzdanına çekebilir.
   const siteAddr = userId ? require("./custody").addressOf(ctx, userId) : null;
+  if (sim && ctx.config.simMarket) return { summary: summary(planPool(ctx, { ...input, devWallet: siteAddr || undefined })), sim };
   const pl = plan(ctx, { ...input, devWallet: input.devWallet || siteAddr || undefined }, adminWallet);
   const out = { summary: summary(pl), sim };
   if (sim) return out;
@@ -180,6 +239,16 @@ function save(ctx, pl, market, extra = {}) {
 /** Adım 2: cüzdanın imzaladığı işlemleri gönderir ve tokeni sitenin tokeni olarak kaydeder. */
 async function complete(ctx, input, adminUserId) {
   if (!needsSetup(ctx)) bad("Token zaten kurulu");
+  if (ctx.chain.kind === "sim" && ctx.config.simMarket) {
+    // Simülasyon (sabit arz): kasaya konacak hayali USDT eklenir, yönetici payı yöneticinin cüzdanına geçer.
+    const custody = require("./custody");
+    const addr = custody.addressOf(ctx, adminUserId);
+    const pl = planPool(ctx, { ...input, devWallet: addr });
+    await ctx.chain.faucet(addr, pl.seed.reserve);
+    const sigs = await ctx.chain.launchPool(addr, { reserve: pl.seed.reserve, poolTokens: pl.seed.poolTokens, adminTokens: pl.seed.adminTokens, feeBps: pl.feeBps, plans: pl.plans, founder: pl.founder });
+    save(ctx, pl, "sim-" + crypto.randomBytes(6).toString("hex"));
+    return { ok: true, signatures: sigs, token: publicInfo(ctx) };
+  }
   if (ctx.chain.kind === "sim") {
     // Demo: yönetici cüzdanı yerine yöneticinin sitedeki adresi kullanılır; kasaya konacak test USDT eklenir.
     const pl = plan(ctx, input, null);
@@ -253,4 +322,4 @@ async function releaseDev(ctx, input = {}, userId, kind = "release") {
   return { signature: await custody.onChain(() => ctx.chain.sendRelease(String(input.signed))) };
 }
 
-module.exports = { load, adopt, needsSetup, publicInfo, prepare, complete, releaseDev, metadataJson, logo, plan, LOGO_TYPES };
+module.exports = { load, adopt, needsSetup, publicInfo, prepare, complete, releaseDev, metadataJson, logo, plan, planPool, LOGO_TYPES };
