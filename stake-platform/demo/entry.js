@@ -47,60 +47,12 @@ function save() {
   store.set(K.off, String(offset));
 }
 
-const BOTS = ["alici1@demo.dev", "alici2@demo.dev", "alici3@demo.dev"];
-/** Örnek TRC20 USDT adresi (simülasyon): her e-postaya ayrı ve sabit */
-function fakeTron(seed) {
-  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-  let h = 2166136261;
-  let out = "T";
-  for (let i = 0; i < 33; i++) {
-    for (const ch of seed + i) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-    out += A[h % 58];
-  }
-  return out;
-}
-const botIds = () => BOTS.map((e) => ctx.db.prepare("SELECT id FROM users WHERE email = ?").get(e)?.id).filter(Boolean);
-
-/** Simüle alıcılar yoksa açar */
-function ensureBots() {
-  if (!botIds().length) for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e), payoutNetwork: "TRX" });
-  return botIds();
-}
-/** İşlem büyüklüğü havuzun derinliğine göre ölçeklenir (8,5 milyon USDT'lik havuz = 1) */
-async function sizeScale() {
-  const st = await ctx.chain.state();
-  return Math.min(10, Math.max(1e-4, Number(st.reserve) / 1e6 / 8500000));
-}
-
-/**
- * Son 7 günün simüle işlemleri (grafik için). Son 3 saatte yaklaşık 30 saniyede bir işlem olur
- * ki 1 dakikalık mumlar dolu görünsün; daha eskisi ~7 dakikada bir. onStep(k) örnek üyeler için.
- */
-async function seedHistory(onStep = async () => {}) {
-  const now = Math.floor(Date.now() / 1000);
-  const bots = ensureBots();
-  const scale = await sizeScale();
-  let rnd = 20261209;
-  const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
-  seedClock = now - 7 * 86400;
-  for (const id of bots) await ctx.chain.faucet(custody.addressOf(ctx, id), BigInt(Math.ceil(6000 * scale * U)));
-  const N1 = 1400, N2 = 360, RECENT = 3 * 3600;
-  for (let k = 0; k < N1 + N2; k++) {
-    seedClock = k < N1
-      ? now - 7 * 86400 + Math.floor((k / N1) * (7 * 86400 - RECENT)) + Math.floor(r() * 300)
-      : now - RECENT + Math.floor(((k - N1) / N2) * (RECENT - 60)) + Math.floor(r() * 25);
-    const id = bots[k % bots.length];
-    let acc = await custody.account(ctx, id);
-    const sz = (150 + r() ** 2 * 4500) * scale;
-    if (+acc.balances.USDT.available < sz + 50 * scale) { await ctx.chain.faucet(custody.addressOf(ctx, id), BigInt(Math.ceil((sz + 2000 * scale) * U))); acc = await custody.account(ctx, id); }
-    try {
-      if (r() < 0.6) await custody.buy(ctx, id, { usdt: sz.toFixed(2) });
-      else if (+acc.balances.MST.available > 0) await custody.sell(ctx, id, { mst: (+acc.balances.MST.available * (0.1 + r() * 0.4)).toFixed(6) });
-    } catch {}
-    await onStep(k);
-  }
-  seedClock = null;
-}
+const simbots = require("../src/simbots.js");
+const { BOTS, fakeTron } = simbots;
+const botIds = () => simbots.botIds(ctx);
+const ensureBots = () => simbots.ensureBots(ctx);
+/** Son 7 günün simüle işlemleri (grafik için); onStep(k) örnek üyeler için */
+const seedHistory = (onStep) => simbots.seedHistory(ctx, { setClock: (t) => (seedClock = t), onStep });
 
 async function seedMarket() {
   ensureBots();
@@ -131,60 +83,9 @@ async function seedMarket() {
 // ---- Simülasyon: diğer alıcı ve satıcılar (yalnızca demo) ----
 let lastSave = 0;
 function saveSoon() { if (realNow() - lastSave > 20000) { lastSave = realNow(); save(); } }
-// Simüle alıcılar (yalnızca demo): tahta canlı görünsün diye sürekli alıp satar.
-// Her işlem fiyatı küçük ve rastgele bir oranda oynatır (%0,05–0,7); zaman zaman kısa yükseliş
-// ya da düşüş dalgaları olur. Fiyat ortalamasından uzaklaştıkça ters yönde işlem olasılığı artar:
-// fiyat inip çıkar ama hep dengeye çekilir. Alımda token basılır, satımda yakılır.
-const C = require("../src/chain/curve.js");
-let anchor = null, base = null, wave = 0;
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-const U = 1e6;
-
+// Simüle alıcılar: tahta canlı görünsün diye sürekli alıp satar (src/simbots.js)
 async function simStep() {
-  if (!ctx.token) return; // token henüz kurulmadı
-  let bots = botIds();
-  // "Kendi tokenini kur" ile kurulan tokende simüle alıcılar ilk adımda açılır.
-  if (!bots.length) {
-    for (const [i, e] of BOTS.entries()) auth.createUser(ctx, { email: e, name: `Simüle alıcı ${i + 1}`, password: "Simule12345", role: "user", payoutAddress: fakeTron(e), payoutNetwork: "TRX" });
-    bots = botIds();
-  }
-  const st = await ctx.chain.state();
-  const S = BigInt(st.supply);
-  const p = C.priceOf(st);
-  if (!(p > 0)) return;
-  if (base === null) base = anchor = p;
-  anchor += (p - anchor) * 0.03; // yakın ortalama
-  anchor += (base - anchor) * 0.004; // uzun vadede başlangıç düzeyine çekim
-  if (Math.random() < 0.06) wave = (Math.random() - 0.5) * 0.4; // kısa dalga
-  wave *= 0.88;
-  const dev = p / anchor - 1;
-  const buy = Math.random() < clamp(0.5 - dev * 60 + wave, 0.1, 0.9);
-  // Gerçekçi işlem büyüklüğü (USDT): çoğu küçük, arada bir büyük. Fiyat etkisi havuzun derinliğinden gelir.
-  const size = (40 + Math.random() ** 3 * 9000) * Math.min(10, Math.max(1e-4, Number(st.reserve) / 1e6 / 8500000));
-
-  const accs = await Promise.all(bots.map(async (id) => ({ id, acc: await custody.account(ctx, id) })));
-  try {
-    if (!buy) {
-      // Satış: fiyatı hedef oranda düşürecek token miktarı (küçük bir deneme satışından ölçeklenir)
-      {
-        const want = size / p;
-        const seller = accs.sort((x, y) => +y.acc.balances.MST.available - +x.acc.balances.MST.available)[0];
-        const held = +seller.acc.balances.MST.available;
-        const qty = Math.min(want, held * 0.9, (Number(S) / U) * 0.2);
-        if (qty > 0 && qty >= want * 0.25) {
-          await custody.sell(ctx, seller.id, { mst: qty.toFixed(6) });
-          return saveSoon();
-        }
-      }
-    }
-    // Alış: fiyatı hedef oranda yükseltecek USDT (deneme alımından ölçeklenir); alıcıya test USDT eklenir.
-    const usdt = size;
-    const buyer = accs[Math.floor(Math.random() * accs.length)];
-    const have = +buyer.acc.balances.USDT.available;
-    if (have < usdt * 1.05) await ctx.chain.faucet(custody.addressOf(ctx, buyer.id), BigInt(Math.ceil((usdt * 1.05 - have + 100) * U)));
-    await custody.buy(ctx, buyer.id, { usdt: usdt.toFixed(2) });
-  } catch {}
-  saveSoon();
+  if (await simbots.step(ctx)) saveSoon();
 }
 function simLoop() {
   simStep().catch(console.error).finally(() => setTimeout(simLoop, 700 + Math.random() * 1600));

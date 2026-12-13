@@ -62,6 +62,7 @@ function createApp(ctx) {
     token: token.needsSetup(ctx) ? { name: "Token", symbol: "TOKEN", logo: null } : { ...ctx.config.token, ...token.publicInfo(ctx) },
     setupNeeded: token.needsSetup(ctx),
     demoMode: ctx.config.demoMode,
+    simBots: !!ctx.hiddenUsers,
     memberFaucet: !!ctx.config.memberFaucet,
     // Sabit arzlı havuz (simülasyon): alım-satımda basım/yakım yok, ödüller ödül deposundan
     fixedSupply: ctx.chain?.kind === "sim" && ctx.config.simMarket?.poolTokens != null,
@@ -160,6 +161,7 @@ function createApp(ctx) {
   app.get("/api/admin/users", h(() => admin.users(ctx)));
   app.get("/api/admin/referrals", h(() => admin.referralList(ctx)));
   app.get("/api/admin/stakes", h(() => admin.allStakes(ctx)));
+  app.get("/api/admin/simbots", h(() => require("./simbots").info(ctx)));
   app.get("/api/admin/deposit-addresses", h(() => custody.depositAddresses(ctx)));
   app.post("/api/admin/deposit-addresses", h((req) => custody.setDepositAddresses(ctx, req.body ?? {})));
   app.get("/api/admin/users/:id/stakes", h((req) => admin.userStakes(ctx, Number(req.params.id))));

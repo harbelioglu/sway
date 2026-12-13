@@ -12,6 +12,7 @@ try {
   process.exit(1);
 }
 seed(ctx);
+if (ctx.chain.kind === "sim" && config.simBots) require("./simbots").start(ctx);
 createApp(ctx).listen(config.port, () => {
   const mode = ctx.chain.kind === "sim" ? "DEMO: Solana programının taklidi, gerçek para yok" : `Solana ${config.chain.cluster}, program ${config.chain.programId}${ctx.token?.market ? `, token ${ctx.token.market}` : ""}`;
   console.log(`Stake platformu çalışıyor: http://localhost:${config.port}  (${mode})`);

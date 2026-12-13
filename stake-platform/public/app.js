@@ -1102,6 +1102,7 @@ async function viewAdmin(app) {
     ["money", L("Kasa ve gelir", "Vault and income")],
     ["settings", L("Ayarlar", "Settings")],
     ["token", L("Token kurulumu", "Token setup")],
+    ...(S.config.simBots ? [["sim", L("Simülasyon", "Simulation")]] : []),
   ];
   let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
   const D = { ov: null, pay: null, dep: [], users: null, stakes: [], open: new Set(), q: "", sf: "active" };
@@ -1138,7 +1139,29 @@ async function viewAdmin(app) {
   const typing = () => app.contains(document.activeElement) && document.activeElement.matches("input");
   function render() {
     if (!D.ov) return;
-    ({ todo: renderTodo, users: renderUsers, refs: renderRefs, money: renderMoney, settings: renderSettings, token: renderToken })[tab]();
+    ({ todo: renderTodo, users: renderUsers, refs: renderRefs, money: renderMoney, settings: renderSettings, token: renderToken, sim: renderSim })[tab]();
+  }
+
+  /** Simüle alıcılar: diğer sekmelerde görünmezler; bakiyeleri ve işlemleri yalnızca burada listelenir */
+  async function renderSim() {
+    const s = await api("GET", "/api/admin/simbots").catch(() => null);
+    if (!live() || tab !== "sim" || !s) return;
+    const t = (ts) => new Intl.DateTimeFormat(I18N.locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(ts * 1000));
+    body().innerHTML = `
+      <div class="adm-bigs">
+        ${big(L("Son 24 saatte işlem", "Trades in 24h"), fmt(s.day.trades, 0), L(`Hacim ${fmtAmt(s.day.volume)} USDT`, `Volume ${fmtAmt(s.day.volume)} USDT`))}
+        ${big(L("Simüle işlemlerden ücret", "Fees from simulated trades"), `${fmtAmt(s.total.fees)} <small>USDT</small>`, L("Ücret gelirinize sayılmaz", "Not counted in your fee income"))}
+      </div>
+      <p class="note pad">${L("Bu hesaplar tahtanın hareketli kalması için arka planda alıp satar. Üye listesinde, airdrop'ta, ücret gelirinde ve işlem sayılarında görünmezler. Kasa, fiyat ve havuz bu işlemlerle birlikte değişir.", "These accounts trade in the background to keep the market moving. They don't appear in the member list, airdrops, fee income or trade counts. The vault, price and pool change with these trades.")}</p>
+      <h3 class="adm-h pad">${L("Simüle alıcılar", "Simulated traders")}</h3>
+      <div class="table-wrap"><table class="adm-stakes"><thead><tr><th>${L("Hesap", "Account")}</th><th class="r">USDT</th><th class="r">${esc(T)}</th></tr></thead><tbody>
+        ${s.bots.map((b) => `<tr><td>${esc(b.name)}</td><td class="r num">${fmtAmt(b.usdt)}</td><td class="r num">${fmtAmt(b.mst)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <h3 class="adm-h pad">${L("Son simüle işlemler", "Latest simulated trades")}</h3>
+      ${s.trades.length ? `<div class="table-wrap"><table class="adm-stakes"><thead><tr><th>${L("Zaman", "Time")}</th><th>${L("Hesap", "Account")}</th><th>${L("İşlem", "Side")}</th><th class="r">${esc(T)}</th><th class="r">USDT</th><th class="r">${L("Fiyat", "Price")}</th></tr></thead><tbody>
+        ${s.trades.map((x) => `<tr><td class="num">${t(x.t)}</td><td>${esc(x.name)}</td><td class="${x.side === "buy" ? "up" : "down"}">${x.side === "buy" ? L("Alış", "Buy") : L("Satış", "Sell")}</td><td class="r num">${fmtAmt(x.mst)}</td><td class="r num">${fmtAmt(x.usdt)}</td><td class="r num">${fmtPrice(x.price)}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="note pad">${L("Henüz işlem yok.", "No trades yet.")}</p>`}
+      </div>`;
   }
 
   /** Kurulu token ve (demoda) simülasyon araçları: zamanı ileri alma, yeni token kurma, sıfırlama */

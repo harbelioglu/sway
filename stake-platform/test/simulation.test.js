@@ -346,3 +346,43 @@ test("kurulum (sabit arz): toplam arz, likidite ve yönetici payı seçilir", as
     await app.close();
   }
 });
+
+test("simüle alıcılar: tahtada alıp satar ama üye listesinde, airdrop'ta ve gelirde görünmez", async () => {
+  const simbots = require("../src/simbots");
+  const app = await startApp({ simMarket: { supply: "1000000000", poolTokens: "1000000000", reserve: "850000" }, simTreasury: "1000000", memberFaucet: false });
+  try {
+    app.ctx.hiddenUsers = new Set(simbots.BOTS);
+    const p0 = (await client(app.base).get("/api/market")).data.price;
+    let n = 0;
+    for (let i = 0; i < 40; i++) if (await simbots.step(app.ctx)) n++;
+    assert.equal(n, 40);
+    const m = (await client(app.base).get("/api/market")).data;
+    assert.ok(m.trades.length > 0);
+    assert.notEqual(m.price, p0);
+
+    const admin = client(app.base);
+    await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
+    assert.equal((await admin.get("/api/config")).data.simBots, true);
+    const users = (await admin.get("/api/admin/users")).data;
+    assert.ok(!users.some((u) => simbots.BOTS.includes(u.email)));
+    const ov = (await admin.get("/api/admin/overview")).data;
+    assert.equal(Number(ov.feeIncome), 0);
+    assert.equal(ov.trades24h, 0);
+    const sim = (await admin.get("/api/admin/simbots")).data;
+    assert.equal(sim.bots.length, 3);
+    assert.ok(sim.day.trades >= 30);
+
+    // Toplu airdrop simüle alıcılara gitmez
+    const user = client(app.base);
+    await user.post("/api/auth/register", { email: "u@test.dev", name: "Üye", password: "UyeSifre123", payoutAddress: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" });
+    const before = (await admin.get("/api/admin/tokens")).data;
+    if (Number(before.mst) > 0) {
+      const r = await admin.post("/api/admin/tokens/send", { to: "all", amount: "10" });
+      assert.equal(r.status, 200);
+      assert.equal(Number(before.mst) - Number((await admin.get("/api/admin/tokens")).data.mst), 10);
+    }
+    assert.equal((await client(app.base).get("/api/admin/simbots")).status, 401);
+  } finally {
+    await app.close();
+  }
+});

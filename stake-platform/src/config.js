@@ -9,6 +9,8 @@ module.exports = {
   demoMode,
   // Demo: token kurulum sihirbazıyla boş başla (white label denemesi)
   setupDemo: bool("SETUP_DEMO", false),
+  // Simülasyon modunda arka planda alıp satan simüle alıcılar (tahta hareketli kalsın diye)
+  simBots: bool("SIM_BOTS", demoMode),
   secureCookies: bool("SECURE_COOKIES", false),
   trustProxy: bool("TRUST_PROXY", false),
   sessionDays: Number(env("SESSION_DAYS", 7)),
