@@ -433,12 +433,12 @@ async function viewMarket(app, params) {
           <div class="zoom" role="group" aria-label="${L("Yakınlaştırma", "Zoom")}"><button type="button" data-zoom="out" aria-label="${L("Uzaklaştır", "Zoom out")}">−</button><button type="button" data-zoom="in" aria-label="${L("Yakınlaştır", "Zoom in")}">+</button><button type="button" data-zoom="reset" aria-label="${L("Sıfırla", "Reset")}">⟲</button><button type="button" class="auto-btn" data-zoom="auto" aria-pressed="true" title="${L("Açıkken fiyat ekseni görünen mumlara göre kendiliğinden ayarlanır. Fiyat ekseninden yukarı-aşağı sürükleyince kapanır.", "When on, the price axis fits the visible candles. Dragging the price axis turns it off.")}">${L("Oto", "Auto")}</button></div>
           </div>
           <div class="chart-box tall"><canvas id="chart" aria-label="${L("Fiyat grafiği", "Price chart")}"></canvas></div>
-          <p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın. Grafiği sürükleyerek geçmişe gidin ya da son mumu ortaya alın. Sağdaki fiyat ekseninden yukarı-aşağı sürükleyerek mumları dikeyde büyütün; Oto kapalıyken grafik dikeyde de kayar. Çift tıklayınca başa döner.", "Zoom with the wheel or two fingers. Drag the chart to go back in time or bring the last candle to the middle. Drag the price axis up or down to stretch candles vertically; with Auto off the chart also moves vertically. Double-click to reset.")}</p>
-          <p class="note pad">${S.config.rewardMint
+          ${S.me?.role === "admin" ? `<p class="note pad chart-hint">${L("Tekerlekle ya da iki parmakla yakınlaştırın. Grafiği sürükleyerek geçmişe gidin ya da son mumu ortaya alın. Sağdaki fiyat ekseninden yukarı-aşağı sürükleyerek mumları dikeyde büyütün; Oto kapalıyken grafik dikeyde de kayar. Çift tıklayınca başa döner.", "Zoom with the wheel or two fingers. Drag the chart to go back in time or bring the last candle to the middle. Drag the price axis up or down to stretch candles vertically; with Auto off the chart also moves vertically. Double-click to reset.")}</p>` : ""}
+          ${S.me?.role === "admin" ? `<p class="note pad">${S.config.rewardMint
             ? L(`Alım-satımda token basılmaz ve yakılmaz: alımda ${esc(sym())} havuzdan alınır ve fiyat yükselir, satışta havuza döner ve fiyat düşer. Fiyat = kasadaki USDT ÷ havuzdaki ${esc(sym())}. Arz yalnızca stake ve davet ödülleri basıldıkça artar.`, `Nothing is minted or burned on trades: buying takes ${esc(sym())} from the pool and lifts the price; selling returns it and lowers the price. Price = USDT in the vault ÷ ${esc(sym())} in the pool. Supply only grows as staking and invite rewards are minted.`)
             : S.config.fixedSupply
             ? L(`Toplam arz sabittir; token basılmaz ve yakılmaz. Alımda ${esc(sym())} havuzdan alınır ve fiyat yükselir, satışta havuza döner ve fiyat düşer. Fiyat = kasadaki USDT ÷ havuzdaki ${esc(sym())}.`, `Total supply is fixed; nothing is minted or burned. Buying takes ${esc(sym())} from the pool and lifts the price; selling returns it and lowers the price. Price = USDT in the vault ÷ ${esc(sym())} in the pool.`)
-            : L(`Fiyatı Solana programındaki formül belirler: alımda ${esc(sym())} basılır ve fiyat yükselir, satımda yakılır ve fiyat düşer. Kasadaki USDT her satışı karşılar.`, `Price comes from the Solana program's formula: buying mints ${esc(sym())} and lifts the price, selling burns it and lowers the price. The vault's USDT covers every sale.`)}</p></div>
+            : L(`Fiyatı Solana programındaki formül belirler: alımda ${esc(sym())} basılır ve fiyat yükselir, satımda yakılır ve fiyat düşer. Kasadaki USDT her satışı karşılar.`, `Price comes from the Solana program's formula: buying mints ${esc(sym())} and lifts the price, selling burns it and lowers the price. The vault's USDT covers every sale.`)}</p>` : ""}</div>
         <div class="panel dev-panel" id="devPanel" hidden></div>
         <div class="panel"><div class="panel-h"><h2>${L("İşlemlerim", "My trades")}</h2></div><div id="myTrades"></div></div>
       </div>
@@ -555,7 +555,7 @@ async function viewMarket(app, params) {
 
   function renderDev() {
     const d = st.m.dev, el = $("#devPanel");
-    if (!d || !el) return;
+    if (!d || !el || S.me?.role !== "admin") return; // geliştirici payı yalnızca yöneticiye görünür
     el.hidden = false;
     const days = Math.max(0, Math.ceil((d.unlockTs - st.m.now) / 86400));
     el.innerHTML = `<div class="panel-h"><h2>${L("Geliştirici payı", "Developer allocation")}</h2><span class="tag">${d.released ? L("Basıldı", "Minted") : L(`${days} gün kilitli`, `Locked ${days} days`)}</span></div>
