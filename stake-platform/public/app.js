@@ -1498,7 +1498,7 @@ async function viewAdmin(app) {
           <div><span>${L("Havuzdaki", "In the pool")}</span><span class="num">${fmtAmt(D.m.pool.tokens)} ${esc(T)}</span></div>
           ${D.m.pool.rewardReserve != null ? `<div><span>${L("Ödül deposu", "Reward reserve")}</span><span class="num">${fmtAmt(D.m.pool.rewardReserve)} ${esc(T)}</span></div>` : ""}
           ${D.tk ? `<div><span>${L("Yönetici cüzdanında", "In the admin wallet")}</span><span class="num">${fmtAmt(D.tk.mst)} ${esc(T)}</span></div>` : ""}
-          <div><span>${D.tk ? L("Üyelerin elinde ve stake'te", "Held and staked by members") : L("Havuz dışında", "Outside the pool")}</span><span class="num">${fmtAmt(D.tk ? Math.max(0, +D.m.pool.circulating - +D.tk.mst) : D.m.pool.circulating)} ${esc(T)}</span></div>`
+          <div><span>${D.tk ? L("Üyelerin elinde ve stake'te", "Held and staked by members") : L("Havuz dışında", "Outside the pool")}</span><span class="num">${fmtAmt(o.members?.held ?? (D.tk ? Math.max(0, +D.m.pool.circulating - +D.tk.mst) : D.m.pool.circulating))} ${esc(T)}</span></div>`
         : `<div><span>${L("Dolaşımdaki", "Supply")} ${esc(T)}</span><span class="num">${fmtAmt(o.pool.supply)}</span></div>`}
         <div><span>${L("Stake edilen", "Staked")}</span><span class="num">${fmtAmt(o.pool.totalStaked)} ${esc(T)}</span></div>
         <div><span>${L("Son 24 saatteki işlem", "Trades in 24h")}</span><span class="num">${o.trades24h}</span></div>

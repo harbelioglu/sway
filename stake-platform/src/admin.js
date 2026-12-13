@@ -34,6 +34,14 @@ async function overview(ctx) {
     }
   }
   const count = (sql, ...a) => ctx.db.prepare(sql).get(...a).n;
+  // Demodaki simüle alıcıların işlemleri gelir ve işlem sayılarına katılmaz
+  const hidden = ctx.hiddenUsers?.size
+    ? ctx.db.prepare(`SELECT id FROM users WHERE email IN (${[...ctx.hiddenUsers].map(() => "?").join(",")})`).all(...ctx.hiddenUsers).map((r) => r.id)
+    : [];
+  const notHidden = hidden.length ? ` AND (user_id IS NULL OR user_id NOT IN (${hidden.join(",")}))` : "";
+  const feeIncome = hidden.length
+    ? BigInt(ctx.db.prepare(`SELECT COALESCE(SUM(fee), 0) AS n FROM activity WHERE kind IN ('buy', 'sell', 'claim_usdt')${notHidden}`).get().n)
+    : fees;
   return {
     chain: {
       kind: ctx.chain.kind,
@@ -44,10 +52,10 @@ async function overview(ctx) {
       paused: st.paused,
     },
     pool: { reserve: F(st.reserve), supply: F(st.supply), price: st.price, totalStaked: F(st.totalStaked), feePct: st.feeBps / 100 },
-    feeIncome: F(fees),
+    feeIncome: F(feeIncome),
     feePayer: ctx.chain.feePayer ? { address: ctx.chain.feePayer, sol: await ctx.chain.feePayerSol() } : null,
     referralAuthority: ctx.chain.referralAuthority ? { address: ctx.chain.referralAuthority, ready: await ctx.chain.referralReady() } : null,
-    members: { count: accs.size, usdt: F(usdt), mst: F(mst) },
+    members: { count: accs.size, usdt: F(usdt), mst: F(mst), held: F(mst + staked) },
     staking: { stakers, staked: F(staked), dailyReward: F(daily), pendingRewards: F(pendingRewards) },
     pendingPayouts: count("SELECT COUNT(*) AS n FROM payouts WHERE status IN ('pending', 'sending')"),
     pendingDeposits: count("SELECT COUNT(*) AS n FROM deposits WHERE status = 'pending'"),
@@ -55,7 +63,7 @@ async function overview(ctx) {
       const r = ctx.db.prepare("SELECT COUNT(*) AS invited, COUNT(rewarded_at) AS rewarded, COALESCE(SUM(bonus), 0) AS bonus FROM referrals").get();
       return { invited: r.invited, rewarded: r.rewarded, bonus: F(BigInt(r.bonus)) };
     })(),
-    trades24h: count("SELECT COUNT(*) AS n FROM activity WHERE kind IN ('buy', 'sell', 'claim_usdt') AND created_at >= ?", now - 86400),
+    trades24h: count(`SELECT COUNT(*) AS n FROM activity WHERE kind IN ('buy', 'sell', 'claim_usdt') AND created_at >= ?${notHidden}`, now - 86400),
     plans: st.plans.map(custody.fmtPlan),
   };
 }
