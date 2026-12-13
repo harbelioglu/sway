@@ -62,7 +62,7 @@
       let hi = -Infinity, lo = Infinity, vmax = 0;
       for (const c of vis) { hi = Math.max(hi, st.mode === "candle" ? c.h : c.c); lo = Math.min(lo, st.mode === "candle" ? c.l : c.c); vmax = Math.max(vmax, c.v); }
       if (!isFinite(hi)) { hi = lo = st.price || 1; }
-      if (hi - lo < hi * 0.0015) { const m = (hi + lo) / 2; hi = m * 1.00075; lo = m * 0.99925; }
+      if (hi - lo < hi * 0.01) { const m = (hi + lo) / 2; hi = m * 1.005; lo = m * 0.995; } // en az %1'lik dikey aralık: küçük oynamalar abartılı görünmesin
       const pad = (hi - lo) * 0.1; hi += pad; lo -= pad;
       const yOf = (p) => padT + (1 - (p - lo) / (hi - lo)) * priceH;
       const pOfY = (y) => lo + (1 - (y - padT) / priceH) * (hi - lo);

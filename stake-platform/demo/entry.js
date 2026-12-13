@@ -129,21 +129,19 @@ async function simStep() {
   if (base === null) base = anchor = p;
   anchor += (p - anchor) * 0.03; // yakın ortalama
   anchor += (base - anchor) * 0.004; // uzun vadede başlangıç düzeyine çekim
-  if (Math.random() < 0.07) wave = (Math.random() - 0.5) * 0.7; // kısa dalga
+  if (Math.random() < 0.06) wave = (Math.random() - 0.5) * 0.4; // kısa dalga
   wave *= 0.88;
   const dev = p / anchor - 1;
-  const buy = Math.random() < clamp(0.5 - dev * 30 + wave, 0.1, 0.9);
-  const target = 0.0005 + Math.random() ** 2 * 0.0065;
+  const buy = Math.random() < clamp(0.5 - dev * 80 + wave, 0.1, 0.9);
+  // Gerçekçi işlem büyüklüğü (USDT): çoğu küçük, arada bir büyük. Fiyat etkisi havuzun derinliğinden gelir.
+  const size = 15 + Math.random() ** 3 * 1200;
 
   const accs = await Promise.all(bots.map(async (id) => ({ id, acc: await custody.account(ctx, id) })));
   try {
     if (!buy) {
       // Satış: fiyatı hedef oranda düşürecek token miktarı (küçük bir deneme satışından ölçeklenir)
-      const probe = BigInt(Math.max(1, Math.round((100 / p) * U)));
-      const afterSell = C.afterSell(st, probe);
-      if (afterSell) {
-        const per = (1 - C.priceOf(afterSell) / p) / Number(probe);
-        const want = per > 0 ? target / per / U : 0;
+      {
+        const want = size / p;
         const seller = accs.sort((x, y) => +y.acc.balances.MST.available - +x.acc.balances.MST.available)[0];
         const held = +seller.acc.balances.MST.available;
         const qty = Math.min(want, held * 0.9, (Number(S) / U) * 0.2);
@@ -154,8 +152,7 @@ async function simStep() {
       }
     }
     // Alış: fiyatı hedef oranda yükseltecek USDT (deneme alımından ölçeklenir); alıcıya test USDT eklenir.
-    const per = (C.priceOf(C.afterBuy(st, 100n * BigInt(U))) / p - 1) / 100;
-    const usdt = clamp(per > 0 ? target / per : 50, 5, 250000);
+    const usdt = size;
     const buyer = accs[Math.floor(Math.random() * accs.length)];
     const have = +buyer.acc.balances.USDT.available;
     if (have < usdt * 1.05) await ctx.chain.faucet(custody.addressOf(ctx, buyer.id), BigInt(Math.ceil((usdt * 1.05 - have + 100) * U)));
