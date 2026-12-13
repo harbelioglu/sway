@@ -195,7 +195,7 @@ const ready = (async () => {
   globalThis.__SQL = SQL;
   const saved = store.get(K.db);
   if (saved) try { globalThis.__SAVED = fromB64(saved); } catch {}
-  ctx = { db: openDb(":memory:"), config, now: () => seedClock ?? Math.floor(Date.now() / 1000) };
+  ctx = { db: openDb(":memory:"), config, now: () => seedClock ?? Math.floor(Date.now() / 1000), hiddenUsers: new Set(BOTS) };
   custody.init(ctx);
   // Eski demo hesabı (ayse@demo.dev) verisiyle birlikte yeni adına taşınır.
   try { ctx.db.prepare("UPDATE users SET email = 'demo@demo.dev', name = 'Demo Üye' WHERE email = 'ayse@demo.dev'").run(); } catch {}

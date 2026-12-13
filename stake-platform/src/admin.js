@@ -6,7 +6,9 @@ const custody = require("./custody");
 const F = C.fromUnits;
 
 function members(ctx) {
-  return ctx.db.prepare("SELECT id, email, name, role, created_at, payout_address AS payoutAddress, payout_network AS payoutNetwork FROM users WHERE role = 'user' ORDER BY id DESC LIMIT 1000").all();
+  const rows = ctx.db.prepare("SELECT id, email, name, role, created_at, payout_address AS payoutAddress, payout_network AS payoutNetwork FROM users WHERE role = 'user' ORDER BY id DESC LIMIT 1000").all();
+  // Demodaki simüle alıcılar yönetim panelinde listelenmez
+  return ctx.hiddenUsers ? rows.filter((u) => !ctx.hiddenUsers.has(u.email)) : rows;
 }
 
 /** Üyelerin zincirdeki hesapları: Map(userId -> { address, usdt, mst, positions }) */

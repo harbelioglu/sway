@@ -555,7 +555,7 @@ function sendTokens(ctx, adminId, input) {
   const amount = C.toUnits(String(input?.amount ?? ""));
   if (amount === null || amount <= 0n) throw bad("Geçerli bir token miktarı girin.");
   const ids = input?.to === "all"
-    ? ctx.db.prepare("SELECT id FROM users WHERE role = 'user' ORDER BY id").all().map((r) => r.id)
+    ? ctx.db.prepare("SELECT id, email FROM users WHERE role = 'user' ORDER BY id").all().filter((r) => !ctx.hiddenUsers?.has(r.email)).map((r) => r.id)
     : [...new Set((Array.isArray(input?.to) ? input.to : []).map(Number))];
   if (!ids.length) throw bad("Alıcı seçin.");
   if (ids.length > 5000) throw bad("Tek seferde en fazla 5.000 üyeye gönderilebilir.");
