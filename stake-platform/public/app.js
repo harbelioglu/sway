@@ -938,7 +938,7 @@ async function viewWallet(app) {
       <label class="field"><span>${L("Gönderdiğiniz tutar", "Amount you sent")}</span><div class="input"><input id="dAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">USDT</span></div></label>
       <label class="field"><span>${L("İşlem kodu (isteğe bağlı)", "Transaction ID (optional)")}</span><div class="input"><input class="text mono" id="dTx" autocomplete="off" spellcheck="false" placeholder="${L("Cüzdanınızın gösterdiği işlem kodu", "The transaction ID your wallet shows")}"></div></label>
       <button class="btn block" id="dSubmit">${L("Yatırmayı bildir", "Report deposit")}</button>
-      <p class="note warn">${L("Bildirim, yönetici onayından sonra bakiyenize hayali USDT olarak geçer.", "Simulation: don't send real money. Once approved, the amount is added to your balance as imaginary USDT.")}</p>`;
+      <p class="note warn">${L("Bildirim, yönetici onayından sonra bakiyenize  USDT otomatik  olarak geçer.", ". Once approved, the amount is added to your balance as  USDT.")}</p>`;
     api("GET", "/api/deposits/target").then((r) => {
       if (!$("#depTarget")) return;
       const nm = NET_NAME[r.network] || r.networkName;
