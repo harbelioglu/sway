@@ -100,12 +100,20 @@ test("kayıtlı USDT adresi: kayıtta zorunlu, çekim yalnızca bu adrese, yatı
     await admin.post("/api/auth/login", { email: "admin@test.dev", password: "AdminPass123" });
     // Simülasyonda yatırma yapılmaz: gerçek yatırma adresi gösterilmez, bildirim alınmaz.
     assert.equal((await user.get("/api/deposits/target")).status, 400);
-    assert.equal((await user.post("/api/deposits", { amount: "5" })).status, 400);
+    assert.equal((await user.post("/api/deposits", { amount: "5", txid: "abcdefabcdefabcdef12" })).status, 400);
+    // Hayali USDT talebi: yönetici onaylayınca bakiyeye geçer, red ve çift onay bakiye eklemez
+    const d1 = await user.post("/api/deposits", { amount: "40" });
+    assert.equal(d1.status, 200, JSON.stringify(d1.data));
+    const d2 = await user.post("/api/deposits", { amount: "60" });
+    assert.equal((await admin.post(`/api/admin/deposits/${d1.data.id}`, { approve: true })).status, 200);
+    assert.equal((await admin.post(`/api/admin/deposits/${d1.data.id}`, { approve: true })).status, 400);
+    assert.equal((await admin.post(`/api/admin/deposits/${d2.data.id}`, { approve: false })).status, 200);
+    assert.equal(Number((await user.get("/api/me/account")).data.balances.USDT.available), 40);
     assert.equal((await admin.post("/api/admin/deposit-addresses", { TRX: "TPLxM3hzwD8rQe7Hk2VbN5cYtJf9GaUs4R" })).status, 400);
     // Bakiyeyi yönetici hayali USDT olarak ekler
     const uid = (await admin.get("/api/admin/users")).data.find((u) => u.email === "a3@test.dev").id;
     assert.equal((await admin.post(`/api/admin/users/${uid}/usdt`, { amount: "750" })).status, 200);
-    assert.equal(Number((await user.get("/api/me/account")).data.balances.USDT.available), 750);
+    assert.equal(Number((await user.get("/api/me/account")).data.balances.USDT.available), 790);
     const h = (await user.get("/api/me/history")).data;
     assert.equal(h.payoutAddress, TRON);
 

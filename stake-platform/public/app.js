@@ -595,7 +595,7 @@ async function viewMarket(app, params) {
       <div class="pcts">${[25, 50, 75, 100].map((p) => `<button type="button" data-pct="${p}">${pct(p, 0)}</button>`).join("")}</div>
       <div class="rows" id="fSummary"></div>
       <button class="btn block ${buy ? "buy" : "sell"}" id="fSubmit">${buy ? L(`${esc(sym())} al`, `Buy ${esc(sym())}`) : L(`${esc(sym())} sat`, `Sell ${esc(sym())}`)}</button>
-      ${buy && avail === 0 ? `<p class="note">${L("Bakiyenizde USDT yok. ", "You have no USDT. ")}${L("Simülasyonda bakiyeyi yönetici hayali USDT olarak ekler.", "In this simulation the admin adds imaginary USDT to your balance.")}</p>` : ""}
+      ${buy && avail === 0 ? `<p class="note">${L("Bakiyenizde USDT yok. ", "You have no USDT. ")}<a href="#/cuzdan">${L("Cüzdan ekranından hayali USDT talep edin.", "Request imaginary USDT on the Wallet page.")}</a></p>` : ""}
       <div id="fResult"></div>`;
     $$("[data-side]", $("#orderForm")).forEach((b) => (b.onclick = () => { st.side = b.dataset.side; st.last = null; renderForm(); }));
     $("#fAmt").oninput = summary;
@@ -893,7 +893,7 @@ async function viewWallet(app) {
       <div class="stack">
         <div class="panel"><div class="panel-h"><h2>${L("Para çek", "Withdraw")}</h2></div><div class="panel-b" id="withdrawBox"></div></div>
         <div class="panel"><div class="panel-h"><h2>${L("Çekim taleplerim", "My withdrawals")}</h2></div><div id="payoutBox"></div></div>
-        ${S.config.chain.kind === "sim" ? `<div class="panel"><div class="panel-h"><h2>${L("Yatırma bildirimlerim", "My deposit reports")}</h2></div><div id="depListBox"></div></div>` : ""}
+        ${S.config.chain.kind === "sim" ? `<div class="panel"><div class="panel-h"><h2>${L("Hayali USDT taleplerim", "My imaginary USDT requests")}</h2></div><div id="depListBox"></div></div>` : ""}
       </div>
     </div>`;
 
@@ -929,10 +929,22 @@ async function viewWallet(app) {
     const box = $("#depositBox");
     if (!myAddr()) return renderAddrSetup(box);
     box.innerHTML = `
-      <p class="note warn"><b>${L("Bu bir simülasyondur: yatırma yapılmaz.", "This is a simulation: there are no deposits.")}</b> ${L("Bakiyeniz yönetici tarafından hayali USDT olarak eklenir. Hiçbir adrese gerçek para göndermeyin; gönderilen para geri alınamaz.", "The admin adds your balance as imaginary USDT. Don't send real money to any address; it can't be recovered.")}</p>
-      <div class="rows"><div><span>${L("Kayıtlı çekim adresiniz", "Your registered withdrawal address")}</span><code class="wrap">${esc(myAddr())}</code></div></div>`;
+      <p class="note warn"><b>${L("Bu bir simülasyondur: gerçek para yatırılmaz.", "This is a simulation: no real money is deposited.")}</b> ${L("İstediğiniz hayali USDT tutarını yazıp talep gönderin; yönetici onaylayınca bakiyenize eklenir. Hiçbir adrese gerçek para göndermeyin.", "Enter the amount of imaginary USDT you want and send a request; it's added to your balance once the admin approves. Don't send real money to any address.")}</p>
+      <form id="simDepForm">
+        <label class="field"><span>${L("Talep edilen hayali USDT", "Imaginary USDT requested")}</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off" placeholder="1000" required><span class="unit">USDT</span></div></label>
+        <button class="btn block" type="submit" style="margin-top:12px">${L("Hayali USDT talep et", "Request imaginary USDT")}</button>
+      </form>`;
+    $("#simDepForm").onsubmit = (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector("button");
+      busy(btn, async () => {
+        await api("POST", "/api/deposits", { amount: toApi(e.target.amount.value) });
+        e.target.reset();
+        toast(L("Talebiniz yöneticiye gönderildi.", "Your request was sent to the admin."));
+        await reload();
+      });
+    };
   }
-
 
   function renderDeposit() {
     if (SIMW) return renderSimDeposit();
@@ -1011,13 +1023,13 @@ async function viewWallet(app) {
     if ($("#depListBox")) {
       const ds = h.deposits ?? [];
       $("#depListBox").innerHTML = ds.length
-        ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th class="r">${L("Tutar", "Amount")}</th><th>${L("Gönderen adres", "From")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
-          ${ds.map((d) => `<tr><td>${fmtDate(d.createdAt)}</td><td class="r num">${fmtAmt(d.amount)} USDT</td><td>${addrLink(d.fromAddress)}</td><td>${DST[d.status]()}</td>
+        ? `<div class="table-wrap"><table><thead><tr><th>${L("Tarih", "Date")}</th><th class="r">${L("Tutar", "Amount")}</th><th>${L("Durum", "Status")}</th><th></th></tr></thead><tbody>
+          ${ds.map((d) => `<tr><td>${fmtDate(d.createdAt)}</td><td class="r num">${fmtAmt(d.amount)} USDT</td><td>${DST[d.status]()}</td>
             <td class="r">${d.status === "pending" ? `<button class="btn ghost sm" data-dcancel="${d.id}">${L("İptal et", "Cancel")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
-        : `<div class="empty">${L("Henüz yatırma bildiriminiz yok.", "No deposit reports yet.")}</div>`;
+        : `<div class="empty">${L("Henüz talebiniz yok.", "No requests yet.")}</div>`;
       $$("[data-dcancel]", $("#depListBox")).forEach((b) => (b.onclick = () => busy(b, async () => {
         await api("DELETE", `/api/deposits/${b.dataset.dcancel}`);
-        toast(L("Bildirim iptal edildi.", "Report cancelled."));
+        toast(L("Talep iptal edildi.", "Request cancelled."));
         await reload();
       })));
     }
@@ -1200,22 +1212,19 @@ async function viewAdmin(app) {
     if (!SIM) return "";
     const open = D.dep.filter((d) => d.status === "pending");
     const done = D.dep.filter((d) => d.status !== "pending").slice(0, 30);
-    const match = (d) => d.fromAddress === d.registered
-      ? `<span class="tag ok">${L("Kayıtlı adresle eşleşiyor", "Matches registered address")}</span>`
-      : `<span class="tag bad">${L("Kayıtlı adresle eşleşmiyor", "Doesn't match registered address")}</span>`;
-    return `<h3 class="adm-h">${L("Yatırma bildirimleri", "Deposit reports")}</h3>
+    return `<h3 class="adm-h">${L("Hayali USDT talepleri", "Imaginary USDT requests")}</h3>
       ${open.length ? `<section class="adm-sec">
-        <p class="note">${L("Üye, kayıtlı adresinden platform adresine USDT gönderdiğini bildirdi. Gönderen adresi kontrol edin; onaylarsanız tutar hayali USDT cüzdanınızdan üyenin bakiyesine geçer.", "The member reports sending USDT from their registered address to the platform address. Check the sender; if you approve, the amount moves from your imaginary USDT wallet to the member's balance.")}</p>
+        <p class="note">${L("Simülasyon: üye hayali USDT istedi. Onaylarsanız tutar hayali USDT cüzdanınızdan üyenin bakiyesine geçer; gerçek para hareketi yoktur.", "Simulation: the member asked for imaginary USDT. If you approve, the amount moves from your imaginary USDT wallet to the member's balance; no real money moves.")}</p>
         ${open.map((d) => `<div class="adm-item">
           <div class="adm-what"><b class="num">${fmtAmt(d.amount)} USDT</b><span>${esc(I18N.tx(d.name))}, ${esc(d.email)}, ${fmtDate(d.createdAt)}</span></div>
-          <div class="adm-addr"><span>${L("Gönderen adres", "From address")}</span><code>${esc(d.fromAddress)}</code>${netTag(d.network)}${match(d)}</div>
+          ${d.registered ? `<div class="adm-addr"><span>${L("Üyenin kayıtlı çekim adresi", "Member's registered withdrawal address")}</span><code>${esc(d.registered)}</code>${netTag(d.network)}</div>` : ""}
           ${d.toAddress ? `<div class="adm-addr"><span>${L("Gönderildiği platform adresi", "Sent to platform address")}</span><code>${esc(d.toAddress)}</code>${netTag(d.depNetwork)}</div>` : ""}
           ${d.txid ? `<div class="adm-addr"><span>${L("İşlem kodu", "Transaction ID")}</span><code>${esc(d.txid)}</code></div>` : ""}
           <div class="adm-act"><button class="btn buy sm" data-dep="${d.id}" data-ok="1">${L("Onayla ve bakiyeye ekle", "Approve and credit")}</button><button class="btn ghost sm" data-dep="${d.id}" data-ok="0">${L("Reddet", "Reject")}</button></div>
         </div>`).join("")}</section>`
-      : `<div class="empty"><b>${L("Bekleyen yatırma bildirimi yok.", "No deposit reports waiting.")}</b></div>`}
-      ${done.length ? `<details class="adm-more"><summary>${L("Son işlenen yatırmalar", "Recently handled deposits")}</summary><div class="table-wrap"><table><tbody>
-        ${done.map((d) => `<tr><td>${fmtDate(d.reviewedAt ?? d.createdAt)}</td><td>${esc(d.email)}</td><td>${addrLink(d.fromAddress)}</td><td class="r num">${fmtAmt(d.amount)} USDT</td>
+      : `<div class="empty"><b>${L("Bekleyen hayali USDT talebi yok.", "No imaginary USDT requests waiting.")}</b></div>`}
+      ${done.length ? `<details class="adm-more"><summary>${L("Son işlenen talepler", "Recently handled requests")}</summary><div class="table-wrap"><table><tbody>
+        ${done.map((d) => `<tr><td>${fmtDate(d.reviewedAt ?? d.createdAt)}</td><td>${esc(d.email)}</td><td class="r num">${fmtAmt(d.amount)} USDT</td>
           <td>${d.status === "approved" ? `<span class="tag ok">${L("Onaylandı", "Approved")}</span>` : `<span class="tag bad">${L("Reddedildi / iptal", "Rejected / cancelled")}</span>`}</td></tr>`).join("")}
         </tbody></table></div></details>` : ""}
       <h3 class="adm-h">${L("Çekim talepleri", "Withdrawal requests")}</h3>`;
@@ -1234,7 +1243,7 @@ async function viewAdmin(app) {
           <div class="adm-act">${p.status === "sending" ? `<span class="tag warn">${L("Gönderiliyor", "Sending")}</span>` : `
             <button class="btn buy sm" data-pay="${p.id}" data-ok="1">${L("Onayla ve gönder", "Approve and send")}</button><button class="btn ghost sm" data-pay="${p.id}" data-ok="0">${L("Reddet", "Reject")}</button>`}</div>
         </div>`).join("")}</section>`
-      : `<div class="empty"><b>${L("Bekleyen çekim yok.", "No withdrawals waiting.")}</b>${L("Üyelerin çekim talepleri burada görünür. Yatırmalar beklemez; üyenin adresine gelen para hemen bakiyesinde görünür.", "Members' withdrawal requests show up here. Deposits don't wait: money sent to a member's address shows in their balance right away.")}</div>`}
+      : `<div class="empty"><b>${L("Bekleyen çekim yok.", "No withdrawals waiting.")}</b>${SIM ? L("Üyelerin çekim talepleri burada görünür.", "Members' withdrawal requests show up here.") : L("Üyelerin çekim talepleri burada görünür. Yatırmalar beklemez; üyenin adresine gelen para hemen bakiyesinde görünür.", "Members' withdrawal requests show up here. Deposits don't wait: money sent to a member's address shows in their balance right away.")}</div>`}
       ${done.length ? `<details class="adm-more"><summary>${L("Son işlenenler", "Recently handled")}</summary><div class="table-wrap"><table><tbody>
         ${done.map((p) => `<tr><td>${fmtDate(p.reviewedAt ?? p.createdAt)}</td><td>${esc(p.email)}</td><td class="r num">${fmtAmt(p.amount)} ${esc(aName(p.asset))}</td>
           <td>${p.status === "sent" ? `<span class="tag ok">${L("Gönderildi", "Sent")}</span>` : `<span class="tag bad">${L("Reddedildi / iptal", "Rejected / cancelled")}</span>`}</td><td class="r">${txLink(p.signature)}</td></tr>`).join("")}
@@ -1243,9 +1252,9 @@ async function viewAdmin(app) {
       const d = D.dep.find((x) => x.id === +b.dataset.dep);
       const approve = b.dataset.ok === "1";
       const ok = await confirmDialog({
-        title: approve ? L("Yatırmayı onayla", "Approve deposit") : L("Yatırmayı reddet", "Reject deposit"),
+        title: approve ? L("Talebi onayla", "Approve request") : L("Talebi reddet", "Reject request"),
         body: `<div class="rows"><div><span>${L("Üye", "Member")}</span><span>${esc(d.email)}</span></div><div><span>${L("Tutar", "Amount")}</span><b class="num">${fmtAmt(d.amount)} USDT</b></div>
-          <div><span>${L("Gönderen adres", "From address")}</span><code class="wrap">${esc(d.fromAddress)}</code></div></div>
+</div>
           <p class="note">${approve ? L("Tutar hayali USDT cüzdanınızdan üyenin bakiyesine geçer.", "The amount moves from your imaginary USDT wallet to the member's balance.") : L("Üyenin bakiyesine bir şey eklenmez.", "Nothing is added to the member's balance.")}</p>`,
         confirm: approve ? L("Onayla", "Approve") : L("Reddet", "Reject"),
         danger: !approve,
@@ -1254,7 +1263,7 @@ async function viewAdmin(app) {
       await busy(b, async () => {
         try {
           await api("POST", `/api/admin/deposits/${d.id}`, { approve });
-          toast(approve ? L("Yatırma onaylandı; tutar üyenin bakiyesine geçti.", "Deposit approved and credited.") : L("Yatırma reddedildi.", "Deposit rejected."));
+          toast(approve ? L("Talep onaylandı; hayali USDT üyenin bakiyesine geçti.", "Request approved and credited.") : L("Talep reddedildi.", "Request rejected."));
         } finally {
           if (await load()) render();
         }

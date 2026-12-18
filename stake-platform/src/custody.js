@@ -682,23 +682,16 @@ function depositTarget(ctx, userId) {
   return { network, networkName: NETWORKS[network].name, address: getMeta(ctx, depKey(network)) };
 }
 
-/** Üye, kayıtlı adresinden USDT gönderdiğini bildirir. Gönderen adres her zaman kayıtlı adrestir. */
+/** Simülasyon: üye hayali USDT talep eder. Adres ve gerçek gönderim yoktur; yönetici onaylarsa hayali USDT bakiyeye geçer. */
 function requestDeposit(ctx, userId, input) {
   simOnly(ctx);
-  throw bad("Bu bir simülasyondur: yatırma yapılmaz. Bakiyeyi yönetici hayali USDT olarak ekler; hiçbir adrese gerçek para göndermeyin.");
-  const from = payoutAddressOf(ctx, userId);
-  if (!from) throw bad("Önce USDT adresinizi kaydedin; yatırmalar bu adresten tanınır.");
-  const target = depositTarget(ctx, userId);
-  if (!target.address) throw bad(`${target.networkName} ağı için yatırma adresi henüz ayarlanmadı. Yöneticiyle iletişime geçin.`);
   const amount = usdtUnits(input?.amount);
-  const txid = String(input?.txid ?? "").trim().slice(0, 120) || null;
-  if (txid && !/^[0-9A-Za-z]{16,120}$/.test(txid)) throw bad("İşlem kodu yalnızca harf ve rakamdan oluşmalı.");
+  if (input?.txid || input?.address) throw bad("Bu bir simülasyondur: işlem kodu ya da adres girilmez, gerçek para gönderilmez.");
   const open = ctx.db.prepare("SELECT COUNT(*) AS n FROM deposits WHERE user_id = ? AND status = 'pending'").get(userId).n;
-  if (open >= 5) throw bad("Onay bekleyen en fazla 5 yatırma bildiriminiz olabilir.");
-  if (txid && ctx.db.prepare("SELECT 1 FROM deposits WHERE txid = ? AND status <> 'rejected'").get(txid)) throw bad("Bu işlem kodu daha önce bildirilmiş.");
+  if (open >= 5) throw bad("Onay bekleyen en fazla 5 talebiniz olabilir.");
   const r = ctx.db
-    .prepare("INSERT INTO deposits (user_id, amount, from_address, txid, status, created_at, network, to_address) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)")
-    .run(userId, Number(amount), from, txid, ctx.chain.now(), target.network, target.address);
+    .prepare("INSERT INTO deposits (user_id, amount, from_address, txid, status, created_at, network, to_address) VALUES (?, ?, ?, NULL, 'pending', ?, NULL, NULL)")
+    .run(userId, Number(amount), payoutAddressOf(ctx, userId) ?? "", ctx.chain.now());
   return { id: Number(r.lastInsertRowid) };
 }
 
