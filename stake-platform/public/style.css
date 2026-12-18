@@ -797,3 +797,77 @@ input.mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 @media (prefers-reduced-motion: reduce) { .ob .book-row.chg span { animation: none; } }
 
 #simDepForm .btn { margin-top: 12px; }
+
+/* ---- Yerleşim düzeltmeleri: üst menü ve dar ekranlarda taşma olmasın ---- */
+.nav a, .top-bal span, .top-bal b, .user-menu .linkbtn, .sim-badge { white-space: nowrap; }
+.user-menu .name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-in > .brand { flex: none; }
+.top-right { min-width: 0; }
+@media (max-width: 1280px) {
+  .topbar-in { gap: 22px; }
+  .nav { gap: 18px; }
+  .top-right { gap: 14px; }
+}
+@media (max-width: 1180px) { .user-menu .name { display: none; } }
+@media (max-width: 1100px) { .top-bal { display: none; } }
+/* Tabletten itibaren menü bağlantıları ikinci satıra iner */
+@media (max-width: 900px) {
+  .topbar-in { height: auto; flex-wrap: wrap; row-gap: 0; gap: 14px; }
+  .topbar-in > .brand, .topbar-in > .top-right { height: 52px; }
+  .nav { order: 3; flex-basis: 100%; height: 42px; gap: 8px; justify-content: space-between; overflow-x: auto; scrollbar-width: none; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: none; }
+}
+@media (min-width: 561px) and (max-width: 900px) { .nav { justify-content: flex-start; gap: 28px; } }
+@media (max-width: 420px) {
+  .topbar-in { gap: 8px; padding-inline: 12px; }
+  .sim-badge { font-size: 11px; padding: 3px 7px; gap: 5px; margin-left: 4px; }
+  .sim-badge::before { width: 6px; height: 6px; }
+  .top-right { gap: 8px; }
+}
+
+/* Uzun e-posta, isim ve adresler kutudan taşmasın */
+.adm-sec { grid-template-columns: minmax(0, 1fr); }
+.adm-item > * { min-width: 0; }
+.adm-what span, .adm-addr code, .rows code, code.wrap, .locked-addr code { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .adm-item { grid-template-columns: minmax(0, 1fr); } }
+.panel, .panel-b, .stack, .col { min-width: 0; }
+/* Yönetim sekmeleri gizlenmesin: sığmayınca alt satıra geçer */
+.adm-tabs { flex-wrap: wrap; overflow: visible; row-gap: 2px; column-gap: 20px; }
+.adm-tabs button { white-space: nowrap; }
+@media (max-width: 640px) { .adm-tabs { column-gap: 16px; } .adm-tabs button { font-size: 14px; } }
+/* Kutu içerikleri kutunun genişliğini aşmasın */
+.panel-b { grid-template-columns: minmax(0, 1fr); }
+.panel-b > * { min-width: 0; }
+/* Yana kayan tablolarda kenarda gölge: devamı olduğu belli olsun */
+.table-wrap {
+  background:
+    linear-gradient(to right, var(--panel) 30%, transparent) left center / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 30%, transparent) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, .14), transparent) left center / 10px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, .14), transparent) right center / 10px 100% no-repeat scroll;
+}
+@media (max-width: 560px) {
+  th, td { padding: 9px 8px; }
+  th:first-child, td:first-child { padding-left: 14px; }
+  th:last-child, td:last-child { padding-right: 14px; }
+  table { font-size: 12.5px; }
+}
+.field { grid-template-columns: minmax(0, 1fr); }
+.input input { width: 100%; }
+.input .unit, .input .linkbtn { flex: none; }
+/* Büyük rakamlar dar ekranda birbirine girmesin */
+.stake-sum > div, .adm-big { min-width: 0; }
+.stake-sum b, .adm-big b { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .stake-sum b { font-size: clamp(20px, 6.2vw, 26px); } }
+@media (max-width: 380px) {
+  .stake-sum { grid-template-columns: minmax(0, 1fr); }
+  .stake-sum > div { border-left: 0 !important; }
+  .stake-sum > div + div { border-top: 1px solid rgba(255, 255, 255, .1); }
+}
+@media (max-width: 760px) { .adm-bigs { grid-template-columns: minmax(0, 1fr); } }
+.adm-tools { flex-wrap: wrap; }
+.adm-tools .field { min-width: 0; }
+.stake-sum b { display: block; }
+#admBody { grid-template-columns: minmax(0, 1fr); }
+#admBody > * { min-width: 0; }
