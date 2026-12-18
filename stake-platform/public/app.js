@@ -1145,7 +1145,7 @@ async function viewAdmin(app) {
         <div><span>${L("Likidite (kasadaki USDT)", "Liquidity (USDT in the vault)")}</span><span class="num">${fmtAmt(o.pool.reserve)} USDT</span></div>
         <div><span>${L("Toplam arz", "Total supply")}</span><span class="num">${fmtAmt(o.pool.supply)} ${esc(T)}</span></div>
         ${D.m?.pool ? `<div><span>${L("Havuzdaki", "In the pool")}</span><span class="num">${fmtAmt(D.m.pool.tokens)} ${esc(T)}</span></div>` : ""}
-        ${D.tk ? `<div><span>${L("Yönetici payı (kurulumda)", "Admin share (at launch)")}</span><span class="num">${fmtAmt(D.tk.initial)} ${esc(T)} · ${pct(D.tk.sharePct, 2)}</span></div>
+        ${D.tk ? `<div><span>${L("Yönetici  payı (kurulumda)", "Admin share (at launch)")}</span><span class="num">${fmtAmt(D.tk.initial)} ${esc(T)} · ${pct(D.tk.sharePct, 2)}</span></div>
         <div><span>${L("Yönetici cüzdanında şu an", "In the admin wallet now")}</span><span class="num">${fmtAmt(D.tk.mst)} ${esc(T)}</span></div>` : ""}
         <div><span>${L("İşlem ücreti", "Trading fee")}</span><span>${pct(o.pool.feePct, 2)}</span></div>
       </div>
