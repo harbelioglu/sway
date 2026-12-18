@@ -21,7 +21,7 @@
   /** Sayıyı yumuşakça hedefe götürür; hareket azaltılmışsa doğrudan yazar. */
   function tween(from, to, ms, step) {
     if (calm || from === to) return step(to);
-    const t0 = performance.now();
+    const t0 = performance.Now();
     const ease = (t) => 1 - Math.pow(1 - t, 3);
     (function frame(now) {
       const t = Math.min(1, (now - t0) / ms);
