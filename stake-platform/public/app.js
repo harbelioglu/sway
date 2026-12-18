@@ -27,7 +27,7 @@ const fmtAmt = (v) => fmt(v, 4, 2);
 const fmtDate = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "short", timeStyle: "short" });
 const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(I18N.locale, { day: "numeric", month: "long", year: "numeric" });
 /** Simülasyon modunda (gerçek blokzincir yok) her sayfanın sol üstünde görünen uyarı */
-const simBadge = () => (S.config?.chain?.kind === "sim" ? `<span class="sim-badge" title="${L(".")}">${L("")}</span>` : "");
+const simBadge = () => (S.config?.chain?.kind === "sim" ? `<span class="sim-badge" title="${L("Gerçek para ve gerçek token yok; tüm işlemler simülasyondur.", "No real money or real tokens; every transaction is simulated.")}">${L("Bu bir simülasyondur", "This is a simulation")}</span>` : "");
 const fmtTime = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 /** Ondalık sayıyı API'nin beklediği "12.5" biçimine getirir (virgülü noktaya çevirir, 6 basamağa kısaltır). */
 const toApi = (n, d = 6) => {
@@ -595,7 +595,7 @@ async function viewMarket(app, params) {
       <div class="pcts">${[25, 50, 75, 100].map((p) => `<button type="button" data-pct="${p}">${pct(p, 0)}</button>`).join("")}</div>
       <div class="rows" id="fSummary"></div>
       <button class="btn block ${buy ? "buy" : "sell"}" id="fSubmit">${buy ? L(`${esc(sym())} al`, `Buy ${esc(sym())}`) : L(`${esc(sym())} sat`, `Sell ${esc(sym())}`)}</button>
-      ${buy && avail === 0 ? `<p class="note">${L("Bakiyenizde USDT yok. ", "You have no USDT. ")}<a href="#/cuzdan">${L("Cüzdan ekranındaki adresinize USDT gönderin.", "Send USDT to your address on the Wallet page.")}</a></p>` : ""}
+      ${buy && avail === 0 ? `<p class="note">${L("Bakiyenizde USDT yok. ", "You have no USDT. ")}${L("Simülasyonda bakiyeyi yönetici hayali USDT olarak ekler.", "In this simulation the admin adds imaginary USDT to your balance.")}</p>` : ""}
       <div id="fResult"></div>`;
     $$("[data-side]", $("#orderForm")).forEach((b) => (b.onclick = () => { st.side = b.dataset.side; st.last = null; renderForm(); }));
     $("#fAmt").oninput = summary;
@@ -929,46 +929,10 @@ async function viewWallet(app) {
     const box = $("#depositBox");
     if (!myAddr()) return renderAddrSetup(box);
     box.innerHTML = `
-      <div id="depNet"></div>
-      <p class="note">${L("Kayıtlı adresinizden aşağıdaki platform adresine USDT gönderin, sonra tutarı bildirin. Yönetici, gönderen adresin sizin kayıtlı adresiniz olduğunu kontrol edip onaylayınca tutar bakiyenize geçer.", "Send USDT from your registered address to the platform address below, then report the amount. Once an admin checks it came from your registered address and approves, it's added to your balance.")}</p>
-      <div class="rows">
-        <div><span>${L("Platform yatırma adresi", "Platform deposit address")} ${netTag(st.hist?.payoutNetwork ?? S.me.payoutNetwork)}</span><span class="addr-inline"><code class="wrap" id="depTarget">…</code><button class="btn ghost sm" id="copyTarget" type="button">${L("Kopyala", "Copy")}</button></span></div>
-        <div><span>${L("Göndereceğiniz adres (kayıtlı)", "Send from (registered)")}</span><code class="wrap">${esc(myAddr())}</code></div>
-      </div>
-      <label class="field"><span>${L("Gönderdiğiniz tutar", "Amount you sent")}</span><div class="input"><input id="dAmt" inputmode="decimal" autocomplete="off" placeholder="${L("0,00", "0.00")}"><span class="unit">USDT</span></div></label>
-      <label class="field"><span>${L("İşlem kodu (isteğe bağlı)", "Transaction ID (optional)")}</span><div class="input"><input class="text mono" id="dTx" autocomplete="off" spellcheck="false" placeholder="${L("Cüzdanınızın gösterdiği işlem kodu", "The transaction ID your wallet shows")}"></div></label>
-      <button class="btn block" id="dSubmit">${L("Yatırmayı bildir", "Report deposit")}</button>
-      <p class="note warn">${L("Bildirim, yönetici onayından sonra bakiyenize  USDT otomatik  olarak geçer.", ". Once approved, the amount is added to your balance as  USDT.")}</p>`;
-    api("GET", "/api/deposits/target").then((r) => {
-      if (!$("#depTarget")) return;
-      const nm = NET_NAME[r.network] || r.networkName;
-      $("#depNet").innerHTML = `<div class="dep-net"><span>${L("Yatırma ağınız", "Your deposit network")}</span><b>${esc(nm)}</b><small>${L("Kayıt olurken seçtiğiniz ağ", "The network you chose at sign-up")}</small></div>
-        <p class="note warn dep-warn">${L(`Yalnızca <b>${esc(nm)}</b> ağında USDT gönderin. Başka bir ağdan (ör. ${esc(Object.keys(NET_NAME).filter((k) => k !== r.network).map((k) => NET_NAME[k]).join(", "))}) ya da USDT dışında bir token gönderirseniz gönderdiğiniz tutar kaybolur ve geri alınamaz.`, `Send USDT on <b>${esc(nm)}</b> only. If you send from another network (e.g. ${esc(Object.keys(NET_NAME).filter((k) => k !== r.network).map((k) => NET_NAME[k]).join(", "))}) or send a token other than USDT, the amount is lost and can't be recovered.`)}</p>`;
-      if (!r.address) {
-        $("#depTarget").textContent = L("Henüz ayarlanmadı", "Not set yet");
-        $("#copyTarget").hidden = true;
-        $("#dSubmit").disabled = true;
-        $("#depNet").insertAdjacentHTML("beforeend", `<p class="note warn">${L(`${esc(nm)} ağı için yatırma adresi henüz ayarlanmadı. Yöneticiyle iletişime geçin.`, `No deposit address is set for ${esc(nm)} yet. Contact the admin.`)}</p>`);
-        return;
-      }
-      $("#depTarget").textContent = r.address;
-      $("#copyTarget").onclick = () => copyText(r.address);
-    }).catch(() => {});
-    $("#dSubmit").onclick = () => busy($("#dSubmit"), async () => {
-      const amount = toApi($("#dAmt").value);
-      const txid = $("#dTx").value.trim();
-      const ok = await confirmDialog({
-        title: L("Yatırma bildirimi", "Deposit report"),
-        body: `<div class="rows"><div><span>${L("Tutar", "Amount")}</span><b class="num">${fmtAmt(amount)} USDT</b></div><div><span>${L("Gönderen adres", "From address")}</span><code class="wrap">${esc(myAddr())}</code></div>${txid ? `<div><span>${L("İşlem kodu", "Transaction ID")}</span><code class="wrap">${esc(txid)}</code></div>` : ""}</div>`,
-        confirm: L("Bildir", "Report"),
-      });
-      if (!ok) return;
-      await api("POST", "/api/deposits", { amount, txid });
-      toast(L("Bildiriminiz alındı. Onaylanınca bakiyenize geçecek.", "Reported. It's added to your balance once approved."));
-      $("#dAmt").value = $("#dTx").value = "";
-      await reload();
-    });
+      <p class="note warn"><b>${L("Bu bir simülasyondur: yatırma yapılmaz.", "This is a simulation: there are no deposits.")}</b> ${L("Bakiyeniz yönetici tarafından hayali USDT olarak eklenir. Hiçbir adrese gerçek para göndermeyin; gönderilen para geri alınamaz.", "The admin adds your balance as imaginary USDT. Don't send real money to any address; it can't be recovered.")}</p>
+      <div class="rows"><div><span>${L("Kayıtlı çekim adresiniz", "Your registered withdrawal address")}</span><code class="wrap">${esc(myAddr())}</code></div></div>`;
   }
+
 
   function renderDeposit() {
     if (SIMW) return renderSimDeposit();
@@ -1005,7 +969,7 @@ async function viewWallet(app) {
       <div class="rows"><div><span>${L("Kullanılabilir", "Available")}</span><span class="num">${fmtAmt(b[asset].available)} ${esc(name)}</span></div>
         <div><span>${L("En az", "Minimum")}</span><span class="num">${fmtAmt(min)} ${esc(name)}</span></div></div>
       <button class="btn block" id="wSubmit">${L("Çekim talebi gönder", "Request withdrawal")}</button>
-      <p class="note">${SIMW ? L(`Talebiniz yönetici onayından sonra ${net ? NET_NAME[net] + " ağında " : ""}bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.`, `After an admin approves it, the amount is sent to this address${net ? " on " + NET_NAME[net] : ""}. Until then it's set aside in your balance; you can cancel the request.`) : L("Talebiniz yönetici onayından sonra Solana ağında bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.", "After an admin approves it, the amount is sent to this address on Solana. Until then it's set aside in your balance; you can cancel the request.")}</p>
+      <p class="note">${SIMW ? L("Simülasyon: çekim talebi hayali bakiyenizden düşer; gerçek ödeme yapılmaz. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.", "Simulation: a withdrawal request is deducted from your imaginary balance; no real payment is made. Until approval it's set aside in your balance; you can cancel the request.") : L("Talebiniz yönetici onayından sonra Solana ağında bu adrese gönderilir. Onaya kadar tutar bakiyenizde ayrılmış durur; isterseniz talebi iptal edebilirsiniz.", "After an admin approves it, the amount is sent to this address on Solana. Until then it's set aside in your balance; you can cancel the request.")}</p>
       <p class="note">${L("Güvenliğiniz için çekimler yalnızca kayıt olurken girdiğiniz adrese yapılır; başka bir adrese talep oluşturulamaz.", "For your safety, withdrawals go only to the address you entered at sign-up; you can't request one to any other address.")}</p>`;
     $("#wMax").onclick = () => ($("#wAmt").value = inNum(toApi(b[asset].available)));
     $("#wSubmit").onclick = () => busy($("#wSubmit"), async () => {
@@ -1102,7 +1066,7 @@ async function viewAdmin(app) {
     ["money", L("Kasa ve gelir", "Vault and income")],
     ["settings", L("Ayarlar", "Settings")],
     ["token", L("Token kurulumu", "Token setup")],
-    ...(S.config.simBots ? [["sim", L("STAKE", "STAKE")]] : []),
+    ...(S.config.simBots ? [["sim", L("Simülasyon", "Simulation")]] : []),
   ];
   let tab = TABS.some(([k]) => k === S.adminTab) ? S.adminTab : "todo";
   const D = { ov: null, pay: null, dep: [], users: null, stakes: [], open: new Set(), q: "", sf: "active" };
@@ -1130,7 +1094,7 @@ async function viewAdmin(app) {
     if (!live()) return false;
     Object.assign(D, { ov, pay, users, refs, m, tr, dep, stakes, depAddr, tk });
     $("#chainTag").innerHTML = ov.chain.kind === "sim"
-      ? `<span class="tag warn">${L("STAKE", "STAKE")}</span>`
+      ? `<span class="tag warn">${L("Simülasyon", "Simulation")}</span>`
       : `<span class="tag ok">Solana ${esc(ov.chain.cluster)}</span>`;
     const todo = (ov.pendingPayouts || 0) + (SIM ? ov.pendingDeposits || 0 : 0);
     $('[data-count="todo"]').textContent = todo ? String(todo) : "";
@@ -1186,9 +1150,9 @@ async function viewAdmin(app) {
         <div><span>${L("İşlem ücreti", "Trading fee")}</span><span>${pct(o.pool.feePct, 2)}</span></div>
       </div>
       <p class="note pad">${L("Token bir kez kurulur; ad, sembol, arz, likidite ve yönetici payı sonradan değiştirilemez. Stake planlarını Ayarlar sekmesinden değiştirebilirsiniz.", "A token is set up once; its name, symbol, supply, liquidity and admin share can't be changed later. Staking plans can be changed on the Settings tab.")}</p>
-      ${demo ? `<h3 class="adm-h">${L("SMM araçları", "SMM tools")}</h3>
+      ${demo ? `<h3 class="adm-h">${L("Simülasyon araçları", "Simulation tools")}</h3>
       <div class="sim-tools pad">
-        <div class="sim-clock"><span>${L("SMM saati", "SMM time")}</span><b class="num" id="simNow">${when(Math.floor(demo.now() / 1000))}</b></div>
+        <div class="sim-clock"><span>${L("Simülasyon saati", "Simulation time")}</span><b class="num" id="simNow">${when(Math.floor(demo.now() / 1000))}</b></div>
         <div class="sim-btns">
           <button class="btn ghost" data-adv="1">${L("+1 gün", "+1 day")}</button>
           <button class="btn ghost" data-adv="30">${L("+30 gün", "+30 days")}</button>
@@ -1196,7 +1160,7 @@ async function viewAdmin(app) {
         <p class="note">${L("Zamanı ileri alarak stake ödüllerinin birikmesini ve vadelerin dolmasını deneyebilirsiniz.", "Move time forward to watch stake rewards accrue and stakes mature.")}</p>
         <div class="sim-btns">
           <button class="btn" id="newToken">${L("Yeni token kur", "Set up a new token")}</button>
-          <button class="btn ghost sell" id="simReset">${L("SMM sıfırla", "Reset the simulation")}</button>
+          <button class="btn ghost sell" id="simReset">${L("Simülasyonu sıfırla", "Reset the simulation")}</button>
         </div>
         <p class="note">${L("Yeni token kurmak ve sıfırlamak bu tarayıcıdaki bütün simülasyon verisini (üyeler, bakiyeler, işlemler) siler.", "Setting up a new token or resetting deletes all simulation data in this browser (members, balances, trades).")}</p>
       </div>` : ""}`;
@@ -1581,7 +1545,7 @@ async function viewAdmin(app) {
   }
 
   function renderSimPlans() {
-    body().innerHTML = `${depAddrSection()}<h3 class="adm-h">${L("Stake planları", "Staking plans")}</h3><section class="adm-sec">
+    body().innerHTML = `<h3 class="adm-h">${L("Stake planları", "Staking plans")}</h3><section class="adm-sec">
       <p class="note">${L("Stake planlarını buradan değiştirebilirsiniz. Değişiklik yalnızca bundan sonra açılan stake'lere uygulanır; açık stake'ler başladıkları koşulla devam eder.", "Change the staking plans here. Changes apply only to stakes opened from now on; open stakes keep the terms they started with.")}</p>
       ${D.ov.plans.map((p) => `<form class="plan-edit" data-plan="${p.index}">
         <b>${L("Plan", "Plan")} #${p.index + 1}</b>

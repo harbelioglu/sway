@@ -652,6 +652,8 @@ function depositAddresses(ctx) {
 }
 function setDepositAddresses(ctx, input) {
   simOnly(ctx);
+  // Simülasyonda gerçek yatırma adresi gösterilmez: katılımcılar yanlışlıkla gerçek para göndermesin.
+  throw bad("Bu bir simülasyondur: yatırma yapılmaz. Bakiyeyi yönetici hayali USDT olarak ekler; hiçbir adrese gerçek para göndermeyin.");
   const next = {};
   for (const n of networksFor(ctx)) {
     if (input?.[n] === undefined) continue;
@@ -674,6 +676,7 @@ function memberNetwork(ctx, userId) {
 /** Simülasyonda üyenin göreceği yatırma adresi: yöneticinin, üyenin ağı için kaydettiği adres. */
 function depositTarget(ctx, userId) {
   simOnly(ctx);
+  throw bad("Bu bir simülasyondur: yatırma yapılmaz. Bakiyeyi yönetici hayali USDT olarak ekler; hiçbir adrese gerçek para göndermeyin.");
   const network = memberNetwork(ctx, userId);
   if (!network) throw bad("Önce USDT adresinizi ve ağını kaydedin.");
   return { network, networkName: NETWORKS[network].name, address: getMeta(ctx, depKey(network)) };
@@ -682,6 +685,7 @@ function depositTarget(ctx, userId) {
 /** Üye, kayıtlı adresinden USDT gönderdiğini bildirir. Gönderen adres her zaman kayıtlı adrestir. */
 function requestDeposit(ctx, userId, input) {
   simOnly(ctx);
+  throw bad("Bu bir simülasyondur: yatırma yapılmaz. Bakiyeyi yönetici hayali USDT olarak ekler; hiçbir adrese gerçek para göndermeyin.");
   const from = payoutAddressOf(ctx, userId);
   if (!from) throw bad("Önce USDT adresinizi kaydedin; yatırmalar bu adresten tanınır.");
   const target = depositTarget(ctx, userId);

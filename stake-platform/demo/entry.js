@@ -76,8 +76,7 @@ async function seedMarket() {
   });
   // Yönetim panelinde örnek olsun: demo üyenin onay bekleyen bir yatırma bildirimi
   // Örnek platform yatırma adresleri (yönetici Ayarlar sekmesinden değiştirebilir); hayali adreslerdir.
-  custody.setDepositAddresses(ctx, { SOL: "9vXm3QpLk7RtYbN2cW8sHdF4jZaG6eUyT1oKqB5nMhEr", BSC: "0x3f9c2a7b1d4e8f60a5c7b2e9d1f0a4c6b8e3d527", TRX: "TPLxM3hzwD8rQe7Hk2VbN5cYtJf9GaUs4R" });
-  custody.requestDeposit(ctx, ayse, { amount: "250", txid: "9f3c2a71be04d58e6a1f0c7d3b29e84a5c6d7f80" });
+
 }
 
 // ---- Simülasyon: diğer alıcı ve satıcılar (yalnızca demo) ----
