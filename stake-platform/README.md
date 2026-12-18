@@ -213,3 +213,4 @@ Programın kendi testleri `solana/` klasöründedir.
   - `reserve`: ödüller arzın içinden ayrılan depodan ödenir; `SIM_POOL_TOKENS` (ör. 900.000.000) havuza, kalanı depoya gider. Toplam arz hiç değişmez; depo bitince ödül çekilemez.
 - **Yöneticinin hayali USDT cüzdanı:** `SIM_TREASURY_USDT` (varsayılan 1.000.000). Üyelere USDT buradan aktarılır, yatırma bildirimleri buradan onaylanır.
 - **Kayıtlı USDT adresi:** Üye kayıt olurken USDT adresini girer; çekimler yalnızca bu adrese yapılır, yatırma bildirimleri bu adresten tanınır.
+
