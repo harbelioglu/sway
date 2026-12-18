@@ -932,7 +932,7 @@ async function viewWallet(app) {
       <p class="note warn"><b>${L("Bu bir simülasyondur: gerçek para yatırılmaz.", "This is a simulation: no real money is deposited.")}</b> ${L("İstediğiniz hayali USDT tutarını yazıp talep gönderin; yönetici onaylayınca bakiyenize eklenir. Hiçbir adrese gerçek para göndermeyin.", "Enter the amount of imaginary USDT you want and send a request; it's added to your balance once the admin approves. Don't send real money to any address.")}</p>
       <form id="simDepForm">
         <label class="field"><span>${L("Talep edilen hayali USDT", "Imaginary USDT requested")}</span><div class="input"><input name="amount" inputmode="decimal" autocomplete="off" placeholder="1000" required><span class="unit">USDT</span></div></label>
-        <button class="btn block" type="submit" style="margin-top:12px">${L("Hayali USDT talep et", "Request imaginary USDT")}</button>
+        <button class="btn block" type="submit">${L("Hayali USDT talep et", "Request imaginary USDT")}</button>
       </form>`;
     $("#simDepForm").onsubmit = (e) => {
       e.preventDefault();

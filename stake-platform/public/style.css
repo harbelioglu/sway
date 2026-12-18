@@ -795,3 +795,5 @@ input.mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .ob .book-row.chg span:nth-of-type(2) { animation: ob-q .45s ease-out; }
 @keyframes ob-q { 0% { color: var(--ink); font-weight: 700; } 100% { font-weight: inherit; } }
 @media (prefers-reduced-motion: reduce) { .ob .book-row.chg span { animation: none; } }
+
+#simDepForm .btn { margin-top: 12px; }
