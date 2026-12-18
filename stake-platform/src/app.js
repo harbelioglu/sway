@@ -17,7 +17,7 @@ function createApp(ctx) {
   const loginLimit = auth.rateLimiter({ db: ctx.db, name: "login", limit: 10, windowSec: 15 * 60 });
   const registerLimit = auth.rateLimiter({ db: ctx.db, name: "register", limit: 20, windowSec: 60 * 60 });
 
-  const csp = "default-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'";
+  const csp = "default-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; frame-ancestors 'none'";
 
   app.use((req, res, next) => {
     res.set({

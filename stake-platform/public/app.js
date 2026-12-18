@@ -1763,7 +1763,8 @@ function loadScript(src) {
 /** Logoyu 256 px kare PNG'ye küçültür (en fazla 256 KB). */
 function readLogo(file) {
   return new Promise((ok, fail) => {
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return fail(new Error(L("Logo PNG, JPEG ya da WebP olmalı", "The logo must be PNG, JPEG or WebP")));
+    const type = file.type || ({ png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" })[(file.name.split(".").pop() || "").toLowerCase()] || "";
+    if (!/^image\/(png|jpeg|webp)$/.test(type)) return fail(new Error(L("Logo PNG, JPEG ya da WebP olmalı", "The logo must be PNG, JPEG or WebP")));
     const img = new Image();
     img.onload = () => {
       const n = 256, c = document.createElement("canvas");
@@ -1772,7 +1773,12 @@ function readLogo(file) {
       const w = img.width * k, h = img.height * k;
       c.getContext("2d").drawImage(img, (n - w) / 2, (n - h) / 2, w, h);
       URL.revokeObjectURL(img.src);
-      ok(c.toDataURL("image/png"));
+      // Fotoğraf gibi ayrıntılı görsellerde PNG 256 KB'ı aşabilir; o zaman WebP/JPEG olarak küçültülür.
+      const big = (u) => u.length * 0.75 > 240 * 1024;
+      let url = c.toDataURL("image/png");
+      if (big(url)) url = c.toDataURL("image/webp", 0.9);
+      if (big(url) || !/^data:image\/(png|webp)/.test(url)) url = c.toDataURL("image/jpeg", 0.9);
+      ok(url);
     };
     img.onerror = () => fail(new Error(L("Görsel okunamadı", "Couldn't read the image")));
     img.src = URL.createObjectURL(file);
